@@ -6,6 +6,7 @@ import type { WordReading } from './annotate.ts';
 import { Borrowed, type BorrowedFile } from './borrowed.ts';
 import { HanziReader, type PinyinFile } from './hanzi.ts';
 import { LongestMatch } from './longest.ts';
+import { closeness, phrases } from './mandarin.ts';
 import { Matcher, prior, type Word } from './match.ts';
 import type { Reading, ReadingKind, Register } from './reading.ts';
 import { Singles, type SinglesFile } from './singles.ts';
@@ -113,6 +114,8 @@ export class Lexicon {
   readonly #headwords: ReadonlyMap<string, number[]>;
   readonly #hanVariants: ReadonlyMap<string, number[]>;
   readonly #glosses: ReadonlyMap<string, number[]>;
+  /** #glosses 裡已經排過順序的鍵 */
+  readonly #ranked = new Set<string>();
   readonly #usual: ReadonlyMap<string, readonly [entryId: number, reading: number]>;
   /** 可以拿來比對意思提示的文字：對應華語與釋義 */
   readonly #meanings = new Map<number, string>();
@@ -277,9 +280,23 @@ export class Lexicon {
     return this.#hanVariants.get(searchKey(han)) ?? [];
   }
 
-  /** 對應華語完全相同的詞條位置 */
+  /** 對應華語完全相同的詞條位置，意思最貼近的在前（順序和用華語找台語相同） */
   byMandarin(term: string): readonly number[] {
-    return this.#glosses.get(searchText(term)) ?? [];
+    const key = searchText(term);
+    const owners = this.#glosses.get(key) ?? [];
+    if (owners.length < 2 || this.#ranked.has(key)) return owners;
+    const ranks = new Map(
+      owners.map((owner) => {
+        const [, han = '', type = 0, freq = 0, , , mandarin = [], definitions = []] =
+          this.#file.entries[owner] ?? [];
+        const sense = definitions.findIndex((d) => [...phrases(d)].some((p) => searchText(p) === key)) + 1;
+        return [owner, [type, closeness(key, { han, freq, meanings: mandarin.length, sense })]] as const;
+      }),
+    );
+    const rank = (owner: number) => ranks.get(owner) ?? [0, 0];
+    owners.sort((a, b) => rank(a)[0] - rank(b)[0] || rank(b)[1] - rank(a)[1] || a - b);
+    this.#ranked.add(key);
+    return owners;
   }
 
   /** 對應華語是否出現在這串字裡，例如「真歹勢」的提示「真不好意思」包含「不好意思」。text 必須先經過 searchText。 */

@@ -116,7 +116,7 @@ const scan = (query: string, fields: readonly (keyof typeof corpus)[]) => {
   return ids;
 };
 const SCOPES: [SearchScope, readonly (keyof typeof corpus)[]][] = [
-  ['mandarin', ['gloss', 'exm']],
+  ['mandarin', ['gloss', 'def', 'exm']],
   ['headword', ['han']],
   ['definition', ['def']],
   ['example', ['ex']],
@@ -143,9 +143,13 @@ describe('搜尋', () => {
       ...new Set([...fragments, '不要', '臺灣', '台灣', '不可以', '歇後語', '的意思', '小孩子', 'X光']),
     ];
     for (const query of queries) {
-      const { hits, total } = await store.search({ ...OFFICIAL, query, scope, limit: 10_000 });
+      const { hits, total, relaxed } = await store.search({ ...OFFICIAL, query, scope, limit: 10_000 });
       const expected = scan(query, fields);
-      if (total === null) {
+      if (relaxed.length > 0) {
+        // 改用別的華語詞找到的另外列；包含查詢字串的一樣不可以少
+        const ids = new Set(hits.map((h) => h.id));
+        for (const id of expected) expect(ids.has(id), `${scope} ${query}`).toBe(true);
+      } else if (total === null) {
         for (const h of hits) expect(expected.has(Number(h.id)), `${scope} ${query}`).toBe(true);
       } else {
         expect(new Set(hits.map((h) => h.id)), `${scope} ${query}`).toEqual(expected);

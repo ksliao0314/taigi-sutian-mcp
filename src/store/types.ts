@@ -100,6 +100,8 @@ export interface SearchResult {
   extendedTotal: number;
   /** 第一筆擴充詞庫的詞排在第幾（從 0 起算），翻頁用 */
   extendedFrom: number;
+  /** 查詢本身找不到、改用別的華語詞才找到時，是那些詞；否則是空的 */
+  relaxed: string[];
 }
 
 /** 每個方法都標明讀取列數的上限，由 tests/integration/store.test.ts 檢查。 */
@@ -114,6 +116,8 @@ export interface DictStore {
   findByReading(key: string, tonal: boolean, limit: number): Promise<number[]>;
   /** 擴充詞庫裡查詢鍵完全相同的詞；建置時沒有納入則一律是空的。讀取列數：至多 61。 */
   findExtended(by: ExtendedKey, key: string): Promise<ExtendedHit[]>;
+  /** 華語詞（對應華語或釋義裡的短語）完全相同的詞條；沒有時改用去掉「很」「了」的說法。讀取列數：至多 limit × 7。 */
+  findByMandarin(term: string, limit: number): Promise<number[]>;
   /** 讀取列數：至多 3,000。 */
   search(query: SearchQuery): Promise<SearchResult>;
   meta(): Promise<{ dataVersion: string; sources: ReadonlyMap<string, Source> }>;

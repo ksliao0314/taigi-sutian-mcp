@@ -31,6 +31,7 @@ import { buildGramIndex, COMMON_GRAM } from './lib/grams.ts';
 import { buildExtended, buildLexicon } from './lib/lexicon.ts';
 import { buildPinyinTable } from './lib/pinyin.ts';
 import { writeSite } from './lib/site.ts';
+import { buildMandarinTerms } from './lib/terms.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SOURCES = join(ROOT, 'data/sources');
@@ -214,14 +215,15 @@ function writeDatabase(
   const doc = inserter('entry_doc', 2);
   for (const d of buildEntryDocs(moe)) doc(d.id, JSON.stringify(d));
   if (gloss) {
-    const term = inserter('mandarin_gloss', 6);
+    const term = inserter('mandarin_gloss', 4);
     for (const [entryId, terms] of gloss.terms) {
-      const ord = moe.entries.get(entryId)?.ord ?? 0;
       terms.forEach((t, i) => {
-        term(entryId, i + 1, t, searchText(t), ord, 'moe-gloss');
+        term(entryId, i + 1, t, 'moe-gloss');
       });
     }
   }
+  const mandarin = inserter('mandarin_term', 4);
+  for (const t of buildMandarinTerms(moe, gloss)) mandarin(t.key, t.seq, t.entryId, t.kind);
   const spelling = inserter('variant', 7);
   const target = inserter('variant_target', 5);
   variants.forEach((v, i) => {

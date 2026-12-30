@@ -45,15 +45,48 @@ describe('用華語找台語', () => {
     expect(data.results.slice(0, 3).map((r: Result) => r.han)).toContain(expected);
   });
 
-  test('完全相同優先，其次包含，最後是例句的華語翻譯', async () => {
-    const { data } = await search('小心', { scope: 'mandarin', limit: 50 });
-    const tiers = data.results.map((r: Result) => {
-      if (r.mandarin.includes('小心')) return 1;
-      return r.mandarin.some((m) => m.includes('小心')) ? 2 : 3;
-    });
-    expect(new Set(tiers)).toEqual(new Set([1, 2, 3]));
-    expect(isSorted(tiers)).toBe(true);
-    for (const r of data.results) expect(r.matched_in).toBe('mandarin');
+  test.each([
+    ['小心', [1, 3, 4, 5, 6]],
+    ['垃圾', [1, 2, 3, 4, 5, 6]],
+  ])(
+    '「%s」的順序：對應華語、釋義的短語、擴充詞庫指到的詞條、對應華語包含、釋義包含、例句的翻譯',
+    async (query, expected) => {
+      const { data } = await search(query, { scope: 'mandarin', limit: 50 });
+      const phrase = new RegExp(`(^|指|[^\\p{L}])${query}([^\\p{L}]|$)`, 'u');
+      const tiers = data.results.map((r: Result) => {
+        if (r.mandarin.includes(query)) return 1;
+        if (r.matched_in === 'definition' && phrase.test(r.snippet ?? '')) return 2;
+        if (r.matched_in === 'mandarin' && r.snippet === query) return 3;
+        if (r.mandarin.some((m) => m.includes(query))) return 4;
+        return r.matched_in === 'definition' ? 5 : 6;
+      });
+      expect([...new Set(tiers)]).toEqual(expected);
+    },
+  );
+
+  test.each([
+    ['懷孕', '有身'], // 對應華語還有「身」「身軀」，意思專一、釋義就這樣寫的先列
+    ['老鼠', '鳥鼠'], // 兩個字的華語詞先列兩個字的台語詞，不是「鼠」
+    ['害羞', '驚見笑'], // 對應華語沒有，釋義有
+  ])('「%s」的前三名含「%s」：常用而且意思貼近的先列', async (query, expected) => {
+    const { data } = await search(query, { scope: 'mandarin' });
+    expect(data.results.slice(0, 3).map((r: Result) => r.han)).toContain(expected);
+    expect(data.relaxed_to).toEqual([]);
+  });
+
+  test('去掉程度副詞與語尾才找得到時，說明改用什麼找', async () => {
+    const { data, text } = await search('很聰明', { scope: 'mandarin' });
+    expect(data.relaxed_to).toEqual(['聰明']);
+    expect(data.results.slice(0, 3).map((r: Result) => r.han)).toContain('巧');
+    expect(text).toContain('沒有「很聰明」這個詞，改用「聰明」找');
+  });
+
+  test('整句查不到時拆成詞來找，說明拆成哪幾個', async () => {
+    const { data } = await search('廁所在哪裡', { scope: 'mandarin' });
+    expect(data.relaxed_to).toEqual(['廁所', '在', '哪裡']);
+    const found = data.results.map((r: Result) => r.han);
+    expect(found).toContain('便所');
+    expect(found).toContain('佗位');
   });
 
   test('單字可以搜尋', async () => {
@@ -136,9 +169,9 @@ describe('翻頁與結尾', () => {
   });
 
   test('查無結果不是錯誤', async () => {
-    const { isError, data } = await search('量子電腦');
+    const { isError, data } = await search('薛丁格');
     expect(isError).toBe(false);
-    expect(data).toMatchObject({ results: [], total: 0 });
+    expect(data).toMatchObject({ results: [], total: 0, relaxed_to: [] });
   });
 });
 
