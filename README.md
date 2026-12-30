@@ -136,6 +136,10 @@ npm run data:build
 - **辭典內容本身的問題**：請直接向[教育部辭典網站](https://sutian.moe.edu.tw/)反映。
 - **想一起改**：見 [CONTRIBUTING.md](CONTRIBUTING.md)。補充俗寫對照表最容易上手，也最有用。
 
+## 贊助
+
+這個服務免費使用。歡迎[贊助 TaiwanDreamer](https://www.taiwandreamer.com.tw/sponsorship/)，款項用在製作節目內容。
+
 ## 開發
 
 ```bash

@@ -58,3 +58,10 @@ test('說明頁、隱私權說明與登入頁寫的內容和程式一致', () =>
   const signIn = readFileSync('src/account/pages.ts', 'utf8');
   expect(signIn).toContain('本服務會保存代表你 Google 帳號的代碼');
 });
+
+test('贊助頁面的網址，說明頁、README 與 GitHub 的贊助按鈕一致', () => {
+  const link = 'https://www.taiwandreamer.com.tw/sponsorship/';
+  expect(readFileSync('.github/FUNDING.yml', 'utf8')).toBe(`custom: ["${link}"]\n`);
+  expect(readFileSync('README.md', 'utf8')).toContain(`](${link})`);
+  expect(page.split(`href="${link}"`)).toHaveLength(3);
+});
