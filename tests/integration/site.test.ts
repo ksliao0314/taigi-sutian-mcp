@@ -38,6 +38,19 @@ test('沒有執行指令碼時，頁面上的連線網址就是正式網址', ()
   expect(shown).toEqual(Array(3).fill(`${origin}/mcp`));
 });
 
+test('分享預覽圖用正式網址，尺寸和標示的一致', () => {
+  const origin = /"PUBLIC_ORIGIN": "([^"]+)"/.exec(readFileSync('wrangler.jsonc', 'utf8'))?.[1];
+  const og = (name: string) => new RegExp(`<meta property="og:${name}" content="([^"]+)">`).exec(page)?.[1];
+  expect(og('url')).toBe(`${origin}/`);
+  expect(og('image')).toBe(`${origin}/share.png`);
+  const image = readFileSync(join(dirname(inject('database')), 'site/share.png'));
+  expect(image.toString('latin1', 1, 4)).toBe('PNG');
+  expect([image.readUInt32BE(16), image.readUInt32BE(20)].map(String)).toEqual([
+    og('image:width'),
+    og('image:height'),
+  ]);
+});
+
 test('標示著作權人與各來源的授權，不載入外部資源', () => {
   expect(page).toContain('著作權屬於教育部');
   for (const license of ['CC BY-ND 3.0 TW', 'CC0 1.0', 'CC BY-SA 4.0']) expect(page).toContain(license);
