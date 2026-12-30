@@ -34,6 +34,9 @@ const output = z.object({
   ),
   total: z.number().int().nullable().describe('命中總數；筆數太多、沒有全部核對時為 null'),
   extended_total: z.number().int().describe('其中有幾筆是擴充詞庫的詞（非教育部用字）；都排在最後'),
+  relaxed_to: z
+    .array(z.string())
+    .describe('查詢本身找不到、改用別的華語詞才找到時，是那些詞（「很累」→「累」）；否則是空陣列'),
   meta: entryMetaSchema,
 });
 
@@ -55,7 +58,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       );
     }
     const present = await presenter(context);
-    const { hits, total, extendedTotal, extendedFrom } = await context.store.search({
+    const { hits, total, extendedTotal, extendedFrom, relaxed } = await context.store.search({
       query,
       scope,
       limit,
@@ -84,6 +87,10 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       if (!total) sections.push('可以換一個較短或較常見的說法再搜尋；已知拼音時請用 taigi_lookup。');
     } else {
       const count = total === null ? '筆數很多，沒有全部核對' : `共 ${total} 筆`;
+      if (relaxed.length > 0) {
+        const words = relaxed.map((t) => `「${t}」`).join('、');
+        sections.push(`沒有「${query}」這個詞，改用${words}找。請確認意思，需要時自己組合。`);
+      }
       sections.push(`「${query}」${count}，以下是第 ${offset + 1} 到 ${offset + results.length} 筆。`);
       sections.push(
         ...results.map((e) => {
@@ -102,7 +109,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     }
     sections.push(formatFooter(meta, results));
     return {
-      structured: { results, total, extended_total: extendedTotal, meta },
+      structured: { results, total, extended_total: extendedTotal, relaxed_to: relaxed, meta },
       text: sections.join('\n\n'),
     };
   },

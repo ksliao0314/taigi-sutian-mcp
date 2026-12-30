@@ -38,6 +38,7 @@ src/
     check.ts         正字檢查的各層（對應 reference/check.py）
     segment.ts       華語斷詞（執行環境內建的 Intl.Segmenter），判斷借音字是不是跨在兩個詞中間
     singles.ts       連續單字的聲音檢查
+    borrowed.ts      單字借音：看前後的字判斷
     lexicon.ts       記憶體詞表的載入與查詢
   store/
     types.ts         DictStore 介面與資料型別
@@ -92,6 +93,7 @@ interface DictStore {
   findByHan(key: string, limit: number): Promise<number[]>;                // 詞目
   findByHanVariant(key: string, limit: number): Promise<number[]>;         // 教育部異用字
   findByReading(key: string, tonal: boolean, limit: number): Promise<number[]>;
+  findByMandarin(term: string, limit: number): Promise<number[]>;          // 華語詞完全相同，或去掉「很」「了」之後相同
   search(q: SearchQuery): Promise<{ hits: SearchHit[]; total: number | null }>;
   findExtended(q: ExtQuery): Promise<ExtEntry[]>;                           // M2
   meta(): Promise<{ dataVersion: string; sources: Source[] }>;
@@ -111,10 +113,12 @@ interface DictStore {
 - 俗寫對照表（含旗標與目標詞條編號）。
 - 漢字標音用的常用讀音：272 個詞目，例句裡最常用的不是第一個讀音（「人」多半唸 lâng）。
 - 連續單字檢查用的統計（`singles`）：每個單字詞目在例句裡單獨成詞幾次，以及例句裡就這樣寫、聲音卻剛好像別的詞的片段。
+- 單字借音檢查用的統計（`borrowed`）：單字對照表；表裡用到的字單獨成詞時，前後各接什麼字、各幾次；例句就這樣寫、規則卻會誤報的地方。
+- `scan` 模式也檢查的異用字與單字借音寫法（`spelled`）：華語文字與例句裡會出現的，建置時已經去掉。
 
 載入時建立的索引：詞目、異用字、對應華語 → 詞條；讀法依音節數分組，供整詞比對。
 
-大小：只放教育部資料時 4.3 MB，壓縮後 1.5 MB（實測）。含對應華語與釋義，是為了意思提示與正字檢查的華語反查，也讓這兩個工具列出候選時不必讀資料庫。
+大小：只放教育部資料時 4.6 MB，壓縮後 1.6 MB（實測）。含對應華語與釋義，是為了意思提示與正字檢查的華語反查，也讓這兩個工具列出候選時不必讀資料庫。
 
 華語斷詞用 JavaScript 執行環境內建的 `Intl.Segmenter`（背後是 ICU 的詞典），不佔打包大小，也不必載入詞庫。已在 Workers 的本機執行環境（workerd，2026-12-27 版）實測可用，2,882 句的斷詞結果與 Node 完全相同。執行環境沒有這項功能時，程式當作沒有跨詞，不會出錯。
 

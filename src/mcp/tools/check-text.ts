@@ -3,7 +3,7 @@ import { checkText, type Suggestion } from '../../core/check.ts';
 import { parseText } from '../../core/subtitle.ts';
 import { formatFooter, formatReading, formatSource } from '../format.ts';
 import { presenter } from '../present.ts';
-import { entryBriefSchema, entryMetaSchema } from '../schemas.ts';
+import { entryBriefSchema, entryMetaSchema, LYRICS_NOTICE } from '../schemas.ts';
 import { choice, inputObject, integer, type ToolDefinition } from '../tool.ts';
 
 const MAX_CHARS = 300_000;
@@ -145,7 +145,8 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
     '2. 前後兩個詞的字剛好連在一起的（「西安怎麼去」裡的「安怎」）、人名、綽號、地名、店名，故意寫成那樣的梗，華語句尾的語助詞，都不要改。建議的意思和句子對不上，也不要改。\n' +
     '3. 沒列出來不代表沒有，scan 一處都沒找到也很常見。讀起來像台語的句子，自己挑出來用 taigi 模式再查，或用 taigi_sound_match 一次查一個詞；taigi 模式的 mandarin_word 只在整句是台語時才看。查不到就保留原文，不要自己造寫法。\n' +
     '4. scan 模式預設不列 low，stats.below_minimum 是沒列出的處數；你能逐句判斷時，把 min_confidence 設為 low。\n' +
-    '5. 修改前讓使用者確認。',
+    '5. 修改前讓使用者確認。\n' +
+    `6. 文字是台語歌詞時用 taigi 模式，回答一定要附上這句警語：「${LYRICS_NOTICE}」。`,
   input,
   output,
   async run({ text, format, mode, min_confidence, custom_terms, max_findings }, context) {
@@ -211,9 +212,10 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
     }
     sections.push(
       mode === 'scan'
-        ? 'scan 模式只找得到對照表收錄的寫法。讀起來像台語、卻沒有列出來的句子，用 taigi 模式逐詞檢查。'
+        ? 'scan 模式只找得到收錄過的寫法（俗寫對照表與教育部的異用字）。讀起來像台語、卻沒有列出來的句子，用 taigi 模式逐詞檢查。'
         : 'taigi 模式也會漏。讀起來不對、卻沒有列出來的詞，用 taigi_sound_match 單獨查，並在 hint 填意思。',
     );
+    sections.push(`這段文字如果是台語歌詞，回答要附上：「${LYRICS_NOTICE}」。`);
     sections.push(formatFooter(meta, []));
 
     return {

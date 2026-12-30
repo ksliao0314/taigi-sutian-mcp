@@ -106,6 +106,17 @@ CREATE TABLE gram_common (
   PRIMARY KEY (field, gram)
 ) WITHOUT ROWID;
 
+-- 華語詞 → 詞條，供「用華語找台語」。只存查詢鍵，回傳的文字一律取原文。
+-- kind：gloss 對應華語、def 釋義裡獨立成句的短語、char 對應華語但詞條是「單字不成詞者」。
+-- seq 是同一個華語詞之下的順序。
+CREATE TABLE mandarin_term (
+  term_key      TEXT NOT NULL,
+  seq           INTEGER NOT NULL,
+  entry_id      INTEGER NOT NULL REFERENCES entry(id),
+  kind          TEXT NOT NULL CHECK (kind IN ('gloss', 'def', 'char')),
+  PRIMARY KEY (term_key, seq)
+) WITHOUT ROWID;
+
 -- 擴充詞庫：非教育部用字。每列一個讀音；readings 是同一筆資料的全部讀音（JSON 字串陣列）。
 -- 只收 docs/02-data.md 第 5 節的條件都符合的列。
 CREATE TABLE ext_entry (

@@ -4,7 +4,7 @@
  */
 import { Matcher, type Word } from './match.ts';
 import type { Reading } from './reading.ts';
-import { searchText } from './text.ts';
+import { searchKey, searchText } from './text.ts';
 import { parseSyllable, type Syllable } from './tl.ts';
 
 export type RawExtended = [
@@ -39,6 +39,8 @@ export function extendedReadings(tls: readonly string[]): Reading[] {
 export class ExtendedLexicon {
   readonly matcher: Matcher;
   readonly #file: ExtendedFile;
+  /** 詞目的查詢鍵 → 詞的位置 */
+  readonly #byHan = new Map<string, number[]>();
 
   constructor(file: ExtendedFile) {
     this.#file = file;
@@ -51,6 +53,14 @@ export class ExtendedLexicon {
       readings.map(([, ids], reading): Word => ({ owner, reading, syllables: ids })),
     );
     this.matcher = new Matcher(syllables, words, new Float64Array(file.entries.length));
+    file.entries.forEach(([, han], owner) => {
+      const key = searchKey(han);
+      this.#byHan.set(key, [...(this.#byHan.get(key) ?? []), owner]);
+    });
+  }
+
+  byHan(text: string): readonly number[] {
+    return this.#byHan.get(searchKey(text)) ?? [];
   }
 
   get size(): number {

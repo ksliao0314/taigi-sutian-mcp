@@ -2,7 +2,9 @@
 export class LongestMatch {
   /** 第一個字 → 以它開頭的詞有哪些長度，由長到短 */
   readonly #lengths = new Map<string, number[]>();
-  readonly #words: { has(word: string): boolean };
+  readonly #words: { keys(): Iterable<string>; has(word: string): boolean };
+  /** 兩個字以上的詞，頭兩個字是什麼；用到才建 */
+  #beginnings: Set<string> | null = null;
 
   constructor(words: { keys(): Iterable<string>; has(word: string): boolean }) {
     this.#words = words;
@@ -20,9 +22,22 @@ export class LongestMatch {
   /** 從 at 開始最長的詞有幾個字，沒有時是 0。accept 可以再加條件。 */
   at(chars: readonly string[], at: number, accept?: (end: number) => boolean): number {
     for (const length of this.#lengths.get(chars[at] ?? '') ?? []) {
-      if (at + length > chars.length || accept?.(at + length) === false) continue;
-      if (this.#words.has(chars.slice(at, at + length).join(''))) return length;
+      if (at + length > chars.length || !this.#words.has(chars.slice(at, at + length).join(''))) continue;
+      // 條件（例如斷詞）比查表貴得多，有收錄的才判斷
+      if (accept?.(at + length) !== false) return length;
     }
     return 0;
+  }
+
+  /** 有沒有兩個字以上的詞以這兩個字開頭 */
+  begins(first: string | undefined, second: string | undefined): boolean {
+    if (!this.#beginnings) {
+      this.#beginnings = new Set();
+      for (const word of this.#words.keys()) {
+        const [a, b] = word;
+        if (b !== undefined) this.#beginnings.add(`${a}${b}`);
+      }
+    }
+    return this.#beginnings.has(`${first}${second}`);
   }
 }

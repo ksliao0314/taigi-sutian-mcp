@@ -73,7 +73,7 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
   name: 'taigi_sound_match',
   title: '以音找台語正字',
   description:
-    '只知道發音、不知道怎麼寫的時候用。輸入借音字（如「母湯」「拍謝」）或大概的拼音（如 m thang，不用標調），回傳發音相近的台語詞，依相近程度排序。' +
+    '只知道發音、不知道怎麼寫的時候用。輸入借音字（如「母湯」「拍謝」）、注音，或大概的拼音（如 m thang，不用標調，隨手拼的 za bo 也可以），回傳發音相近的台語詞，依相近程度排序。' +
     '一次查一個詞效果最好；長句請先自己分成詞再逐一查。知道意思的話請填 hint，會準很多。' +
     '回傳的是候選，請依上下文挑選。每個候選都標明命中的讀音是文讀還是白讀。',
   input,
@@ -81,14 +81,9 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
   async run({ query, hint, limit, segment }, context) {
     const { lexicon } = context;
     const read = readSoundInput(lexicon, query);
-    if (read.type === 'mixed') {
-      throw new InputError(
-        `「${query}」混了漢字與其他文字。請分開查：漢字（母湯）和拼音（m thang）一次只用一種，一次查一個詞。`,
-      );
-    }
     if (read.type === 'unreadable') {
       throw new InputError(
-        `「${query}」不是漢字，也不是可辨識的台語拼音。請輸入借音字（母湯），或臺羅、白話字（m thang、m7-thang1），音節之間用連字號或空格分開。`,
+        `「${query}」不是漢字，也不是注音或可辨識的台語拼音。請輸入借音字（母湯）、注音，或臺羅、白話字（m thang、m7-thang1），音節之間用連字號或空格分開。`,
       );
     }
     if (read.count > MAX_SYLLABLES) {

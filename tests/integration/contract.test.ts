@@ -1,7 +1,7 @@
 /** 契約測試：每個工具的回傳都符合公布的輸出結構、都有出處與 meta，且不洩漏內部資訊。 */
 import { fromJsonSchema, type JsonSchemaType } from '@modelcontextprotocol/client';
 import { afterAll, describe, expect, inject, test, vi } from 'vitest';
-import { NOTICE } from '../../src/mcp/schemas.ts';
+import { LYRICS_NOTICE, NOTICE } from '../../src/mcp/schemas.ts';
 import { SqlDictStore } from '../../src/store/sql-store.ts';
 import { connect, connectTo, onWorker } from '../support/client.ts';
 import { CountingRunner } from '../support/counting.ts';
@@ -52,6 +52,20 @@ const CALLS: [string, Record<string, unknown>][] = [
   ['taigi_convert', { text: '我毋通食㐂 guá', to: 'poj', annotate_han: true }],
   ['taigi_convert', { text: '人未食', to: 'tl', annotate_han: true }],
 ];
+
+test('台語歌詞的警語：使用說明、檢查與標音的說明和輸出都有', async () => {
+  expect(LYRICS_NOTICE).toBe('歌詞表記方式雜亂，須以實際發音為準，本回答僅供參考');
+  expect(client.getInstructions()).toContain(LYRICS_NOTICE);
+  for (const name of ['taigi_check_text', 'taigi_convert']) {
+    expect(tools.find((t) => t.name === name)?.description, name).toContain(LYRICS_NOTICE);
+  }
+  const outputs = [
+    await call('taigi_check_text', { text: '阮佇遮等你', mode: 'taigi' }),
+    await call('taigi_check_text', { text: '阮佇遮等你' }),
+    await call('taigi_convert', { text: '阮佇遮等你', to: 'tl', annotate_han: true }),
+  ];
+  for (const { text } of outputs) expect(text).toContain(LYRICS_NOTICE);
+});
 
 test('公布五個工具，都標示為唯讀並有中文標題', () => {
   expect(tools.map((t) => t.name).sort()).toEqual([

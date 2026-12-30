@@ -11,13 +11,15 @@ describe('華語拼音 → 近似的台語讀法', () => {
   test.each([
     ['mu', ['mu']],
     ['tang', ['thang']],
-    ['zhen', ['tsun']],
+    // ㄣ、ㄥ 另試成音節的 ng
+    ['zhen', ['tsun', 'tsng*']],
+    ['deng', ['ting', 'tng*']],
     ['fa', ['hua']],
     ['feng', ['hong']],
     ['nv', ['nu']],
     ['lve', ['lue']],
     // 唇音後的 eng 另試 ong
-    ['peng', ['phing', 'phong*']],
+    ['peng', ['phing', 'phong*', 'phng*']],
     // w- 另試 g-、b-
     ['wo', ['o', 'go*', 'bo*', 'bo*']],
     ['wei', ['ui', 'gui*', 'bi*', 'bui*']],
@@ -49,6 +51,7 @@ describe('一個字的候選讀法', () => {
   test('同時收華語借音與這個字本身的台語讀音，都不計聲調', () => {
     expect(reader.read('陣')).toEqual([
       { initial: 'ts', vowel: 'u', nasal: false, coda: 'n', tone: null, penalty: 0 },
+      { initial: 'ts', vowel: 'ng', nasal: false, coda: '', tone: null, penalty: 0.05 },
       { initial: 't', vowel: 'i', nasal: false, coda: 'n', tone: null, penalty: 0 },
     ]);
   });

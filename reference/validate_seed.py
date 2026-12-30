@@ -1,4 +1,4 @@
-"""檢查 data/variants/seed.csv：每個目標詞都必須是教育部辭典的詞目，且拼音相符。
+"""檢查 data/variants/ 的 seed.csv 與 singles.csv：每個目標詞都必須是教育部辭典的詞目，且拼音相符。
 
 用法：python3 reference/validate_seed.py [--emit-ids]
   --emit-ids  額外印出每列對應的教育部詞目編號（供建置流程比對）
@@ -42,6 +42,30 @@ def resolve(row: dict, idx) -> tuple[list[str], list[str]]:
     return ids, errs
 
 
+def check_singles(idx) -> int:
+    """單字對照表：同一個字可以有多個目標，但不能重複；回傳有問題的列數。"""
+    with open(os.path.join(ROOT, "data", "variants", "singles.csv"), newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    bad = 0
+    seen: set[tuple[str, str]] = set()
+    for row in rows:
+        _, errs = resolve(row, idx)
+        if row["type"] not in TYPES:
+            errs.append(f"type 不合法：{row['type']}")
+        if len(row["char"]) != 1 or len(row["target"]) != 1:
+            errs.append("char 與 target 必須各是一個字")
+        if row["char"] == row["target"]:
+            errs.append("char 與 target 相同")
+        if (row["char"], row["target"]) in seen:
+            errs.append("重複")
+        seen.add((row["char"], row["target"]))
+        if errs:
+            bad += 1
+            print(f"FAIL 單字 {row['char']} → {row['target']}: " + "；".join(errs))
+    print(f"單字對照表 {len(rows) - bad} / {len(rows)} 列通過", file=sys.stderr)
+    return bad
+
+
 def main() -> int:
     idx = by_han(load_moe(os.path.join(ROOT, "data", "sources")))
     bad = 0
@@ -65,6 +89,7 @@ def main() -> int:
         elif "--emit-ids" in sys.argv:
             print(f"{row['variant']}\t{'+'.join(ids)}")
     print(f"{len(rows) - bad} / {len(rows)} 列通過", file=sys.stderr)
+    bad += check_singles(idx)
     return 1 if bad else 0
 
 

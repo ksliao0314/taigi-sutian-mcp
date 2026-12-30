@@ -3,6 +3,9 @@ import * as z from 'zod/v4';
 
 export const NOTICE = '非官方服務。辭典內容著作權屬教育部，依 CC BY-ND 3.0 TW 授權原文呈現。';
 
+/** 回答台語歌詞時一定要附的警語（docs/05-tools.md 第 0 節） */
+export const LYRICS_NOTICE = '歌詞表記方式雜亂，須以實際發音為準，本回答僅供參考';
+
 export const sourceSchema = z
   .object({ name: z.string(), license: z.string(), url: z.string() })
   .describe('出處：來源名稱、授權、網址');

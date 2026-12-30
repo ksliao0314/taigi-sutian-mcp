@@ -1,6 +1,7 @@
 """以黃金測試集評測參考實作，印出命中率。正式實作必須達到 docs/08-testing.md 所列的門檻。
 
-用法：python3 reference/eval.py [-v]
+用法：python3 reference/eval.py [-v] [--more]
+  --more  改測後來才加進對照表的列（沒有門檻，只記錄）
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from match import Matcher, query_from_hanzi, query_from_romanization  # noqa: E4
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERBOSE = "-v" in sys.argv
+BANK = "sound_match_more" if "--more" in sys.argv else "sound_match"
 
 
 def load(name: str) -> list[dict]:
@@ -36,7 +38,7 @@ def main() -> None:
     single = multi = 0
     hit = defaultdict(int)
     seg_top1 = seg_top5 = seg_bound = 0
-    for case in load("sound_match.hanzi.jsonl"):
+    for case in load(BANK + ".hanzi.jsonl"):
         q = query_from_hanzi(case["q"], m.char_readings)
         exp = case["expect"]
         if len(exp) == 1:
@@ -68,7 +70,7 @@ def main() -> None:
     # 2. 拼音
     tot = defaultdict(int)
     ok = defaultdict(lambda: defaultdict(int))
-    for case in load("sound_match.tl.jsonl"):
+    for case in load(BANK + ".tl.jsonl"):
         q = query_from_romanization(case["q"])
         hits = m.match(q, mandarin=False, limit=10) if q else []
         r = rank_of(hits, case["expect"]["id"], case["expect"]["han"])

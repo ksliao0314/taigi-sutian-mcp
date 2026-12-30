@@ -118,10 +118,13 @@ const GLIDE_FINAL: Readonly<Record<string, string>> = {
 const FULL_FINAL: Readonly<Record<string, string>> = { iou: 'iu', uei: 'ui', uen: 'un' };
 const VELAR_OF: Readonly<Record<string, string>> = { j: 'k', q: 'kh', x: 'h' };
 /** 備選讀法的加價 */
-const ALTERNATIVE = 0.05;
+export const ALTERNATIVE = 0.05;
 
-/** 一個華語拼音音節（無調，ü 寫成 v）→ 近似的臺羅讀法；備選讀法帶加價。 */
-export function pinyinToTaigi(pinyin: string): QuerySyllable[] {
+/**
+ * 一個華語拼音音節（無調，ü 寫成 v）→ 近似的臺羅讀法；備選讀法帶加價。
+ * syllabicNg：ㄣ、ㄥ 也讀成 ng（崩 → pn̄g）。
+ */
+export function pinyinToTaigi(pinyin: string, syllabicNg = true): QuerySyllable[] {
   const glideFinal = GLIDE_FINAL[pinyin];
   const glide = glideFinal ? pinyin.charAt(0) : '';
   const [, consonant = '', rest = ''] = glideFinal ? [] : (PINYIN_INITIAL.exec(pinyin) ?? []);
@@ -145,6 +148,9 @@ export function pinyinToTaigi(pinyin: string): QuerySyllable[] {
   const out = [make(initial, vowel, coda, 0)];
   // 唇音後的 eng 聽起來近 ong：碰 peng ↔ phòng
   if (final === 'eng' && /^[bpm]$/.test(consonant)) out.push(make(initial, 'o', 'ng', ALTERNATIVE));
+  // ㄥ、ㄣ 前面沒有別的母音，最像成音節的 ng：崩 beng ↔ pn̄g、悶 men ↔ mn̂g、等 deng ↔ tńg
+  if (syllabicNg && (final === 'eng' || final === 'en') && consonant !== 'f')
+    out.push(make(initial, 'ng', '', ALTERNATIVE));
   if (glide === 'w') {
     // 我 wo ↔ guá、未 wei ↔ buē、萬 wan ↔ bān
     const inner = vowel.length > 1 && vowel.startsWith('u') ? vowel.slice(1) : vowel;
@@ -192,13 +198,13 @@ export class HanziReader {
    * 一個字的候選讀法，來源有兩個：華語讀音換成的近似臺羅（諧音借字），
    * 與這個字本身的台語讀音（混寫時有些字本來就是正字，如「逗陣」的「陣」）。
    */
-  read(char: string): QuerySyllable[] {
+  read(char: string, syllabicNg = true): QuerySyllable[] {
     const out = new Map<string, QuerySyllable>();
     const add = (q: QuerySyllable) => {
       out.set([q.initial, q.vowel, q.nasal, q.coda, q.penalty].join(), q);
     };
     this.pinyinOf(char).forEach((pinyin, i) => {
-      for (const q of pinyinToTaigi(pinyin)) add({ ...q, penalty: q.penalty + ALTERNATIVE * i });
+      for (const q of pinyinToTaigi(pinyin, syllabicNg)) add({ ...q, penalty: q.penalty + ALTERNATIVE * i });
     });
     for (const { initial, vowel, nasal, coda } of this.#taigi(char)) {
       add({ initial, vowel, nasal, coda, tone: null, penalty: 0 });

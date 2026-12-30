@@ -20,10 +20,10 @@ beforeAll(() => {
 });
 
 describe('俗寫對照表的檢查', () => {
-  test('198 列全部對得上教育部詞目與讀音', () => {
+  test('480 列全部對得上教育部詞目與讀音', () => {
     const { variants, problems } = loadVariants(SEED, moe.entries);
     expect(problems).toEqual([]);
-    expect(variants).toHaveLength(198);
+    expect(variants).toHaveLength(480);
     for (const v of variants) {
       for (const t of v.targets) {
         const readings = moe.entries.get(t.entryId)?.readings.map((r) => r.keyTonal) ?? [];
@@ -48,6 +48,9 @@ describe('俗寫對照表的檢查', () => {
       焦: 8565, // 乾；另一個是姓氏
       翁: 6486, // 丈夫；另一個是姓氏
       閣: 10907, // 又、再；另一個 10906 是樓房
+      跤: 13605, // 計算皮箱等物的單位；另一個 10059 是腿、足
+      的: 4370, // 詞尾，用來稱呼某種身份的人；另一個 4371 是所有格
+      練: 11281, // 反覆學習；另一個是姓氏
     });
   });
 
@@ -95,8 +98,8 @@ test('資料庫與記憶體詞表裡的對照表一致', () => {
        GROUP BY v.id`,
     )
     .all();
-  expect(rows).toHaveLength(198);
-  expect(lexicon.variants.size).toBe(198);
+  expect(rows).toHaveLength(480);
+  expect(lexicon.variants.size).toBe(480);
   for (const row of rows) {
     const v = lexicon.variants.get(String(row.variant));
     expect(v?.targets.map((t) => t.han).join('+')).toBe(row.target);

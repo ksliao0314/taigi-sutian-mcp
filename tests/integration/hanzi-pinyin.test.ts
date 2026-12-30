@@ -2,13 +2,14 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { readCsv } from '../../scripts/lib/csv.ts';
 import { HanziReader, type PinyinFile } from '../../src/core/hanzi.ts';
+import { hasHan } from '../../src/core/text.ts';
 import { readBuilt } from '../support/lexicon.ts';
 
 const reader = new HanziReader(readBuilt<PinyinFile>('hanzi-pinyin.json'), () => []);
 
 test('俗寫對照表裡的每個字都查得到華語拼音，而且換得出台語讀法', () => {
   const rows = readCsv(readFileSync('data/variants/seed.csv', 'utf8'));
-  const chars = new Set(rows.flatMap((row) => [...(row.variant ?? '')]));
+  const chars = new Set(rows.flatMap((row) => [...(row.variant ?? '')]).filter(hasHan));
   expect(chars.size).toBeGreaterThan(200);
   expect([...chars].filter((c) => reader.pinyinOf(c).length === 0)).toEqual([]);
   expect([...chars].filter((c) => reader.read(c).length === 0)).toEqual([]);

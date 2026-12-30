@@ -23,6 +23,9 @@ export interface SinglesContext {
   frequency(owner: number): number;
 }
 
+/** 例句裡單獨成詞幾次以上算常用 */
+const COMMON_ALONE = 100;
+
 /** 詞表載入後的統計 */
 export class Singles {
   readonly seen: ReadonlySet<string>;
@@ -40,6 +43,11 @@ export class Singles {
     this.topWord = this.word(maxFrequency);
   }
 
+  /** 這個字在例句裡常不常單獨成詞：「袂」五百多次，「作」十次 */
+  isCommon(char: string): boolean {
+    return (this.#alone.get(char) ?? 0) >= COMMON_ALONE;
+  }
+
   /** 這個字單獨成詞的機率（對數） */
   alone(char: string): number {
     return Math.log(((this.#alone.get(char) ?? 0) + 1) / this.#total);
@@ -54,6 +62,8 @@ export class Singles {
 export interface SoundAlike {
   from: number;
   to: number;
+  /** 「是這個詞」比「剛好是幾個單字」合理多少倍（對數） */
+  score: number;
   /** 最像的在前 */
   hits: Near[];
 }
@@ -66,7 +76,7 @@ const MAX_DISTANCE = 0.15;
 /** 距離每多 1 扣幾分 */
 const DISTANCE_WEIGHT = 20;
 /** 「是這個詞」要比「剛好是幾個單字」合理多少倍（對數）才回報 */
-const MIN_SCORE = 8;
+export const MIN_SCORE = 8;
 const MAX_HITS = 3;
 /** 一次最多比對幾個不同的片段 */
 const MAX_FRAGMENTS = 20000;
@@ -90,7 +100,7 @@ export class SingleRuns {
 
   /** 一串單字裡聲音像同一個詞的片段，彼此不重疊。至少要有一個字是詞目（known）；全部查不到的由呼叫端另外處理。 */
   find(chars: readonly string[], folded: readonly string[], known: readonly boolean[]): SoundAlike[] {
-    const found: (SoundAlike & { score: number })[] = [];
+    const found: SoundAlike[] = [];
     for (let from = 0; from < chars.length; from++) {
       for (let to = from + MIN_CHARS; to <= Math.min(chars.length, from + MAX_CHARS); to++) {
         if (!known.slice(from, to).includes(true)) continue;
@@ -100,8 +110,8 @@ export class SingleRuns {
     }
     found.sort((a, b) => b.score - a.score || a.from - b.from);
     const kept: SoundAlike[] = [];
-    for (const { from, to, hits } of found) {
-      if (kept.every((k) => to <= k.from || from >= k.to)) kept.push({ from, to, hits });
+    for (const alike of found) {
+      if (kept.every((k) => alike.to <= k.from || alike.from >= k.to)) kept.push(alike);
     }
     return kept;
   }
@@ -147,7 +157,8 @@ export class SingleRuns {
     let table = this.#tables.get(char);
     if (table === undefined) {
       const { hanzi, matcher } = this.#context;
-      const [first, ...others] = hanzi.read(char).map((reading) => matcher.table(reading));
+      // 這裡的字多半本來就是正字，不把 ㄣ、ㄥ 讀成 ng：「紅毛城」的「毛城」會變成「眠床」
+      const [first, ...others] = hanzi.read(char, false).map((reading) => matcher.table(reading));
       table = first ? first.map((d, i) => others.reduce((min, o) => Math.min(min, o[i] ?? min), d)) : null;
       if (this.#tables.size >= this.#limits.tables) this.#tables.clear();
       this.#tables.set(char, table);

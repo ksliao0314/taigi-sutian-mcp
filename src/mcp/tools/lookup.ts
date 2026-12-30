@@ -1,7 +1,14 @@
 import * as z from 'zod/v4';
 import type { ExtEntry } from '../../core/extended.ts';
 import type { Variant } from '../../core/lexicon.ts';
-import { bareText, MAX_SYLLABLES, officialMatches, readSoundInput, soundMatch } from '../../core/sound.ts';
+import {
+  bareText,
+  MAX_SYLLABLES,
+  officialMatches,
+  readSoundInput,
+  type SoundCandidate,
+  soundMatch,
+} from '../../core/sound.ts';
 import { hanKey, hasHan, searchKey } from '../../core/text.ts';
 import { hasToneInfo, keyTonal, keyToneless, parseWord } from '../../core/tl.ts';
 import type { Entry } from '../../store/types.ts';
@@ -47,12 +54,26 @@ const output = z.object({
     }),
   ),
   suggestions: z
-    .array(entryBriefSchema)
+    .array(
+      entryBriefSchema.extend({
+        reason: z
+          .enum(['mandarin', 'headword', 'sound', 'meaning'])
+          .describe(
+            'mandarin 查的是華語詞，這是對應的台語詞；headword 詞目包含查的字；sound 發音接近；meaning 擴充詞庫的詞在教育部辭典裡可能的寫法',
+          ),
+      }),
+    )
     .describe(
       '教育部辭典查無結果時，最接近的幾個教育部詞條；結果出自擴充詞庫時，是讀音相同或音近義同的教育部詞條，確認意思相同的話請改用它的寫法',
     ),
   meta: entryMetaSchema,
 });
+
+/** 為什麼建議這個詞條 */
+interface Suggestion {
+  entry: Entry;
+  reason: 'mandarin' | 'headword' | 'sound' | 'meaning';
+}
 
 type Match = z.infer<typeof output>['results'][number]['match'];
 
@@ -127,24 +148,50 @@ async function byReading({ store }: ToolContext, query: string, limit: number): 
   return found({}, 'exact', limit);
 }
 
-/** 包含這個字串的詞目 */
-async function suggestByHan({ store }: ToolContext, query: string): Promise<Entry[]> {
-  const { hits } = await store.search({
-    query,
-    scope: 'headword',
-    limit: SUGGESTIONS,
-    offset: 0,
-    includeExtended: false,
-  });
-  return store.getEntries(hits.flatMap((h) => h.id ?? []));
+/**
+ * 查不到漢字時，最可能的幾種情況各列幾個：查的是華語詞（廁所 → 便所）、
+ * 是長一點的詞目的一部分、是照聲音借來的字（嘎逼 → 咖啡）。
+ */
+async function suggestByHan(context: ToolContext, query: string): Promise<Suggestion[]> {
+  const { store } = context;
+  const [mandarin, part] = await Promise.all([
+    store.findByMandarin(query, SUGGESTIONS),
+    store.search({ query, scope: 'headword', limit: SUGGESTIONS, offset: 0, includeExtended: false }),
+  ]);
+  const out = new Map<number, Suggestion['reason']>();
+  const add = (ids: readonly number[], reason: Suggestion['reason']) => {
+    for (const id of ids) if (out.size < SUGGESTIONS && !out.has(id)) out.set(id, reason);
+  };
+  add(mandarin, 'mandarin');
+  add(
+    part.hits.flatMap((h) => h.id ?? []),
+    'headword',
+  );
+  // 已經知道是華語詞，就不必再猜聲音
+  if (mandarin.length === 0)
+    add(
+      soundIds(context, query, (c) => c.confidence !== 'low'),
+      'sound',
+    );
+  const entries = await store.getEntries([...out.keys()]);
+  return entries.map((entry) => ({ entry, reason: out.get(entry.id) ?? 'headword' }));
 }
 
-/** 拼音：發音最接近的詞 */
-async function suggestBySound({ store, lexicon }: ToolContext, query: string): Promise<Entry[]> {
+/** 發音最接近的詞 */
+function soundIds(
+  { lexicon }: ToolContext,
+  query: string,
+  keep: (candidate: SoundCandidate) => boolean = () => true,
+): number[] {
   const input = readSoundInput(lexicon, query);
   if (!('syllables' in input) || input.count > MAX_SYLLABLES) return [];
   const { candidates } = soundMatch(lexicon, input, { limit: SUGGESTIONS, hint: '', segment: false });
-  return store.getEntries(candidates.map((c) => lexicon.entry(c.owner).id));
+  return candidates.filter(keep).map((c) => lexicon.entry(c.owner).id);
+}
+
+async function suggestBySound(context: ToolContext, query: string): Promise<Suggestion[]> {
+  const entries = await context.store.getEntries(soundIds(context, query));
+  return entries.map((entry) => ({ entry, reason: 'sound' }));
 }
 
 /** 擴充詞庫的詞在教育部辭典裡可能的寫法 */
@@ -152,6 +199,13 @@ async function officialSpellings({ store, lexicon }: ToolContext, words: readonl
   const owners = words.slice(0, SUGGESTIONS).flatMap((word) => officialMatches(lexicon, word));
   return store.getEntries([...new Set(owners)].slice(0, SUGGESTIONS).map((o) => lexicon.entry(o).id));
 }
+
+const SUGGESTION_TITLE: Record<Suggestion['reason'], string> = {
+  mandarin: '如果查的是華語詞，對應的台語詞是：',
+  headword: '詞目裡包含這幾個字的：',
+  sound: '發音接近的：',
+  meaning: '教育部辭典裡讀音相同，或音近義同的詞條。確認意思相同的話，請用這裡的寫法：',
+};
 
 export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof output>> = {
   name: 'taigi_lookup',
@@ -187,13 +241,21 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       })),
       ...extended.map((e) => ({ ...present.extended(e), match, matched_variant })),
     ];
-    let suggested: Entry[] = [];
+    let suggested: Suggestion[] = [];
     if (extended.length > 0) {
-      suggested = await officialSpellings(context, extended);
+      const same = await officialSpellings(context, extended);
+      const meant = han ? await context.store.findByMandarin(query, SUGGESTIONS) : [];
+      const others = meant.filter((id) => !same.some((e) => e.id === id));
+      suggested = [
+        ...same.map((entry): Suggestion => ({ entry, reason: 'meaning' })),
+        ...(await context.store.getEntries(others)).map(
+          (entry): Suggestion => ({ entry, reason: 'mandarin' }),
+        ),
+      ];
     } else if (official.length === 0 && !byNumber) {
       suggested = await (han ? suggestByHan(context, query) : suggestBySound(context, query));
     }
-    const suggestions = suggested.map(present.brief);
+    const suggestions = suggested.map(({ entry, reason }) => ({ ...present.brief(entry), reason }));
     const meta = present.meta(more);
 
     const sections: string[] = [];
@@ -203,7 +265,6 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         sections.push('如果這是華語詞，請改用 taigi_search，scope 設為 mandarin，找對應的台語詞。');
         sections.push('如果是照發音借來的字（如「母湯」），請改用 taigi_sound_match，並在 hint 填意思。');
       }
-      if (suggestions.length > 0) sections.push('最接近的詞條：');
     } else {
       if (match === 'toneless')
         sections.push(`以下依不計聲調的拼音「${query}」找到，請依釋義確認是哪一個詞。`);
@@ -225,10 +286,11 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         sections.push(
           `還有其他相符的詞條，沒有全部列出。可以把 limit 調大（最多 ${MAX_LIMIT}），或查得更精確。`,
         );
-      if (suggestions.length > 0)
-        sections.push('教育部辭典裡讀音相同，或音近義同的詞條。確認意思相同的話，請用這裡的寫法：');
     }
-    sections.push(...suggestions.map((e) => formatBrief(e)));
+    for (const [reason, title] of Object.entries(SUGGESTION_TITLE)) {
+      const list = suggestions.filter((s) => s.reason === reason);
+      if (list.length > 0) sections.push(title, ...list.map((e) => formatBrief(e)));
+    }
     sections.push(formatFooter(meta, [...results, ...suggestions]));
     return { structured: { results, suggestions, meta }, text: sections.join('\n\n') };
   },
