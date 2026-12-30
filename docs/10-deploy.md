@@ -119,6 +119,7 @@ npx wrangler login --device --scopes account:read user:read zone:read workers_sc
 - `/healthz` 回 `"status":"ok"`，資料版本正確。
 - 沒有登入時，`/mcp` 回 401；舊網址的 `/mcp` 轉到正式網址。
 - 從兩種以上的 AI 工具照說明頁的步驟連線、登入，問「毋通怎麼唸」。
+- 用部署**之前**就連著的 AI 工具，不重新連線，五個工具各呼叫一次。它拿的是舊的輸出結構，回傳不相容時會在這裡出錯。
 - 到 `/account` 登入，看得到剛才的次數。
 - 後台的 CPU 時間：`taigi_sound_match` 查 12 個音節、`taigi_check_text` 查 300,000 字，結果填進 `09-decisions.md`。
 - 後台確認沒有開啟請求紀錄（Workers Logs、Logpush）。

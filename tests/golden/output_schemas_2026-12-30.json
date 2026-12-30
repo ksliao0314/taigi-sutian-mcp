@@ -1,0 +1,1942 @@
+{
+ "taigi_lookup": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+   "results": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "minimum": -9007199254740991,
+         "maximum": 9007199254740991
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "教育部官方的詞目編號；擴充詞庫的詞沒有編號，為 null"
+      },
+      "han": {
+       "type": "string",
+       "description": "詞目漢字"
+      },
+      "is_substitute": {
+       "type": "boolean",
+       "description": "官方是否標為替代字"
+      },
+      "tl": {
+       "type": "string",
+       "description": "第一個主音讀；官方沒有給讀音時為空字串"
+      },
+      "readings": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "tl": {
+          "type": "string",
+          "description": "臺羅拼音，官方原文"
+         },
+         "kind": {
+          "type": "string",
+          "enum": [
+           "main",
+           "alt",
+           "colloquial",
+           "contracted"
+          ],
+          "description": "main 主音讀、alt 又唸作、colloquial 俗唸作、contracted 合音唸作"
+         },
+         "register": {
+          "type": "string",
+          "enum": [
+           "",
+           "文",
+           "白",
+           "俗"
+          ],
+          "description": "官方註記：文＝文讀（讀書音）、白＝白讀（白話音）、俗＝俗讀；空字串表示官方沒有標"
+         },
+         "note": {
+          "description": "官方附的漢字說明",
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "tl",
+         "kind",
+         "register",
+         "note"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "type": {
+       "type": "string",
+       "description": "詞目類型；擴充詞庫的詞會寫明「非教育部用字」"
+      },
+      "categories": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "gloss": {
+       "description": "第一條釋義的原文，超過 60 字截斷",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "mandarin": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "description": "對應華語"
+      },
+      "is_moe": {
+       "type": "boolean",
+       "description": "是否為教育部用字。false 表示來自其他詞庫，不是推薦用字"
+      },
+      "source": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "license": {
+         "type": "string"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "name",
+        "license",
+        "url"
+       ],
+       "additionalProperties": false,
+       "description": "出處：來源名稱、授權、網址"
+      },
+      "match": {
+       "type": "string",
+       "enum": [
+        "exact",
+        "toneless",
+        "han_variant",
+        "colloquial_spelling",
+        "extended"
+       ],
+       "description": "exact 完全相符；toneless 不計聲調相符；han_variant 經由異用字或異體寫法找到；colloquial_spelling 查的是俗寫（如「母湯」），回傳的是正字；extended 教育部辭典沒有收，來自擴充詞庫，非教育部用字"
+      },
+      "matched_variant": {
+       "description": "經由異用字或俗寫找到時，是使用者查的那個寫法",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "senses": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "官方的義項編號"
+         },
+         "pos": {
+          "description": "詞性",
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "definition": {
+          "type": "string",
+          "description": "釋義原文"
+         },
+         "examples": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "han": {
+             "type": "string"
+            },
+            "tl": {
+             "type": "string"
+            },
+            "mandarin": {
+             "type": [
+              "string",
+              "null"
+             ]
+            }
+           },
+           "required": [
+            "han",
+            "tl",
+            "mandarin"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "synonyms": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "integer",
+             "minimum": -9007199254740991,
+             "maximum": 9007199254740991
+            },
+            "han": {
+             "type": "string"
+            },
+            "tl": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "id",
+            "han",
+            "tl"
+           ],
+           "additionalProperties": false
+          },
+          "description": "這個義項的近義詞"
+         },
+         "antonyms": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "integer",
+             "minimum": -9007199254740991,
+             "maximum": 9007199254740991
+            },
+            "han": {
+             "type": "string"
+            },
+            "tl": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "id",
+            "han",
+            "tl"
+           ],
+           "additionalProperties": false
+          },
+          "description": "這個義項的反義詞"
+         }
+        },
+        "required": [
+         "id",
+         "pos",
+         "definition",
+         "examples",
+         "synonyms",
+         "antonyms"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "han_variants": {
+       "description": "教育部收錄的異用字",
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "synonyms": {
+       "description": "詞目層級的近義詞",
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+         },
+         "han": {
+          "type": "string"
+         },
+         "tl": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "han",
+         "tl"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "antonyms": {
+       "description": "詞目層級的反義詞",
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+         },
+         "han": {
+          "type": "string"
+         },
+         "tl": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "han",
+         "tl"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "required": [
+      "id",
+      "han",
+      "is_substitute",
+      "tl",
+      "readings",
+      "type",
+      "categories",
+      "gloss",
+      "mandarin",
+      "is_moe",
+      "source",
+      "match",
+      "matched_variant"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "suggestions": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "minimum": -9007199254740991,
+         "maximum": 9007199254740991
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "教育部官方的詞目編號；擴充詞庫的詞沒有編號，為 null"
+      },
+      "han": {
+       "type": "string",
+       "description": "詞目漢字"
+      },
+      "is_substitute": {
+       "type": "boolean",
+       "description": "官方是否標為替代字"
+      },
+      "tl": {
+       "type": "string",
+       "description": "第一個主音讀；官方沒有給讀音時為空字串"
+      },
+      "readings": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "tl": {
+          "type": "string",
+          "description": "臺羅拼音，官方原文"
+         },
+         "kind": {
+          "type": "string",
+          "enum": [
+           "main",
+           "alt",
+           "colloquial",
+           "contracted"
+          ],
+          "description": "main 主音讀、alt 又唸作、colloquial 俗唸作、contracted 合音唸作"
+         },
+         "register": {
+          "type": "string",
+          "enum": [
+           "",
+           "文",
+           "白",
+           "俗"
+          ],
+          "description": "官方註記：文＝文讀（讀書音）、白＝白讀（白話音）、俗＝俗讀；空字串表示官方沒有標"
+         },
+         "note": {
+          "description": "官方附的漢字說明",
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "tl",
+         "kind",
+         "register",
+         "note"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "type": {
+       "type": "string",
+       "description": "詞目類型；擴充詞庫的詞會寫明「非教育部用字」"
+      },
+      "categories": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "gloss": {
+       "description": "第一條釋義的原文，超過 60 字截斷",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "mandarin": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "description": "對應華語"
+      },
+      "is_moe": {
+       "type": "boolean",
+       "description": "是否為教育部用字。false 表示來自其他詞庫，不是推薦用字"
+      },
+      "source": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "license": {
+         "type": "string"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "name",
+        "license",
+        "url"
+       ],
+       "additionalProperties": false,
+       "description": "出處：來源名稱、授權、網址"
+      }
+     },
+     "required": [
+      "id",
+      "han",
+      "is_substitute",
+      "tl",
+      "readings",
+      "type",
+      "categories",
+      "gloss",
+      "mandarin",
+      "is_moe",
+      "source"
+     ],
+     "additionalProperties": false
+    },
+    "description": "教育部辭典查無結果時，最接近的幾個教育部詞條；結果出自擴充詞庫時，是讀音相同或音近義同的教育部詞條，確認意思相同的話請改用它的寫法"
+   },
+   "meta": {
+    "type": "object",
+    "properties": {
+     "data_version": {
+      "type": "string"
+     },
+     "notice": {
+      "type": "string"
+     },
+     "truncated": {
+      "type": "boolean",
+      "description": "結果是否因上限被截斷"
+     },
+     "mandarin_source": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "license": {
+          "type": "string"
+         },
+         "url": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "license",
+         "url"
+        ],
+        "additionalProperties": false,
+        "description": "出處：來源名稱、授權、網址"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "「對應華語」的出處；沒有提供對應華語時為 null"
+     }
+    },
+    "required": [
+     "data_version",
+     "notice",
+     "truncated",
+     "mandarin_source"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "required": [
+   "results",
+   "suggestions",
+   "meta"
+  ],
+  "additionalProperties": false
+ },
+ "taigi_search": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+   "results": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "minimum": -9007199254740991,
+         "maximum": 9007199254740991
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "教育部官方的詞目編號；擴充詞庫的詞沒有編號，為 null"
+      },
+      "han": {
+       "type": "string",
+       "description": "詞目漢字"
+      },
+      "is_substitute": {
+       "type": "boolean",
+       "description": "官方是否標為替代字"
+      },
+      "tl": {
+       "type": "string",
+       "description": "第一個主音讀；官方沒有給讀音時為空字串"
+      },
+      "readings": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "tl": {
+          "type": "string",
+          "description": "臺羅拼音，官方原文"
+         },
+         "kind": {
+          "type": "string",
+          "enum": [
+           "main",
+           "alt",
+           "colloquial",
+           "contracted"
+          ],
+          "description": "main 主音讀、alt 又唸作、colloquial 俗唸作、contracted 合音唸作"
+         },
+         "register": {
+          "type": "string",
+          "enum": [
+           "",
+           "文",
+           "白",
+           "俗"
+          ],
+          "description": "官方註記：文＝文讀（讀書音）、白＝白讀（白話音）、俗＝俗讀；空字串表示官方沒有標"
+         },
+         "note": {
+          "description": "官方附的漢字說明",
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "tl",
+         "kind",
+         "register",
+         "note"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "type": {
+       "type": "string",
+       "description": "詞目類型；擴充詞庫的詞會寫明「非教育部用字」"
+      },
+      "categories": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "gloss": {
+       "description": "第一條釋義的原文，超過 60 字截斷",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "mandarin": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "description": "對應華語"
+      },
+      "is_moe": {
+       "type": "boolean",
+       "description": "是否為教育部用字。false 表示來自其他詞庫，不是推薦用字"
+      },
+      "source": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "license": {
+         "type": "string"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "name",
+        "license",
+        "url"
+       ],
+       "additionalProperties": false,
+       "description": "出處：來源名稱、授權、網址"
+      },
+      "matched_in": {
+       "type": "string",
+       "enum": [
+        "mandarin",
+        "headword",
+        "definition",
+        "example"
+       ],
+       "description": "在哪裡命中"
+      },
+      "snippet": {
+       "type": "string",
+       "description": "命中處前後的原文"
+      },
+      "snippet_source": {
+       "anyOf": [
+        {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "license": {
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "name",
+          "license",
+          "url"
+         ],
+         "additionalProperties": false,
+         "description": "出處：來源名稱、授權、網址"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "命中的文字出自教育部以外的來源時，是那個來源；其餘為 null"
+      }
+     },
+     "required": [
+      "id",
+      "han",
+      "is_substitute",
+      "tl",
+      "readings",
+      "type",
+      "categories",
+      "gloss",
+      "mandarin",
+      "is_moe",
+      "source",
+      "matched_in",
+      "snippet",
+      "snippet_source"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "total": {
+    "anyOf": [
+     {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "命中總數；筆數太多、沒有全部核對時為 null"
+   },
+   "extended_total": {
+    "type": "integer",
+    "minimum": -9007199254740991,
+    "maximum": 9007199254740991,
+    "description": "其中有幾筆是擴充詞庫的詞（非教育部用字）；都排在最後"
+   },
+   "meta": {
+    "type": "object",
+    "properties": {
+     "data_version": {
+      "type": "string"
+     },
+     "notice": {
+      "type": "string"
+     },
+     "truncated": {
+      "type": "boolean",
+      "description": "結果是否因上限被截斷"
+     },
+     "mandarin_source": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "license": {
+          "type": "string"
+         },
+         "url": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "license",
+         "url"
+        ],
+        "additionalProperties": false,
+        "description": "出處：來源名稱、授權、網址"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "「對應華語」的出處；沒有提供對應華語時為 null"
+     }
+    },
+    "required": [
+     "data_version",
+     "notice",
+     "truncated",
+     "mandarin_source"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "required": [
+   "results",
+   "total",
+   "extended_total",
+   "meta"
+  ],
+  "additionalProperties": false
+ },
+ "taigi_sound_match": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+   "input_type": {
+    "type": "string",
+    "enum": [
+     "hanzi",
+     "romanization"
+    ]
+   },
+   "interpreted_as": {
+    "type": "string",
+    "description": "把輸入理解成什麼音。可用來檢查有沒有誤解"
+   },
+   "table_match": {
+    "anyOf": [
+     {
+      "type": "object",
+      "properties": {
+       "han": {
+        "type": "string",
+        "description": "正字，多個詞時直接相連"
+       },
+       "tl": {
+        "type": "string"
+       },
+       "note": {
+        "description": "對照表的備註，例如「粗俗語」",
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      },
+      "required": [
+       "han",
+       "tl",
+       "note"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "整串剛好是俗寫對照表收錄的寫法時的正字"
+   },
+   "candidates": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "minimum": -9007199254740991,
+         "maximum": 9007199254740991
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "教育部官方的詞目編號；擴充詞庫的詞沒有編號，為 null"
+      },
+      "han": {
+       "type": "string",
+       "description": "詞目漢字"
+      },
+      "is_substitute": {
+       "type": "boolean",
+       "description": "官方是否標為替代字"
+      },
+      "tl": {
+       "type": "string",
+       "description": "第一個主音讀；官方沒有給讀音時為空字串"
+      },
+      "readings": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "tl": {
+          "type": "string",
+          "description": "臺羅拼音，官方原文"
+         },
+         "kind": {
+          "type": "string",
+          "enum": [
+           "main",
+           "alt",
+           "colloquial",
+           "contracted"
+          ],
+          "description": "main 主音讀、alt 又唸作、colloquial 俗唸作、contracted 合音唸作"
+         },
+         "register": {
+          "type": "string",
+          "enum": [
+           "",
+           "文",
+           "白",
+           "俗"
+          ],
+          "description": "官方註記：文＝文讀（讀書音）、白＝白讀（白話音）、俗＝俗讀；空字串表示官方沒有標"
+         },
+         "note": {
+          "description": "官方附的漢字說明",
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "tl",
+         "kind",
+         "register",
+         "note"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "type": {
+       "type": "string",
+       "description": "詞目類型；擴充詞庫的詞會寫明「非教育部用字」"
+      },
+      "categories": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "gloss": {
+       "description": "第一條釋義的原文，超過 60 字截斷",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "mandarin": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "description": "對應華語"
+      },
+      "is_moe": {
+       "type": "boolean",
+       "description": "是否為教育部用字。false 表示來自其他詞庫，不是推薦用字"
+      },
+      "source": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "license": {
+         "type": "string"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "name",
+        "license",
+        "url"
+       ],
+       "additionalProperties": false,
+       "description": "出處：來源名稱、授權、網址"
+      },
+      "via": {
+       "type": "string",
+       "enum": [
+        "table",
+        "sound"
+       ],
+       "description": "table 來自俗寫對照表；sound 用聲音比對找到"
+      },
+      "matched_reading": {
+       "type": "string",
+       "description": "命中的讀音"
+      },
+      "matched_register": {
+       "type": "string",
+       "enum": [
+        "",
+        "文",
+        "白",
+        "俗"
+       ],
+       "description": "命中的讀音是文讀、白讀、俗讀，或官方沒有標"
+      },
+      "distance": {
+       "type": "number",
+       "description": "聲音的差距，0 表示相同，越大越不像；來自對照表時固定為 0"
+      },
+      "confidence": {
+       "type": "string",
+       "enum": [
+        "high",
+        "medium",
+        "low"
+       ]
+      }
+     },
+     "required": [
+      "id",
+      "han",
+      "is_substitute",
+      "tl",
+      "readings",
+      "type",
+      "categories",
+      "gloss",
+      "mandarin",
+      "is_moe",
+      "source",
+      "via",
+      "matched_reading",
+      "matched_register",
+      "distance",
+      "confidence"
+     ],
+     "additionalProperties": false
+    },
+    "description": "把整串當成一個詞的候選，越前面越可能"
+   },
+   "segmentation": {
+    "description": "切成多個詞的結果，每段一組候選；沒有切分就沒有這一欄",
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "syllables": {
+       "type": "integer",
+       "minimum": -9007199254740991,
+       "maximum": 9007199254740991
+      },
+      "candidates": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "anyOf": [
+           {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "description": "教育部官方的詞目編號；擴充詞庫的詞沒有編號，為 null"
+         },
+         "han": {
+          "type": "string",
+          "description": "詞目漢字"
+         },
+         "is_substitute": {
+          "type": "boolean",
+          "description": "官方是否標為替代字"
+         },
+         "tl": {
+          "type": "string",
+          "description": "第一個主音讀；官方沒有給讀音時為空字串"
+         },
+         "readings": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "tl": {
+             "type": "string",
+             "description": "臺羅拼音，官方原文"
+            },
+            "kind": {
+             "type": "string",
+             "enum": [
+              "main",
+              "alt",
+              "colloquial",
+              "contracted"
+             ],
+             "description": "main 主音讀、alt 又唸作、colloquial 俗唸作、contracted 合音唸作"
+            },
+            "register": {
+             "type": "string",
+             "enum": [
+              "",
+              "文",
+              "白",
+              "俗"
+             ],
+             "description": "官方註記：文＝文讀（讀書音）、白＝白讀（白話音）、俗＝俗讀；空字串表示官方沒有標"
+            },
+            "note": {
+             "description": "官方附的漢字說明",
+             "type": [
+              "string",
+              "null"
+             ]
+            }
+           },
+           "required": [
+            "tl",
+            "kind",
+            "register",
+            "note"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "type": {
+          "type": "string",
+          "description": "詞目類型；擴充詞庫的詞會寫明「非教育部用字」"
+         },
+         "categories": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "gloss": {
+          "description": "第一條釋義的原文，超過 60 字截斷",
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "mandarin": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "對應華語"
+         },
+         "is_moe": {
+          "type": "boolean",
+          "description": "是否為教育部用字。false 表示來自其他詞庫，不是推薦用字"
+         },
+         "source": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "license": {
+            "type": "string"
+           },
+           "url": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "name",
+           "license",
+           "url"
+          ],
+          "additionalProperties": false,
+          "description": "出處：來源名稱、授權、網址"
+         },
+         "via": {
+          "type": "string",
+          "enum": [
+           "table",
+           "sound"
+          ],
+          "description": "table 來自俗寫對照表；sound 用聲音比對找到"
+         },
+         "matched_reading": {
+          "type": "string",
+          "description": "命中的讀音"
+         },
+         "matched_register": {
+          "type": "string",
+          "enum": [
+           "",
+           "文",
+           "白",
+           "俗"
+          ],
+          "description": "命中的讀音是文讀、白讀、俗讀，或官方沒有標"
+         },
+         "distance": {
+          "type": "number",
+          "description": "聲音的差距，0 表示相同，越大越不像；來自對照表時固定為 0"
+         },
+         "confidence": {
+          "type": "string",
+          "enum": [
+           "high",
+           "medium",
+           "low"
+          ]
+         }
+        },
+        "required": [
+         "id",
+         "han",
+         "is_substitute",
+         "tl",
+         "readings",
+         "type",
+         "categories",
+         "gloss",
+         "mandarin",
+         "is_moe",
+         "source",
+         "via",
+         "matched_reading",
+         "matched_register",
+         "distance",
+         "confidence"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "required": [
+      "syllables",
+      "candidates"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "meta": {
+    "type": "object",
+    "properties": {
+     "data_version": {
+      "type": "string"
+     },
+     "notice": {
+      "type": "string"
+     },
+     "truncated": {
+      "type": "boolean",
+      "description": "結果是否因上限被截斷"
+     },
+     "mandarin_source": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "license": {
+          "type": "string"
+         },
+         "url": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "license",
+         "url"
+        ],
+        "additionalProperties": false,
+        "description": "出處：來源名稱、授權、網址"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "「對應華語」的出處；沒有提供對應華語時為 null"
+     }
+    },
+    "required": [
+     "data_version",
+     "notice",
+     "truncated",
+     "mandarin_source"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "required": [
+   "input_type",
+   "interpreted_as",
+   "table_match",
+   "candidates",
+   "meta"
+  ],
+  "additionalProperties": false
+ },
+ "taigi_check_text": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+   "format": {
+    "type": "string",
+    "enum": [
+     "plain",
+     "srt",
+     "vtt"
+    ]
+   },
+   "mode": {
+    "type": "string",
+    "enum": [
+     "scan",
+     "taigi"
+    ]
+   },
+   "stats": {
+    "type": "object",
+    "properties": {
+     "cues": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991,
+      "description": "字幕句數，純文字為 0"
+     },
+     "lines": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991,
+      "description": "檢查了幾行"
+     },
+     "chars": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991,
+      "description": "檢查了幾個字元，不含時間碼與標籤"
+     },
+     "findings": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991,
+      "description": "找到幾種寫法，含因上限沒列出的"
+     },
+     "occurrences": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991,
+      "description": "共出現幾處，含因上限沒列出的"
+     },
+     "below_minimum": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991,
+      "description": "信心低於 min_confidence、沒有回報的處數"
+     }
+    },
+    "required": [
+     "cues",
+     "lines",
+     "chars",
+     "findings",
+     "occurrences",
+     "below_minimum"
+    ],
+    "additionalProperties": false,
+    "description": "統計"
+   },
+   "findings": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "found": {
+       "type": "string",
+       "description": "原文裡的寫法"
+      },
+      "category": {
+       "type": "string",
+       "enum": [
+        "custom",
+        "homophone",
+        "semantic",
+        "variant",
+        "han_variant",
+        "mandarin_word",
+        "sound_guess"
+       ],
+       "description": "custom 呼叫端的用字表、homophone 借音字、semantic 借義字、variant 其他俗寫、han_variant 教育部異用字、mandarin_word 華語詞、sound_guess 以音推測"
+      },
+      "confidence": {
+       "type": "string",
+       "enum": [
+        "high",
+        "medium",
+        "low"
+       ]
+      },
+      "also_mandarin": {
+       "type": "boolean",
+       "description": "這個寫法在華語裡也通行，只有那句是台語才需要改"
+      },
+      "suggestions": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "han": {
+          "type": "string",
+          "description": "建議的寫法"
+         },
+         "tl": {
+          "description": "臺羅拼音；呼叫端自己的用字查不到辭典時為 null",
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "registers": {
+          "type": "array",
+          "items": {
+           "type": "string",
+           "enum": [
+            "",
+            "文",
+            "白",
+            "俗"
+           ]
+          },
+          "description": "每個成分的讀音是文讀、白讀、俗讀，或官方沒有標；順序與 entries 相同"
+         },
+         "entries": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "id": {
+             "anyOf": [
+              {
+               "type": "integer",
+               "minimum": -9007199254740991,
+               "maximum": 9007199254740991
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "description": "教育部官方的詞目編號；擴充詞庫的詞沒有編號，為 null"
+            },
+            "han": {
+             "type": "string",
+             "description": "詞目漢字"
+            },
+            "is_substitute": {
+             "type": "boolean",
+             "description": "官方是否標為替代字"
+            },
+            "tl": {
+             "type": "string",
+             "description": "第一個主音讀；官方沒有給讀音時為空字串"
+            },
+            "readings": {
+             "type": "array",
+             "items": {
+              "type": "object",
+              "properties": {
+               "tl": {
+                "type": "string",
+                "description": "臺羅拼音，官方原文"
+               },
+               "kind": {
+                "type": "string",
+                "enum": [
+                 "main",
+                 "alt",
+                 "colloquial",
+                 "contracted"
+                ],
+                "description": "main 主音讀、alt 又唸作、colloquial 俗唸作、contracted 合音唸作"
+               },
+               "register": {
+                "type": "string",
+                "enum": [
+                 "",
+                 "文",
+                 "白",
+                 "俗"
+                ],
+                "description": "官方註記：文＝文讀（讀書音）、白＝白讀（白話音）、俗＝俗讀；空字串表示官方沒有標"
+               },
+               "note": {
+                "description": "官方附的漢字說明",
+                "type": [
+                 "string",
+                 "null"
+                ]
+               }
+              },
+              "required": [
+               "tl",
+               "kind",
+               "register",
+               "note"
+              ],
+              "additionalProperties": false
+             }
+            },
+            "type": {
+             "type": "string",
+             "description": "詞目類型；擴充詞庫的詞會寫明「非教育部用字」"
+            },
+            "categories": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            },
+            "gloss": {
+             "description": "第一條釋義的原文，超過 60 字截斷",
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "mandarin": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             },
+             "description": "對應華語"
+            },
+            "is_moe": {
+             "type": "boolean",
+             "description": "是否為教育部用字。false 表示來自其他詞庫，不是推薦用字"
+            },
+            "source": {
+             "type": "object",
+             "properties": {
+              "name": {
+               "type": "string"
+              },
+              "license": {
+               "type": "string"
+              },
+              "url": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "name",
+              "license",
+              "url"
+             ],
+             "additionalProperties": false,
+             "description": "出處：來源名稱、授權、網址"
+            }
+           },
+           "required": [
+            "id",
+            "han",
+            "is_substitute",
+            "tl",
+            "readings",
+            "type",
+            "categories",
+            "gloss",
+            "mandarin",
+            "is_moe",
+            "source"
+           ],
+           "additionalProperties": false
+          },
+          "description": "辭典詞條；由多個詞組成時每個成分一筆"
+         }
+        },
+        "required": [
+         "han",
+         "tl",
+         "registers",
+         "entries"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "note": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "count": {
+       "type": "integer",
+       "minimum": -9007199254740991,
+       "maximum": 9007199254740991,
+       "description": "共出現幾處"
+      },
+      "occurrences": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "cue": {
+          "anyOf": [
+           {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "description": "第幾句字幕，從 1 起算；純文字為 null"
+         },
+         "line": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "句內第幾行；純文字是全文的行號"
+         },
+         "column": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "該行第幾個字，從 1 起算"
+         },
+         "context": {
+          "type": "string",
+          "description": "前後文"
+         }
+        },
+        "required": [
+         "cue",
+         "line",
+         "column",
+         "context"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "occurrences_truncated": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "found",
+      "category",
+      "confidence",
+      "also_mandarin",
+      "suggestions",
+      "note",
+      "count",
+      "occurrences",
+      "occurrences_truncated"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "meta": {
+    "type": "object",
+    "properties": {
+     "data_version": {
+      "type": "string"
+     },
+     "notice": {
+      "type": "string"
+     },
+     "truncated": {
+      "type": "boolean",
+      "description": "結果是否因上限被截斷"
+     },
+     "mandarin_source": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "license": {
+          "type": "string"
+         },
+         "url": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "license",
+         "url"
+        ],
+        "additionalProperties": false,
+        "description": "出處：來源名稱、授權、網址"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "「對應華語」的出處；沒有提供對應華語時為 null"
+     }
+    },
+    "required": [
+     "data_version",
+     "notice",
+     "truncated",
+     "mandarin_source"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "required": [
+   "format",
+   "mode",
+   "stats",
+   "findings",
+   "meta"
+  ],
+  "additionalProperties": false
+ },
+ "taigi_convert": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+   "text": {
+    "type": "string",
+    "description": "轉寫後的文字；漢字、標點與無法解析的字串原樣保留"
+   },
+   "unparsed": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "無法解析、原樣保留的拉丁字串"
+   },
+   "words": {
+    "description": "annotate_han 才有：依原文順序，每個詞的讀音。辭典本調，不含變調",
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "tl": {
+       "type": "string",
+       "description": "辭典原文的臺羅拼音"
+      },
+      "register": {
+       "type": "string",
+       "enum": [
+        "",
+        "文",
+        "白",
+        "俗"
+       ],
+       "description": "官方註記：文＝文讀（讀書音）、白＝白讀（白話音）、俗＝俗讀；空字串表示官方沒有標"
+      },
+      "converted": {
+       "description": "to 不是 tl 時才有：轉成 to 指定的寫法",
+       "type": "string"
+      },
+      "entry_id": {
+       "type": "integer",
+       "minimum": -9007199254740991,
+       "maximum": 9007199254740991
+      },
+      "url": {
+       "type": "string"
+      },
+      "han": {
+       "type": "string"
+      },
+      "homographs": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "tl": {
+          "type": "string",
+          "description": "辭典原文的臺羅拼音"
+         },
+         "register": {
+          "type": "string",
+          "enum": [
+           "",
+           "文",
+           "白",
+           "俗"
+          ],
+          "description": "官方註記：文＝文讀（讀書音）、白＝白讀（白話音）、俗＝俗讀；空字串表示官方沒有標"
+         },
+         "converted": {
+          "description": "to 不是 tl 時才有：轉成 to 指定的寫法",
+          "type": "string"
+         },
+         "entry_id": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+         },
+         "url": {
+          "type": "string"
+         },
+         "gloss": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "tl",
+         "register",
+         "entry_id",
+         "url",
+         "gloss"
+        ],
+        "additionalProperties": false
+       },
+       "description": "同形同音的其他詞條，字面分不出是哪一個；請依句意選，引用選中那一條的文白註記與連結"
+      },
+      "gloss": {
+       "description": "homographs 不是空的才有：這個詞條的釋義",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "alternatives": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "tl": {
+          "type": "string",
+          "description": "辭典原文的臺羅拼音"
+         },
+         "register": {
+          "type": "string",
+          "enum": [
+           "",
+           "文",
+           "白",
+           "俗"
+          ],
+          "description": "官方註記：文＝文讀（讀書音）、白＝白讀（白話音）、俗＝俗讀；空字串表示官方沒有標"
+         },
+         "converted": {
+          "description": "to 不是 tl 時才有：轉成 to 指定的寫法",
+          "type": "string"
+         },
+         "entry_id": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+         },
+         "url": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "tl",
+         "register",
+         "entry_id",
+         "url"
+        ],
+        "additionalProperties": false
+       },
+       "description": "同一個寫法的其他讀音，請依上下文確認"
+      }
+     },
+     "required": [
+      "tl",
+      "register",
+      "entry_id",
+      "url",
+      "han",
+      "homographs",
+      "alternatives"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "unknown": {
+    "description": "annotate_han 才有：辭典查不到的字",
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   },
+   "source": {
+    "description": "annotate_han 才有：讀音的出處；各詞條的連結在 words 的 url",
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "license": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "license",
+     "url"
+    ],
+    "additionalProperties": false
+   },
+   "meta": {
+    "type": "object",
+    "properties": {
+     "data_version": {
+      "type": "string"
+     },
+     "notice": {
+      "type": "string"
+     },
+     "truncated": {
+      "type": "boolean",
+      "description": "結果是否因上限被截斷"
+     }
+    },
+    "required": [
+     "data_version",
+     "notice",
+     "truncated"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "required": [
+   "text",
+   "unparsed",
+   "meta"
+  ],
+  "additionalProperties": false
+ }
+}

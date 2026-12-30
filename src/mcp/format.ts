@@ -1,5 +1,5 @@
 /** 把結果排成純文字（docs/05-tools.md 第 0 節「回傳格式」）。 */
-import type { EntryBrief, EntryMeta, SenseOutput } from './schemas.ts';
+import { type EntryBrief, type EntryMeta, NOTICE, type SenseOutput } from './schemas.ts';
 
 const REGISTER_LABEL = { 文: '〔文讀〕', 白: '〔白讀〕', 俗: '〔俗讀〕', '': '' } as const;
 const KIND_LABEL = { alt: '又唸作', colloquial: '俗唸作', contracted: '合音唸作' } as const;
@@ -85,7 +85,7 @@ export function formatBrief(e: EntryBrief, extra: string[] = []): string {
 /** 結尾的聲明；有列出對應華語時註明它的來源 */
 export function formatFooter(meta: EntryMeta, entries: readonly EntryBrief[]): string {
   const source = meta.mandarin_source;
-  const lines = [meta.notice];
+  const lines = [NOTICE];
   if (source && entries.some((e) => e.is_moe && e.mandarin.length > 0)) {
     lines.unshift(`「對應華語」不在官方現行檔內，取自${source.name}（${source.license}）${source.url}`);
   }

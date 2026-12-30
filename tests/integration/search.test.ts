@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { build } from '../../scripts/build-data.ts';
+import { NOTICE } from '../../src/mcp/schemas.ts';
 import { openSqliteStore } from '../../src/store/sqlite.ts';
 import { connect, connectTo, onWorker } from '../support/client.ts';
 
@@ -71,19 +72,19 @@ describe('用華語找台語', () => {
   ])('「%s」的前三名含「%s」：常用而且意思貼近的先列', async (query, expected) => {
     const { data } = await search(query, { scope: 'mandarin' });
     expect(data.results.slice(0, 3).map((r: Result) => r.han)).toContain(expected);
-    expect(data.relaxed_to).toEqual([]);
+    expect(data.meta.notice).toBe(NOTICE);
   });
 
   test('去掉程度副詞與語尾才找得到時，說明改用什麼找', async () => {
     const { data, text } = await search('很聰明', { scope: 'mandarin' });
-    expect(data.relaxed_to).toEqual(['聰明']);
+    expect(data.meta.notice).toContain('沒有「很聰明」這個詞，改用「聰明」找');
     expect(data.results.slice(0, 3).map((r: Result) => r.han)).toContain('巧');
     expect(text).toContain('沒有「很聰明」這個詞，改用「聰明」找');
   });
 
   test('整句查不到時拆成詞來找，說明拆成哪幾個', async () => {
     const { data } = await search('廁所在哪裡', { scope: 'mandarin' });
-    expect(data.relaxed_to).toEqual(['廁所', '在', '哪裡']);
+    expect(data.meta.notice).toContain('改用「廁所」、「在」、「哪裡」找');
     const found = data.results.map((r: Result) => r.han);
     expect(found).toContain('便所');
     expect(found).toContain('佗位');
@@ -171,7 +172,7 @@ describe('翻頁與結尾', () => {
   test('查無結果不是錯誤', async () => {
     const { isError, data } = await search('薛丁格');
     expect(isError).toBe(false);
-    expect(data).toMatchObject({ results: [], total: 0, relaxed_to: [] });
+    expect(data).toMatchObject({ results: [], total: 0 });
   });
 });
 
