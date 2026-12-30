@@ -19,5 +19,7 @@ export default defineConfig({
     ],
     globalSetup: ['tests/worker.setup.ts'],
     testTimeout: 30_000,
+    // 事前準備要啟動一個模擬的 Worker，平常 4 秒，持續整合的主機忙的時候會超過預設的 10 秒
+    hookTimeout: 30_000,
   },
 });

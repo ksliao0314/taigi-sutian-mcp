@@ -3,7 +3,14 @@ import { annotateHan, type WordReading } from '../../core/annotate.ts';
 import { convert } from '../../core/convert.ts';
 import { formatReading } from '../format.ts';
 import { clip, GLOSS_LIMIT, presenter } from '../present.ts';
-import { LYRICS_NOTICE, metaSchema, NOTICE, registerSchema, sourceSchema } from '../schemas.ts';
+import {
+  LYRICS_NOTICE,
+  LYRICS_REMINDER,
+  metaSchema,
+  NOTICE,
+  registerSchema,
+  sourceSchema,
+} from '../schemas.ts';
 import { choice, InputError, inputObject, type ToolDefinition } from '../tool.ts';
 
 const MAX_CHARS = 20_000;
@@ -89,7 +96,8 @@ export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof o
     const converted = convert(text, to, { explicitTone14: explicit_tone_1_4 });
     const unparsed = converted.unparsed.slice(0, MAX_UNPARSED);
     const truncated = unparsed.length < converted.unparsed.length;
-    const meta = { data_version: present.dataVersion, notice: NOTICE, truncated };
+    const notice = annotate_han ? LYRICS_REMINDER + NOTICE : NOTICE;
+    const meta = { data_version: present.dataVersion, notice, truncated };
     const sections: string[] = [];
     // 只有漢字時，轉寫的結果就是原文，不必再印一次
     if (!annotate_han || converted.text !== text) sections.push(`轉成${LABEL[to]}：\n${converted.text}`);
@@ -170,7 +178,7 @@ export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof o
       sections.push(`各詞的詞條：\n${entries.join('\n')}`);
       sections.push(`出處：${source.name}（${source.license}）${source.url}`);
     }
-    sections.push(`這段文字如果是台語歌詞，回答要附上：「${LYRICS_NOTICE}」。`);
+    sections.push(LYRICS_REMINDER);
     sections.push(NOTICE);
     return {
       structured: { text: converted.text, unparsed, words, unknown, source, meta },

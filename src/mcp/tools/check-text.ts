@@ -3,7 +3,7 @@ import { checkText, type Suggestion } from '../../core/check.ts';
 import { parseText } from '../../core/subtitle.ts';
 import { formatFooter, formatReading, formatSource } from '../format.ts';
 import { presenter } from '../present.ts';
-import { entryBriefSchema, entryMetaSchema, LYRICS_NOTICE } from '../schemas.ts';
+import { entryBriefSchema, entryMetaSchema, LYRICS_NOTICE, LYRICS_REMINDER } from '../schemas.ts';
 import { choice, inputObject, integer, type ToolDefinition } from '../tool.ts';
 
 const MAX_CHARS = 300_000;
@@ -184,7 +184,7 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
       below_minimum: belowMinimum,
     };
     const omitted = all.length - findings.length;
-    const meta = present.meta(omitted > 0 || soundSkipped);
+    const meta = present.meta(omitted > 0 || soundSkipped, LYRICS_REMINDER);
 
     const size = parsed.format === 'plain' ? `${stats.lines} 行` : `${stats.cues} 句`;
     const sections = [
@@ -215,7 +215,7 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
         ? 'scan 模式只找得到收錄過的寫法（俗寫對照表與教育部的異用字）。讀起來像台語、卻沒有列出來的句子，用 taigi 模式逐詞檢查。'
         : 'taigi 模式也會漏。讀起來不對、卻沒有列出來的詞，用 taigi_sound_match 單獨查，並在 hint 填意思。',
     );
-    sections.push(`這段文字如果是台語歌詞，回答要附上：「${LYRICS_NOTICE}」。`);
+    sections.push(LYRICS_REMINDER);
     sections.push(formatFooter(meta, []));
 
     return {

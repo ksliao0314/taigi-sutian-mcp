@@ -1,4 +1,5 @@
 /** 契約測試：每個工具的回傳都符合公布的輸出結構、都有出處與 meta，且不洩漏內部資訊。 */
+import { readFileSync } from 'node:fs';
 import { fromJsonSchema, type JsonSchemaType } from '@modelcontextprotocol/client';
 import { afterAll, describe, expect, inject, test, vi } from 'vitest';
 import { LYRICS_NOTICE, NOTICE } from '../../src/mcp/schemas.ts';
@@ -10,6 +11,9 @@ const database = inject('database');
 const { client, call, close } = await connect();
 afterAll(close);
 const { tools } = await client.listTools();
+const firstPublic: Record<string, unknown> = JSON.parse(
+  readFileSync('tests/golden/output_schemas_2026-12-30.json', 'utf8'),
+);
 
 /** 教育部以外的來源 */
 const EXTENDED = {
@@ -64,7 +68,35 @@ test('台語歌詞的警語：使用說明、檢查與標音的說明和輸出�
     await call('taigi_check_text', { text: '阮佇遮等你' }),
     await call('taigi_convert', { text: '阮佇遮等你', to: 'tl', annotate_han: true }),
   ];
-  for (const { text } of outputs) expect(text).toContain(LYRICS_NOTICE);
+  for (const { text, data } of outputs) {
+    expect(text).toContain(LYRICS_NOTICE);
+    // 有些 AI 工具只看結構化資料
+    expect(data.meta.notice).toContain(LYRICS_NOTICE);
+  }
+});
+
+describe('AI 工具會留著連線當時的輸出結構，部署新版之後拿它檢查新的回傳', () => {
+  test('公布的結構不禁止多的欄位，以後加欄位不會讓舊的連線出錯', () => {
+    for (const { name, outputSchema } of tools) {
+      expect(JSON.stringify(outputSchema), name).not.toContain('"additionalProperties":false');
+    }
+  });
+
+  // 第一個公開版（2026-12-30）的結構禁止多的欄位；確定沒有人還連著那一版之後，這一條才可以刪
+  test.each([
+    ...CALLS,
+    ['taigi_search', { query: '很聰明', scope: 'mandarin' }],
+    ['taigi_search', { query: '廁所在哪裡', scope: 'mandarin' }],
+    ['taigi_lookup', { query: '廁所' }],
+    ['taigi_lookup', { query: '蟑螂' }],
+    ['taigi_lookup', { query: '嘎逼' }],
+    ['taigi_sound_match', { query: 'za bo' }],
+    ['taigi_check_text', { text: '在那邊講一些有的沒的，風台' }],
+  ] satisfies [string, Record<string, unknown>][])('%s %j 符合第一個公開版的結構', async (name, args) => {
+    const { data } = await call(name, args);
+    const schema = fromJsonSchema(firstPublic[name] as JsonSchemaType);
+    expect(await schema['~standard'].validate(data)).not.toHaveProperty('issues');
+  });
 });
 
 test('公布五個工具，都標示為唯讀並有中文標題', () => {
@@ -102,7 +134,9 @@ describe.each(CALLS)('%s %j', (name, args) => {
     const checked = await fromJsonSchema(schema as JsonSchemaType)['~standard'].validate(data);
     expect(checked.issues).toBeUndefined();
 
-    expect(data.meta).toMatchObject({ data_version: 'moe@2026-12-30', notice: NOTICE });
+    expect(data.meta.data_version).toBe('moe@2026-12-30');
+    // 前面可以有這次回傳要注意的事，著作權聲明一定要在
+    expect(data.meta.notice.endsWith(NOTICE)).toBe(true);
     expect(typeof data.meta.truncated).toBe('boolean');
     expect(text).toContain(NOTICE);
     // biome-ignore lint/suspicious/noExplicitAny: 各工具的欄位不同

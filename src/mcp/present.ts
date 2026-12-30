@@ -72,10 +72,11 @@ export async function presenter({ store, entryUrlTemplate }: ToolContext) {
         },
       };
     },
-    meta(truncated: boolean): EntryMeta {
+    /** remark：這次回傳要注意的事。有些 AI 工具只看結構化資料，不看文字說明 */
+    meta(truncated: boolean, remark = ''): EntryMeta {
       return {
         data_version: dataVersion,
-        notice: NOTICE,
+        notice: remark + NOTICE,
         truncated,
         mandarin_source: gloss ? { name: gloss.name, license: gloss.license, url: gloss.upstream } : null,
       };

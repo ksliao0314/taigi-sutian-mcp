@@ -54,17 +54,9 @@ const output = z.object({
     }),
   ),
   suggestions: z
-    .array(
-      entryBriefSchema.extend({
-        reason: z
-          .enum(['mandarin', 'headword', 'sound', 'meaning'])
-          .describe(
-            'mandarin 查的是華語詞，這是對應的台語詞；headword 詞目包含查的字；sound 發音接近；meaning 擴充詞庫的詞在教育部辭典裡可能的寫法',
-          ),
-      }),
-    )
+    .array(entryBriefSchema)
     .describe(
-      '教育部辭典查無結果時，最接近的幾個教育部詞條；結果出自擴充詞庫時，是讀音相同或音近義同的教育部詞條，確認意思相同的話請改用它的寫法',
+      '教育部辭典查無結果時，最接近的幾個教育部詞條；結果出自擴充詞庫時，是讀音相同或音近義同的教育部詞條，確認意思相同的話請改用它的寫法。為什麼建議，寫在 meta.notice',
     ),
   meta: entryMetaSchema,
 });
@@ -255,8 +247,13 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     } else if (official.length === 0 && !byNumber) {
       suggested = await (han ? suggestByHan(context, query) : suggestBySound(context, query));
     }
-    const suggestions = suggested.map(({ entry, reason }) => ({ ...present.brief(entry), reason }));
-    const meta = present.meta(more);
+    const suggestions = suggested.map(({ entry }) => present.brief(entry));
+    const groups = Object.entries(SUGGESTION_TITLE).flatMap(([reason, title]) => {
+      const list = suggestions.filter((_, i) => suggested[i]?.reason === reason);
+      return list.length > 0 ? [{ title, list }] : [];
+    });
+    const why = groups.map(({ title, list }) => `${title}${list.map((e) => e.han).join('、')}。`);
+    const meta = present.meta(more, why.length > 0 ? `suggestions 的理由：${why.join('')}` : '');
 
     const sections: string[] = [];
     if (results.length === 0) {
@@ -287,10 +284,7 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
           `還有其他相符的詞條，沒有全部列出。可以把 limit 調大（最多 ${MAX_LIMIT}），或查得更精確。`,
         );
     }
-    for (const [reason, title] of Object.entries(SUGGESTION_TITLE)) {
-      const list = suggestions.filter((s) => s.reason === reason);
-      if (list.length > 0) sections.push(title, ...list.map((e) => formatBrief(e)));
-    }
+    for (const { title, list } of groups) sections.push(title, ...list.map((e) => formatBrief(e)));
     sections.push(formatFooter(meta, [...results, ...suggestions]));
     return { structured: { results, suggestions, meta }, text: sections.join('\n\n') };
   },

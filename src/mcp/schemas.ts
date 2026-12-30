@@ -5,6 +5,7 @@ export const NOTICE = '非官方服務。辭典內容著作權屬教育部，依
 
 /** 回答台語歌詞時一定要附的警語（docs/05-tools.md 第 0 節） */
 export const LYRICS_NOTICE = '歌詞表記方式雜亂，須以實際發音為準，本回答僅供參考';
+export const LYRICS_REMINDER = `這段文字如果是台語歌詞，回答要附上：「${LYRICS_NOTICE}」。`;
 
 export const sourceSchema = z
   .object({ name: z.string(), license: z.string(), url: z.string() })
@@ -52,7 +53,7 @@ export const relatedListSchema = z.array(relatedSchema);
 
 export const metaSchema = z.object({
   data_version: z.string(),
-  notice: z.string(),
+  notice: z.string().describe('這次回傳要注意的事（有的話），以及著作權聲明'),
   truncated: z.boolean().describe('結果是否因上限被截斷'),
 });
 

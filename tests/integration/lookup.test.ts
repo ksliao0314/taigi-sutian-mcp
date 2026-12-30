@@ -174,20 +174,22 @@ describe('查無結果不是錯誤', () => {
   });
 
   test.each([
-    ['蟑螂', '虼蚻', 'mandarin', '華語詞'],
-    ['嘎逼', '咖啡', 'sound', '發音接近'],
-    ['物館', '博物館', 'headword', '詞目裡包含這幾個字的：'],
-  ])('「%s」建議「%s」，說明是為什麼', async (query, han, reason, label) => {
+    ['蟑螂', '虼蚻', '如果查的是華語詞，對應的台語詞是：'],
+    ['嘎逼', '咖啡', '發音接近的：'],
+    ['物館', '博物館', '詞目裡包含這幾個字的：'],
+  ])('「%s」建議「%s」，文字與結構化資料都說明是為什麼', async (query, han, label) => {
     const { data, text } = await lookup(query);
     expect(data.results).toEqual([]);
-    expect(data.suggestions[0]).toMatchObject({ han, reason });
+    expect(data.suggestions[0]).toMatchObject({ han });
     expect(text).toContain(label);
+    expect(data.meta.notice).toContain(label + han);
   });
 
   test('只有擴充詞庫收的華語詞：同時建議對應的教育部詞條', async () => {
     const { data } = await lookup('廁所');
     expect(data.results[0]).toMatchObject({ han: '廁所', is_moe: false });
-    expect(data.suggestions[0]).toMatchObject({ han: '便所', reason: 'mandarin' });
+    expect(data.suggestions[0]).toMatchObject({ han: '便所' });
+    expect(data.meta.notice).toContain('對應的台語詞是：便所');
   });
 
   test('華語詞改用搜尋，借音字改用以音找字', async () => {

@@ -97,6 +97,37 @@ function deferValidation<Input>(schema: z.ZodType<Input>) {
   };
 }
 
+type JsonObject = Record<string, unknown>;
+
+/** 把「不准有多的欄位」拿掉，每一層都是 */
+function open(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(open);
+  if (typeof schema !== 'object' || schema === null) return schema;
+  return Object.fromEntries(
+    Object.entries(schema)
+      .filter(([key, value]) => !(key === 'additionalProperties' && value === false))
+      .map(([key, value]) => [key, open(value)]),
+  );
+}
+
+/**
+ * 公布的輸出結構不禁止多的欄位。AI 工具會留著連線當時的結構來檢查回傳，
+ * 禁止的話，以後多回一個欄位，部署前就連著的工具都會把結果當成錯誤。
+ */
+function allowMore<Output>(schema: z.ZodType<Output>) {
+  const standard = schema['~standard'];
+  type Options = Parameters<typeof standard.jsonSchema.output>[0];
+  return {
+    '~standard': {
+      ...standard,
+      jsonSchema: {
+        ...standard.jsonSchema,
+        output: (options: Options) => open(standard.jsonSchema.output(options)) as JsonObject,
+      },
+    },
+  };
+}
+
 export function registerTool<Input, Output extends Record<string, unknown>>(
   server: McpServer,
   tool: ToolDefinition<Input, Output>,
@@ -128,7 +159,7 @@ export function registerTool<Input, Output extends Record<string, unknown>>(
       title: tool.title,
       description: tool.description,
       inputSchema: deferValidation(tool.input),
-      outputSchema: tool.output,
+      outputSchema: allowMore(tool.output),
       annotations: {
         title: tool.title,
         readOnlyHint: true,

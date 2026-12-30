@@ -39,8 +39,8 @@ export function extendedReadings(tls: readonly string[]): Reading[] {
 export class ExtendedLexicon {
   readonly matcher: Matcher;
   readonly #file: ExtendedFile;
-  /** 詞目的查詢鍵 → 詞的位置 */
-  readonly #byHan = new Map<string, number[]>();
+  /** 詞目的查詢鍵 → 詞的位置。十幾萬個詞，用到才建，不拖慢啟動 */
+  #byHan: Map<string, number[]> | null = null;
 
   constructor(file: ExtendedFile) {
     this.#file = file;
@@ -53,13 +53,18 @@ export class ExtendedLexicon {
       readings.map(([, ids], reading): Word => ({ owner, reading, syllables: ids })),
     );
     this.matcher = new Matcher(syllables, words, new Float64Array(file.entries.length));
-    file.entries.forEach(([, han], owner) => {
-      const key = searchKey(han);
-      this.#byHan.set(key, [...(this.#byHan.get(key) ?? []), owner]);
-    });
   }
 
   byHan(text: string): readonly number[] {
+    if (!this.#byHan) {
+      this.#byHan = new Map();
+      for (const [owner, [, han]] of this.#file.entries.entries()) {
+        const key = searchKey(han);
+        const owners = this.#byHan.get(key);
+        if (owners) owners.push(owner);
+        else this.#byHan.set(key, [owner]);
+      }
+    }
     return this.#byHan.get(searchKey(text)) ?? [];
   }
 
