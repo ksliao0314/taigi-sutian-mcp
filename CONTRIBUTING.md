@@ -18,7 +18,7 @@
 3. **不是梗或諧音笑話**，也不是人名、店名、作品名。
 4. **你願意用 CC BY-SA 4.0 釋出這一列。** 不要從其他辭典或網站整批複製。
 
-每一欄怎麼填、`scan_safe` 怎麼判斷，見 [data/variants/README.md](data/variants/README.md)。請在說明裡附上詞條連結，以及一兩個實際用例。
+單一個字的借音（甲 → 共）放在另一張表 [data/variants/singles.csv](data/variants/singles.csv)。每一欄怎麼填、`scan_safe` 怎麼判斷，見 [data/variants/README.md](data/variants/README.md)。請在說明裡附上詞條連結，以及一兩個實際用例。
 
 「正字」在本專案只指教育部辭典的用字。台語用字有不同主張，這裡不評價，也不收與教育部不同的寫法當作目標。
 

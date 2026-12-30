@@ -1,6 +1,7 @@
 /**
- * 俗寫對照表 data/variants/seed.csv。每個目標詞都必須是教育部詞目，而且讀音相符；
- * 檢查項目與 reference/validate_seed.py 相同。規則見 data/variants/README.md。
+ * 俗寫對照表 data/variants/seed.csv 與單字對照表 data/variants/singles.csv。
+ * 每個目標詞都必須是教育部詞目，而且讀音相符；檢查項目與 reference/validate_seed.py 相同。
+ * 規則見 data/variants/README.md。
  */
 import type { VariantType } from '../../src/core/lexicon.ts';
 import { hanKey } from '../../src/core/text.ts';
@@ -23,15 +24,11 @@ const TYPES: readonly string[] = ['homophone', 'semantic', 'variant'] satisfies 
 const isType = (text: string): text is VariantType => TYPES.includes(text);
 const flag = (text: string | undefined): 0 | 1 | null => (text === '1' ? 1 : text === '0' ? 0 : null);
 
-export function loadVariants(
-  csv: string,
-  entries: ReadonlyMap<number, EntryRow>,
-): { variants: VariantRow[]; problems: string[] } {
+/** 漢字與讀音都相符的詞條；有多個時依序比：詞目類型、替代字優先（俗寫多半是虛詞，如「閣」）、編號小的 */
+function resolver(entries: ReadonlyMap<number, EntryRow>): (han: string, tl: string) => number | string {
   const byHan = new Map<string, EntryRow[]>();
   for (const e of entries.values()) byHan.set(e.hanKey, [...(byHan.get(e.hanKey) ?? []), e]);
-
-  /** 漢字與讀音都相符的詞條；有多個時依序比：詞目類型、替代字優先（俗寫多半是虛詞，如「閣」）、編號小的 */
-  const resolve = (han: string, tl: string): number | string => {
+  return (han, tl) => {
     const syllables = parseWord(tl, { acceptPoj: false });
     if (!syllables) return `${tl}：拼音無法解析`;
     const candidates = byHan.get(hanKey(han)) ?? [];
@@ -44,7 +41,13 @@ export function loadVariants(
     const known = candidates.flatMap((e) => e.readings.map((r) => r.tl)).join('、');
     return first?.id ?? `${han} ${tl}：讀音不符，辭典為 ${known}`;
   };
+}
 
+export function loadVariants(
+  csv: string,
+  entries: ReadonlyMap<number, EntryRow>,
+): { variants: VariantRow[]; problems: string[] } {
+  const resolve = resolver(entries);
   const variants = new Map<string, VariantRow>();
   const problems: string[] = [];
   for (const row of readCsv(csv)) {
@@ -71,4 +74,33 @@ export function loadVariants(
     variants.set(variant, { variant, type, scanSafe, alsoMandarin, note: note || null, targets });
   }
   return { variants: [...variants.values()], problems };
+}
+
+/** 單字對照表的一列 */
+export interface SingleRow {
+  char: string;
+  type: VariantType;
+  target: { entryId: number; han: string; tl: string };
+}
+
+export function loadSingles(
+  csv: string,
+  entries: ReadonlyMap<number, EntryRow>,
+): { singles: SingleRow[]; problems: string[] } {
+  const resolve = resolver(entries);
+  const singles = new Map<string, SingleRow>();
+  const problems: string[] = [];
+  for (const { char = '', target: han = '', target_tl: tl = '', type = '' } of readCsv(csv)) {
+    const errors: string[] = [];
+    const found = resolve(han, tl);
+    if (typeof found !== 'number') errors.push(found);
+    if ([...char].length !== 1 || [...han].length !== 1) errors.push('char 與 target 必須各是一個字');
+    if (char === han) errors.push('char 與 target 相同');
+    if (singles.has(`${char}${han}`)) errors.push('重複');
+    if (!isType(type)) errors.push(`type 不合法：${type}`);
+    if (errors.length > 0) problems.push(`單字對照表「${char} → ${han}」：${errors.join('；')}`);
+    if (typeof found !== 'number' || !isType(type) || errors.length > 0) continue;
+    singles.set(`${char}${han}`, { char, type, target: { entryId: found, han, tl } });
+  }
+  return { singles: [...singles.values()], problems };
 }

@@ -1,5 +1,6 @@
 /** 建立伺服器並註冊工具。stdio 與 HTTP 共用；每個連線或請求各建一個，共用同一個 context。 */
 import { McpServer } from '@modelcontextprotocol/server';
+import { LYRICS_NOTICE } from './schemas.ts';
 import { registerTool, type ToolContext } from './tool.ts';
 import { checkTextTool } from './tools/check-text.ts';
 import { convertTool } from './tools/convert.ts';
@@ -21,7 +22,8 @@ const INSTRUCTIONS = `本伺服器提供教育部《臺灣台語常用詞辭典�
 - 臺羅、白話字、數字調互轉，或幫台語漢字標音（annotate_han）：taigi_convert。
 - 讀音後面的「文讀」「白讀」「俗讀」是官方註記，引用讀音時要一併寫出。
 - 引用釋義與例句時照錄原文，並附上回傳的出處連結。
-- 標示為「非教育部用字」的結果不是推薦用字，引用時要說明。`;
+- 標示為「非教育部用字」的結果不是推薦用字，引用時要說明。
+- 只要處理的是台語歌詞，不管用哪個工具、是改寫還是標音，回答都一定要附上這句警語：「${LYRICS_NOTICE}」。`;
 
 export function createServer(context: ToolContext): McpServer {
   const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });

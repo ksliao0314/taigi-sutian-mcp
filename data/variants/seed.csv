@@ -197,3 +197,11 @@ variant,target,target_tl,type,scan_safe,also_mandarin,note
 憨,戇,gōng,variant,0,0,單字
 哩,你,lí,homophone,0,0,單字
 喬,撨,tshiâu,homophone,0,1,單字
+今嘛,這馬,tsit-má,homophone,0,0,與「到今＋嘛是」衝突
+甲己,家己,ka-kī,homophone,0,0,甲、己也是天干
+坐陣,做陣,tsò-tīn,homophone,0,0,
+這多,遮+濟,tsiah+tsē,semantic,0,0,與「這多半是」衝突
+那多,遐+濟,hiah+tsē,semantic,0,0,與「那多半是」衝突
+彼多,遐+濟,hiah+tsē,semantic,0,0,
+這呢,遮爾,tsiah-nī,semantic,0,0,與句首的「這呢，」衝突
+彼呢,遐爾,hiah-nī,semantic,0,0,

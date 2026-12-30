@@ -26,7 +26,7 @@ describe('拼音', () => {
     ['degraded', 10, 95],
   ])('%s：前 %i 名 ≥ %i%%', (kind, k, threshold) => {
     const list = ranks.get(kind) ?? [];
-    expect(list).toHaveLength(155);
+    expect(list).toHaveLength(163);
     expect(topRate(list, k)).toBeGreaterThanOrEqual(threshold);
   });
 });
@@ -44,7 +44,7 @@ describe('漢字（華語諧音）', () => {
     const ranks = cases.flatMap(({ query, expect: [only, ...rest] }) =>
       only && rest.length === 0 ? [rankOf(lexicon, matcher.match(query, { limit: 10 }), only)] : [],
     );
-    expect(ranks).toHaveLength(102);
+    expect(ranks).toHaveLength(105);
     expect(topRate(ranks, 1)).toBeGreaterThanOrEqual(74);
     expect(topRate(ranks, 5)).toBeGreaterThanOrEqual(87);
   });

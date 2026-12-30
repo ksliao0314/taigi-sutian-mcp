@@ -3,6 +3,7 @@
  * 規格：docs/06-architecture.md 第 4 節。
  */
 import type { WordReading } from './annotate.ts';
+import { Borrowed, type BorrowedFile } from './borrowed.ts';
 import { HanziReader, type PinyinFile } from './hanzi.ts';
 import { LongestMatch } from './longest.ts';
 import { Matcher, prior, type Word } from './match.ts';
@@ -61,6 +62,8 @@ export interface LexiconFile {
   usual: [key: string, entryId: number, reading: number][];
   /** 正字檢查用：例句裡單字詞的統計 */
   singles: SinglesFile;
+  /** 正字檢查用：單字對照表與前後字的統計 */
+  borrowed: BorrowedFile;
 }
 
 /** 詞條摘要；欄位與 store 的 Entry 相同的部分意思也相同 */
@@ -103,6 +106,7 @@ export class Lexicon {
   readonly scan: Readonly<Record<'headword' | 'hanVariant' | 'mandarin' | 'variant', LongestMatch>>;
   readonly hanzi: HanziReader;
   readonly singles: Singles;
+  readonly borrowed: Borrowed;
   readonly #file: LexiconFile;
   readonly #indexOfId = new Map<number, number>();
   /** 詞目的查詢鍵 → 詞條位置，類型與常用度優先的在前 */
@@ -160,6 +164,7 @@ export class Lexicon {
       mandarin: new LongestMatch(without(this.#glosses, file.shared)),
       variant: new LongestMatch(this.variants),
     };
+    this.borrowed = new Borrowed(file.borrowed, this.scan.headword);
     this.hanzi = new HanziReader(pinyin, (char) => this.#syllablesOf(char));
   }
 

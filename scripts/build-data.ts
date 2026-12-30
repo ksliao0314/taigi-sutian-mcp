@@ -23,7 +23,7 @@ import {
 } from './adapters/extended.ts';
 import { loadMoe } from './adapters/moe.ts';
 import type { MoeData } from './adapters/types.ts';
-import { loadVariants, type VariantRow } from './adapters/variants.ts';
+import { loadSingles, loadVariants, type VariantRow } from './adapters/variants.ts';
 import { findCandidates } from './lib/candidates.ts';
 import { writeCsv } from './lib/csv.ts';
 import { buildEntryDocs } from './lib/docs.ts';
@@ -36,6 +36,7 @@ const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SOURCES = join(ROOT, 'data/sources');
 const MOE_FILE = join(SOURCES, 'moe-official/kautian.ods');
 const VARIANTS_FILE = join(ROOT, 'data/variants/seed.csv');
+const SINGLES_FILE = join(ROOT, 'data/variants/singles.csv');
 const GLOSS_FILE = 'chhoetaigi/ChhoeTaigiDatabase/ChhoeTaigi_KauiokpooTaigiSutian.csv';
 
 const LICENSE_ND = {
@@ -285,9 +286,14 @@ export interface BuildOptions {
   includeExtended: boolean;
   /** 俗寫對照表的位置；測試用壞掉的對照表時才會指定 */
   variantsFile?: string;
+  singlesFile?: string;
 }
 
-export function build({ variantsFile = VARIANTS_FILE, ...options }: BuildOptions): BuildReport {
+export function build({
+  variantsFile = VARIANTS_FILE,
+  singlesFile = SINGLES_FILE,
+  ...options
+}: BuildOptions): BuildReport {
   const bytes = readFileSync(MOE_FILE);
   const snapshot = readSnapshot(bytes);
   const glossCommit = readPinnedCommit();
@@ -297,7 +303,8 @@ export function build({ variantsFile = VARIANTS_FILE, ...options }: BuildOptions
     : null;
   const variantsCsv = readFileSync(variantsFile, 'utf8');
   const { variants, problems } = loadVariants(variantsCsv, moe.entries);
-  verify(moe, gloss, problems);
+  const single = loadSingles(readFileSync(singlesFile, 'utf8'), moe.entries);
+  verify(moe, gloss, [...problems, ...single.problems]);
   const extended = options.includeExtended
     ? (Object.keys(EXTENDED_SOURCES) as ExtendedSource[]).map((id): [ExtendedSource, ExtendedData] => [
         id,
@@ -314,7 +321,7 @@ export function build({ variantsFile = VARIANTS_FILE, ...options }: BuildOptions
   });
   renameSync(`${database}.tmp`, database);
   const pinyin = buildPinyinTable();
-  const lexicon = buildLexicon(moe, gloss, variants, pinyin);
+  const lexicon = buildLexicon(moe, gloss, variants, single.singles, pinyin);
   const lexiconText = JSON.stringify(lexicon);
   writeFileSync(join(options.outDir, 'lexicon.json'), lexiconText);
   const extraFile = join(options.outDir, 'extended.json');

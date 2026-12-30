@@ -1,6 +1,7 @@
 /** 產生記憶體詞表 lexicon.json 的內容。只重新排列，不改動文字。 */
 
 import { splitWords } from '../../src/core/annotate.ts';
+import { context, neighbour } from '../../src/core/borrowed.ts';
 import type { ExtendedFile, RawExtended } from '../../src/core/extended.ts';
 import type { PinyinFile } from '../../src/core/hanzi.ts';
 import { Lexicon, type LexiconFile, READING_KINDS } from '../../src/core/lexicon.ts';
@@ -12,7 +13,7 @@ import type { GlossData } from '../adapters/chhoetaigi-moe.ts';
 import type { ExtendedData, ExtendedSource } from '../adapters/extended.ts';
 import { TYPE_RANK } from '../adapters/moe.ts';
 import type { MoeData } from '../adapters/types.ts';
-import type { VariantRow } from '../adapters/variants.ts';
+import type { SingleRow, VariantRow } from '../adapters/variants.ts';
 
 /** 音節 → 序號，依第一次出現的順序編號 */
 function syllableTable() {
@@ -29,6 +30,7 @@ export function buildLexicon(
   moe: MoeData,
   gloss: GlossData | null,
   variants: readonly VariantRow[],
+  singles: readonly SingleRow[],
   pinyin: PinyinFile,
 ): LexiconFile {
   const { syllables, indexOf } = syllableTable();
@@ -70,8 +72,15 @@ export function buildLexicon(
       v.targets.map((t) => [t.entryId, t.han, t.tl]),
     ]),
     singles: { chars: moe.examples.reduce((sum, { han }) => sum + [...han].length, 0), alone: [], seen: [] },
+    borrowed: {
+      rows: singles.map(({ char, type, target }) => [char, target.han, type, target.entryId, target.tl]),
+      chars: [],
+      around: [],
+      seen: { chars: [], words: [] },
+    },
   };
   file.singles = singleWords(file, pinyin, moe.examples);
+  file.borrowed = borrowedChars(file, pinyin, moe.examples);
   return file;
 }
 
@@ -111,6 +120,83 @@ export function singleWords(
     }
   }
   return { ...singles, seen: [...seen].sort() };
+}
+
+/** 照原樣寫的次數不到正字的幾分之一時，換了前後的字就仍然當成借音：例句裡名詞「不是」1 次，「毋是」93 次 */
+const RARE = 30;
+
+/**
+ * 正字檢查判斷「這個字是不是借音」用的統計：對照表用到的字單獨成詞時，前後各是什麼字；
+ * 以及例句就這樣寫、照規則卻會回報的地方。examples 可以只給一部分，供驗證時留下沒看過的句子。
+ */
+export function borrowedChars(
+  file: LexiconFile,
+  pinyin: PinyinFile,
+  examples: readonly { han: string }[],
+): LexiconFile['borrowed'] {
+  const { headword } = new Lexicon(file, pinyin).scan;
+  const { rows } = file.borrowed;
+  const used = new Set(rows.flatMap((row) => row.slice(0, 2) as string[]));
+  const count = (counts: Map<string, number>, key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
+  const chars = new Map<string, number>();
+  const around = new Map([...used].sort().map((c) => [c, [new Map(), new Map()]] as const));
+  const texts = examples.map(({ han }) => {
+    const text = [...searchText(han)];
+    return { text, words: splitWords(text, headword, () => true).filter(({ key }) => key !== null) };
+  });
+  for (const { text, words } of texts) {
+    // 開頭與結尾各算一次
+    for (let i = -1; i <= text.length; i++) count(chars, neighbour(text, i));
+    for (const { from, to, key } of words) {
+      const sides = to - from === 1 ? around.get(key ?? '') : undefined;
+      if (!sides) continue;
+      count(sides[0], neighbour(text, from - 1));
+      count(sides[1], neighbour(text, to));
+    }
+  }
+  const sorted = (counts: ReadonlyMap<string, number>) => [...counts].sort(([a], [b]) => (a < b ? -1 : 1));
+  const borrowed: LexiconFile['borrowed'] = {
+    rows,
+    chars: sorted(chars),
+    around: [...around]
+      .filter(([, [before]]) => before.size > 0)
+      .map(([char, [before, after]]) => [char, sorted(before), sorted(after)]),
+    seen: { chars: [], words: [] },
+  };
+  const rule = new Lexicon({ ...file, borrowed }, pinyin).borrowed;
+  const seen = { chars: new Set<string>(), words: new Set<string>() };
+  const spelled = new Map<string, number>();
+  for (const { words } of texts) for (const { key } of words) count(spelled, key ?? '');
+  /** 例句裡照原樣寫、換字後卻是另一個詞目的片段：那個詞目，和照原樣寫了幾次 */
+  const asWritten = new Map<string, { han: string; times: number }>();
+  for (const { text, words } of texts) {
+    for (const { from, to } of words) {
+      const word = rule.word(text, from, (end) => end > to);
+      if (!word) continue;
+      const written = text.slice(from, from + word.length).join('');
+      asWritten.set(written, { han: word.han, times: (asWritten.get(written)?.times ?? 0) + 1 });
+      seen.words.add(context(written, neighbour(text, from - 1), neighbour(text, from + word.length)));
+    }
+    // 連續的單字詞目一起看，跟檢查時一樣
+    for (let k = 0; k < words.length; k++) {
+      const first = words[k];
+      if (!first || first.to - first.from > 1) continue;
+      let { to } = first;
+      while (words[k + 1]?.from === to && words[k + 1]?.to === to + 1) {
+        k++;
+        to++;
+      }
+      rule.read(text, first.from, to).forEach((reading, i) => {
+        const at = first.from + i;
+        if (reading)
+          seen.chars.add(context(text[at] ?? '', neighbour(text, at - 1), neighbour(text, at + 1)));
+      });
+    }
+  }
+  for (const [written, { han, times }] of asWritten) {
+    if (times * RARE >= (spelled.get(han) ?? 0)) seen.words.add(written);
+  }
+  return { ...borrowed, seen: { chars: [...seen.chars].sort(), words: [...seen.words].sort() } };
 }
 
 /**

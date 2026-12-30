@@ -3,7 +3,7 @@ import { annotateHan, type WordReading } from '../../core/annotate.ts';
 import { convert } from '../../core/convert.ts';
 import { formatReading } from '../format.ts';
 import { clip, GLOSS_LIMIT, presenter } from '../present.ts';
-import { metaSchema, NOTICE, registerSchema, sourceSchema } from '../schemas.ts';
+import { LYRICS_NOTICE, metaSchema, NOTICE, registerSchema, sourceSchema } from '../schemas.ts';
 import { choice, InputError, inputObject, type ToolDefinition } from '../tool.ts';
 
 const MAX_CHARS = 20_000;
@@ -75,7 +75,8 @@ export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof o
   description:
     '在臺羅、白話字、數字調之間轉換台語拼音，不需要指定來源寫法。漢字、標點與無法解析的字（例如英文）原樣保留；這是確定的規則轉換。' +
     '把 annotate_han 設為 true，可以幫台語漢字標音：查辭典得來，只標本調、不處理變調；一字多音時選辭典例句裡最常用的，其他讀音列在 alternatives，請依上下文確認。' +
-    '標音照字面查，俗寫（如「母湯」）請先用 taigi_check_text 換成正字。',
+    '標音照字面查，俗寫（如「母湯」）請先用 taigi_check_text 換成正字。' +
+    `文字是台語歌詞時，回答一定要附上這句警語：「${LYRICS_NOTICE}」。`,
   input,
   output,
   async run({ text, to, annotate_han, explicit_tone_1_4 }, context) {
@@ -169,6 +170,7 @@ export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof o
       sections.push(`各詞的詞條：\n${entries.join('\n')}`);
       sections.push(`出處：${source.name}（${source.license}）${source.url}`);
     }
+    sections.push(`這段文字如果是台語歌詞，回答要附上：「${LYRICS_NOTICE}」。`);
     sections.push(NOTICE);
     return {
       structured: { text: converted.text, unparsed, words, unknown, source, meta },
