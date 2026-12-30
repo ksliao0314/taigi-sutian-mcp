@@ -2,7 +2,9 @@
 export class LongestMatch {
   /** 第一個字 → 以它開頭的詞有哪些長度，由長到短 */
   readonly #lengths = new Map<string, number[]>();
-  readonly #words: { has(word: string): boolean };
+  readonly #words: { keys(): Iterable<string>; has(word: string): boolean };
+  /** 兩個字以上的詞，頭兩個字是什麼；用到才建 */
+  #beginnings: Set<string> | null = null;
 
   constructor(words: { keys(): Iterable<string>; has(word: string): boolean }) {
     this.#words = words;
@@ -25,5 +27,17 @@ export class LongestMatch {
       if (accept?.(at + length) !== false) return length;
     }
     return 0;
+  }
+
+  /** 有沒有兩個字以上的詞以這兩個字開頭 */
+  begins(first: string | undefined, second: string | undefined): boolean {
+    if (!this.#beginnings) {
+      this.#beginnings = new Set();
+      for (const word of this.#words.keys()) {
+        const [a, b] = word;
+        if (b !== undefined) this.#beginnings.add(`${a}${b}`);
+      }
+    }
+    return this.#beginnings.has(`${first}${second}`);
   }
 }

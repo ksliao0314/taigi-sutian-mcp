@@ -140,7 +140,10 @@ export class Borrowed {
     if (!window.some((char) => this.targets.has(char))) return null;
     let best: { length: number; han: string; type: VariantType } | null = null;
     const search = (i: number, written: readonly string[], type: VariantType | null) => {
-      if (type !== null) {
+      const possible = this.#headword.begins(written[0] ?? window[0], written[1] ?? window[1]);
+      // 頭兩個字都決定了，卻沒有詞目這樣開頭：後面怎麼換都不必試
+      if (i >= 2 && !possible) return;
+      if (type !== null && possible) {
         const length = this.#headword.at(
           [...written, ...window.slice(i)],
           0,
@@ -171,10 +174,12 @@ export class Borrowed {
     from: number,
     to: number,
   ): { han: string; targets: BorrowedTarget[] } | null {
-    const written = [...chars];
+    // 只留這幾個字，不複製整行：一行可以有三十萬字
+    const written = chars.slice(from, to);
     const targets: BorrowedTarget[] = [];
     for (let i = from; i < to; i++) {
-      const [before, after] = [neighbour(written, i - 1), neighbour(chars, i + 1)];
+      const before = i === from ? neighbour(chars, i - 1) : neighbour(written, i - 1 - from);
+      const after = neighbour(chars, i + 1);
       const inside = (counts: Counts | undefined, next: string, at: number) =>
         at >= from && at < to && (counts?.has(next) ?? false);
       const [best] = (this.targets.get(chars[i] ?? '') ?? [])
@@ -188,10 +193,10 @@ export class Borrowed {
         .map((target) => ({ target, score: this.#score(target.han, before, after) }))
         .sort((a, b) => b.score - a.score);
       if (!best || best.score <= this.#score(chars[i] ?? '', before, after)) continue;
-      written[i] = best.target.han;
+      written[i - from] = best.target.han;
       targets.push(best.target);
     }
-    return targets.length > 0 ? { han: written.slice(from, to).join(''), targets } : null;
+    return targets.length > 0 ? { han: written.join(''), targets } : null;
   }
 
   /** 這個字單獨成詞、前後是這兩個字，有多合理（對數） */

@@ -108,6 +108,7 @@ class Checker {
   readonly #sounds = new Map<string, Result | null>();
   readonly #singles: SingleRuns;
   readonly #words = new WordBoundaries();
+  #folded: { chars: readonly string[]; keys: readonly string[] } = { chars: [], keys: [] };
   #soundSkipped = false;
   belowMinimum = 0;
 
@@ -152,7 +153,7 @@ class Checker {
 
   /** 對照表以外的其他寫法：教育部的異用字「嘴齒」，或換掉一般用字就是詞目的「逗腳手」 */
   #scanSpelled(line: TextLine, taken: Taken): void {
-    const folded = line.chars.map(searchText);
+    const folded = this.#keysOf(line.chars);
     for (let i = 0; i < folded.length; ) {
       const length = this.#lexicon.scan.spelled.at(
         folded,
@@ -207,7 +208,7 @@ class Checker {
     const { chars } = line;
     const { borrowed } = this.#lexicon;
     const { headword, hanVariant, variant } = this.#lexicon.scan;
-    const folded = chars.map(searchText);
+    const folded = this.#keysOf(chars);
     const written = this.#corrected(folded, chars, custom);
     const safeEnd = this.#safeSpans(chars, custom);
     // 詞目不可以把可安全掃描的俗寫從中間切斷：「阿母湯」是「阿＋母湯」
@@ -345,7 +346,13 @@ class Checker {
 
   /** 這幾個字可能分屬前後兩個詞：華語詞（「西安｜怎麼」），或台語詞（「袂｜凍霜」） */
   #crossesWords(chars: readonly string[], from: number, end: number): boolean {
-    return this.#words.crosses(chars, from, end) || this.#splits(chars.map(searchText), from, end);
+    return this.#words.crosses(chars, from, end) || this.#splits(this.#keysOf(chars), from, end);
+  }
+
+  /** 整行的查詢鍵。同一行只算一次：一行可以有三十萬字，每碰到一個候選就重算會拖垮伺服器 */
+  #keysOf(chars: readonly string[]): readonly string[] {
+    if (this.#folded.chars !== chars) this.#folded = { chars, keys: chars.map(searchText) };
+    return this.#folded.keys;
   }
 
   /**

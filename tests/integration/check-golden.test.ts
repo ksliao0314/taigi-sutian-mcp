@@ -84,6 +84,23 @@ describe('誤報', () => {
     expect(low).toBeLessThanOrEqual(64);
   });
 
+  test.each([
+    ['scan', 10],
+    ['taigi', 3],
+  ] as const)('%s 模式：整段不換行，花的時間不超過有換行的 %i 倍', { timeout: 60_000 }, (mode, times) => {
+    // 曾經每碰到一個候選就把整行重算一次，三十萬字不換行會跑十幾秒，等於可以拖垮伺服器
+    const texts = mandarin.slice(0, 10_000);
+    const time = (text: string) => {
+      const start = performance.now();
+      run(text, mode, 'low');
+      return performance.now() - start;
+    };
+    time(texts.join('\n'));
+    const apart = Math.min(time(texts.join('\n')), time(texts.join('\n')));
+    const together = Math.min(time(texts.join('')), time(texts.join('')));
+    expect(together / apart).toBeLessThan(times);
+  });
+
   test('正字例句，taigi 模式：不超過逐筆看過的數量', () => {
     const { high, medium, low } = tally(taigi, 'taigi');
     expect(high).toBe(0);
