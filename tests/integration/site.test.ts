@@ -38,8 +38,8 @@ test('沒有執行指令碼時，頁面上的連線網址就是正式網址', ()
   expect(shown).toEqual(Array(3).fill(`${origin}/mcp`));
 });
 
-test('標示非官方、各來源的授權，不載入外部資源', () => {
-  expect(page).toContain('非官方服務，與教育部沒有隸屬或合作關係。');
+test('標示著作權人與各來源的授權，不載入外部資源', () => {
+  expect(page).toContain('著作權屬於教育部');
   for (const license of ['CC BY-ND 3.0 TW', 'CC0 1.0', 'CC BY-SA 4.0']) expect(page).toContain(license);
   for (const text of [page, privacy, read('style.css')]) {
     expect(text).not.toMatch(/<(script|img|link|iframe)[^>]*\b(src|href)="(?!\/)/);
