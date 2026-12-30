@@ -9,6 +9,10 @@ import { choice, inputObject, integer, type ToolDefinition } from '../tool.ts';
 const MAX_CHARS = 300_000;
 const MAX_TERMS = 200;
 const MAX_TERM_CHARS = 20;
+/** 預設最多列幾種。再多，AI 工具可能整份收不下（docs/09-decisions.md P42） */
+const MAX_FINDINGS = 40;
+/** 信心低的寫法，每種最多列幾處；其他的見 core/check.ts 的 MAX_OCCURRENCES */
+const MAX_LOW_OCCURRENCES = 5;
 
 const missing = '缺少 text。請輸入要檢查的文字，或 SRT、WebVTT 字幕檔的完整內容。';
 const termsError = `custom_terms 必須是 [{ "from": "原本的寫法", "to": "要改成的寫法" }]，最多 ${MAX_TERMS} 筆。`;
@@ -45,7 +49,8 @@ const input = inputObject({
     .max(MAX_TERMS, { error: termsError })
     .default([])
     .describe('自己的用字表，優先於內建的對照表。to 和 from 相同表示這個寫法不要回報'),
-  max_findings: integer('max_findings', 1, 500).default(200).describe('最多回報幾種寫法'),
+  max_findings: integer('max_findings', 1, 500).default(MAX_FINDINGS).describe('最多回報幾種寫法'),
+  offset: integer('offset', 0, 1_000_000).default(0).describe('略過前幾種寫法。沒列完時，用同一段文字接著看'),
 });
 
 const output = z.object({
@@ -149,7 +154,7 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
     `6. 文字是台語歌詞時用 taigi 模式，回答一定要附上這句警語：「${LYRICS_NOTICE}」。`,
   input,
   output,
-  async run({ text, format, mode, min_confidence, custom_terms, max_findings }, context) {
+  async run({ text, format, mode, min_confidence, custom_terms, max_findings, offset }, context) {
     const { lexicon } = context;
     const parsed = parseText(text, format);
     const {
@@ -168,13 +173,18 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
       registers: parts.map((p) => p.register),
       entries: parts.map((p) => present.brief(lexicon.entry(p.owner))),
     });
-    const listed = all.slice(0, max_findings);
-    const findings = listed.map(({ alsoMandarin, suggestions, ...f }) => ({
-      ...f,
-      also_mandarin: alsoMandarin,
-      suggestions: suggestions.map(suggestion),
-      occurrences_truncated: f.count > f.occurrences.length,
-    }));
+    const listed = all.slice(offset, offset + max_findings);
+    const findings = listed.map(({ alsoMandarin, suggestions, ...f }) => {
+      const occurrences =
+        f.confidence === 'low' ? f.occurrences.slice(0, MAX_LOW_OCCURRENCES) : f.occurrences;
+      return {
+        ...f,
+        occurrences,
+        also_mandarin: alsoMandarin,
+        suggestions: suggestions.map(suggestion),
+        occurrences_truncated: f.count > occurrences.length,
+      };
+    });
     const stats = {
       cues: parsed.cues,
       lines: parsed.lines.length,
@@ -183,8 +193,13 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
       occurrences: all.reduce((sum, f) => sum + f.count, 0),
       below_minimum: belowMinimum,
     };
-    const omitted = all.length - findings.length;
-    const meta = present.meta(omitted > 0 || soundSkipped, LYRICS_REMINDER);
+    const next = offset + findings.length;
+    const omitted = Math.max(0, all.length - next);
+    const more =
+      omitted > 0
+        ? `還有 ${omitted} 種寫法沒有列出，用同一段文字把 offset 設為 ${next} 可以接著看；文字很長時，分段檢查比較省。`
+        : '';
+    const meta = present.meta(omitted > 0 || soundSkipped, more + LYRICS_REMINDER);
 
     const size = parsed.format === 'plain' ? `${stats.lines} 行` : `${stats.cues} 句`;
     const sections = [
@@ -192,13 +207,18 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
         ? `檢查完成：${size}，找到 ${stats.findings} 種寫法、共 ${stats.occurrences} 處。`
         : `檢查完成：${size}，沒有找到需要改的寫法。`,
     ];
+    if (offset > 0) {
+      sections.push(
+        findings.length > 0 ? `以下是第 ${offset + 1} 到 ${next} 種。` : `offset ${offset} 之後沒有寫法了。`,
+      );
+    }
     for (const { title, has } of GROUPS) {
       const group = findings.flatMap((f, i) =>
         has(f) ? [formatFinding(f, listed[i]?.suggestions ?? [])] : [],
       );
       if (group.length > 0) sections.push(`【${title}】`, ...group);
     }
-    if (omitted > 0) sections.push(`還有 ${omitted} 種寫法沒有列出。請分段檢查，或提高 min_confidence。`);
+    if (more) sections.push(more);
     if (soundSkipped) {
       sections.push('辭典查不到的片段太多，後面的沒有逐一推測發音相近的詞。請分段檢查。');
     }

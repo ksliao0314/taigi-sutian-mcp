@@ -332,7 +332,8 @@
 | `mode` | `scan` \| `taigi` | 否 | `scan` | 見下 |
 | `min_confidence` | `high` \| `medium` \| `low` | 否 | `scan` 模式為 `medium`；`taigi` 模式為 `low` | 低於此等級的不回報 |
 | `custom_terms` | 陣列，最多 200 筆 | 否 | | 呼叫端自己的用字表：`[{ "from": "…", "to": "…" }]`，各 1 到 20 個字元。優先於內建對照表；`to` 與 `from` 相同表示「這個寫法不要回報」 |
-| `max_findings` | 整數 1–500 | 否 | 200 | |
+| `max_findings` | 整數 1–500 | 否 | 40 | 最多列幾種寫法。預設值的由來見 [09-decisions.md](09-decisions.md) 的 P42 |
+| `offset` | 整數 | 否 | 0 | 略過前幾種。還有沒列出的時候，`meta.notice` 會說下一次要填多少 |
 
 ### 兩種模式
 
@@ -425,7 +426,7 @@
       "occurrences": [
         { "cue": 12, "line": 1, "column": 5, "context": "這樣真的母湯喔" }
       ],
-      "occurrences_truncated": false        // 同一筆超過 20 處時只列前 20 處
+      "occurrences_truncated": false        // 同一筆只列前 20 處；信心是 low 的只列前 5 處
     }
   ],
   "meta": { }
