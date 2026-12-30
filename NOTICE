@@ -1,0 +1,74 @@
+taigi-sutian-mcp 使用的第三方資料與授權
+
+這是非官方專案，與教育部及下列資料的提供者沒有隸屬關係，也未經其背書。
+授權文字以各授權條款的全文為準。本專案自己的程式碼採 MIT 授權，見 LICENSE；下列資料不適用 MIT。
+
+
+1. 教育部《臺灣台語常用詞辭典》
+
+   著作權人：中華民國教育部
+   來源：https://sutian.moe.edu.tw/
+   下載處：https://sutian.moe.edu.tw/media/senn/ods/kautian.ods
+   版權聲明：https://sutian.moe.edu.tw/zh-hant/piantsip/pankhuan-singbing/
+   授權：創用 CC 姓名標示－禁止改作 3.0 臺灣（CC BY-ND 3.0 TW）
+         https://creativecommons.org/licenses/by-nd/3.0/tw/
+   授權條款全文：https://creativecommons.org/licenses/by-nd/3.0/tw/legalcode
+   檔案：data/sources/moe-official/kautian.ods（原檔，未修改；下載日與雜湊值見同目錄的 SNAPSHOT.txt）
+
+   本專案把試算表轉成資料庫，並另外建立查詢用的索引與鍵。詞目、拼音、釋義、例句、華語翻譯
+   等文字一律照原文保存與回傳。轉換後的內容仍受上述授權條款拘束。
+
+
+2. 教育部辭典舊版之「對應華語」（ChhoeTaigi 整理）
+
+   著作權人：中華民國教育部
+   整理者：ChhoeTaigi 找台語（https://github.com/ChhoeTaigi/ChhoeTaigiDatabase）
+   檔案：ChhoeTaigi_KauiokpooTaigiSutian.csv，提交 b33c6a1fcc2d11a2962e76b6055d528d11677c3b
+   授權（依整理者標示）：CC BY-ND 3.0 TW
+         https://creativecommons.org/licenses/by-nd/3.0/tw/
+   授權條款全文：https://creativecommons.org/licenses/by-nd/3.0/tw/legalcode
+
+   本專案只取「對應華語」欄供查詢，拼音欄只用於測試。這份資料不在教育部現行的官方下載檔內，
+   在資料庫裡獨立存放並標示來源，建置時可以關閉（INCLUDE_MANDARIN_GLOSS=0）。
+
+
+3. 本專案編寫的俗寫對照表（data/variants/）
+
+   授權：創用 CC 姓名標示－相同方式分享 4.0 國際（CC BY-SA 4.0）
+         https://creativecommons.org/licenses/by-sa/4.0/
+   授權條款全文：https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+
+下列兩份是擴充詞庫，不是教育部用字，回傳時一律標示。在資料庫裡獨立存放（ext_entry），
+每一列都標明來源，建置時可以關閉（INCLUDE_EXTENDED=0）。漢字、拼音、對應華語照原文保存，
+只挑出拼音可以解析、漢字沒有夾雜拼音的列。整理者與檔案版本同第 2 項。
+
+4. iTaigi 華台對照典
+
+   提供者：iTaigi 團隊與眾多貢獻者
+   來源：https://itaigi.tw/
+   檔案：ChhoeTaigi_iTaigiHoataiTuichiautian.csv
+   授權：公眾領域貢獻宣告（CC0 1.0）
+         https://creativecommons.org/publicdomain/zero/1.0/
+   授權條款全文：https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+   來源檔有貢獻者名稱欄，本專案不讀取，也不會出現在資料庫與回傳裡。
+
+
+5. 台華線頂對照典（台文華文線頂辭典）
+
+   基礎資料提供：鄭良偉教授
+   資料增加與編修：楊允言教授，以及輸入與校對的義工
+   來源：http://ip194097.ntcu.edu.tw/ungian/soannteng/chil/Taihoa.asp
+   檔案：ChhoeTaigi_TaihoaSoanntengTuichiautian.csv
+   授權：創用 CC 姓名標示－相同方式分享 4.0 國際（CC BY-SA 4.0）
+         https://creativecommons.org/licenses/by-sa/4.0/
+   授權條款全文：https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+   取用這份資料的部分（包括 build/variant-candidates.csv）仍受上述授權條款拘束。
+
+
+建置時用 pinyin-pro（MIT 授權，Copyright (c) 2022-present zh-lx，https://github.com/zh-lx/pinyin-pro）
+產生漢字與華語拼音的對照表 build/hanzi-pinyin.json。
+
+相依的軟體套件列在 package.json 與 package-lock.json，各依其授權條款。

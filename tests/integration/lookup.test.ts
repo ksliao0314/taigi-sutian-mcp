@@ -1,0 +1,215 @@
+/** taigi_lookup：docs/05-tools.md 第 1 節的每條行為。 */
+import { afterAll, describe, expect, test } from 'vitest';
+import { connect } from '../support/client.ts';
+
+const { call, close } = await connect();
+afterAll(close);
+const lookup = (query: string, options: Record<string, unknown> = {}) =>
+  call('taigi_lookup', { query, ...options });
+const ids = (reply: { data: { results: { id: number }[] } }) => reply.data.results.map((r) => r.id);
+
+describe('查詢類型', () => {
+  test.each([
+    '毋通',
+    'm̄-thang',
+    'm7-thang1',
+    'm thang',
+    '1060',
+    '１０６０',
+    'M̄-THANG',
+    'ｍ７－ｔｈａｎｇ１',
+    ' 毋通 ',
+  ])('「%s」都回同一個詞條', async (query) => {
+    expect(ids(await lookup(query))).toEqual([1060]);
+  });
+
+  test('白話字也查得到', async () => {
+    expect(ids(await lookup('goá'))).toEqual(ids(await lookup('guá')));
+  });
+
+  test('完整詞條的內容是官方原文', async () => {
+    const { data, text } = await lookup('毋通');
+    expect(data.results[0]).toMatchObject({
+      han: '毋通',
+      tl: 'm̄-thang',
+      match: 'exact',
+      matched_variant: null,
+      type: '主詞目',
+      categories: ['副詞'],
+      mandarin: ['不可', '不要'],
+      senses: [
+        {
+          pos: '副詞',
+          definition: '不可以、不要。是一種語氣較委婉的勸說或請求。',
+          examples: [
+            { han: '你毋通傷晏轉來。', tl: 'Lí m̄-thang siunn uànn tńg--lâi.', mandarin: '你別太晚回來。' },
+          ],
+          synonyms: [{ han: '甭', tl: 'bàng' }],
+          antonyms: [{ han: '通', tl: 'thang' }],
+        },
+      ],
+    });
+    expect(text.split('\n').slice(0, 5)).toEqual([
+      '毋通　m̄-thang　〔主詞目〕',
+      '【副詞】不可以、不要。是一種語氣較委婉的勸說或請求。',
+      '　例：你毋通傷晏轉來。　Lí m̄-thang siunn uànn tńg--lâi.（你別太晚回來。）',
+      '　近義：甭 bàng',
+      '　反義：通 thang',
+    ]);
+  });
+});
+
+describe('文讀與白讀', () => {
+  test('「九」的 káu 標白讀、kiú 標文讀', async () => {
+    const { data, text } = await lookup('九');
+    const readings = data.results.flatMap((r: { readings: unknown[] }) => r.readings);
+    expect(readings).toContainEqual({ tl: 'káu', kind: 'main', register: '白', note: null });
+    expect(readings).toContainEqual({ tl: 'kiú', kind: 'main', register: '文', note: null });
+    expect(text).toContain('九　káu〔白讀〕　〔主詞目〕');
+    expect(text).toContain('九　kiú〔文讀〕　〔主詞目〕');
+  });
+
+  test('註記涵蓋同一格並列的全部讀音', async () => {
+    const { data, text } = await lookup('1211');
+    expect(data.results[0].readings).toEqual([
+      { tl: 'hué', kind: 'main', register: '白', note: null },
+      { tl: 'hé', kind: 'main', register: '白', note: null },
+    ]);
+    expect(text).toContain('火　hué〔白讀〕／hé〔白讀〕');
+  });
+
+  test('官方沒有標的讀音，register 是空字串', async () => {
+    const { data } = await lookup('毋通');
+    expect(data.results[0].readings[0].register).toBe('');
+  });
+});
+
+describe('漢字', () => {
+  test('詞目優先於異用字', async () => {
+    const { data } = await lookup('台');
+    expect(data.results.map((r: { han: string }) => r.han)).toEqual(['台']);
+    expect(data.results[0].match).toBe('exact');
+  });
+
+  test('查異用字會回到詞目，並標示經由異用字命中', async () => {
+    const { data, text } = await lookup('企台');
+    expect(data.results[0]).toMatchObject({ han: '徛台', match: 'han_variant', matched_variant: '企台' });
+    expect(text).toContain('「企台」是另一種寫法，教育部推薦用字是「徛台」。');
+  });
+
+  test('「台」「臺」寫法不同時也查得到，標示為另一種寫法', async () => {
+    const { data } = await lookup('台北');
+    expect(data.results[0]).toMatchObject({ han: '臺北', match: 'han_variant', matched_variant: '台北' });
+  });
+
+  test('替代字：用不含註記的字查得到，並標示', async () => {
+    const { data, text } = await lookup('一', { limit: 20 });
+    const entry = data.results.find((r: { id: number }) => r.id === 1);
+    expect(entry).toMatchObject({ han: '一', is_substitute: true });
+    expect(text).toContain('一〔替代字〕　tsi̍t');
+  });
+});
+
+describe('拼音', () => {
+  test('有標調時只回聲調相同的', async () => {
+    const { data } = await lookup('káu', { limit: 20 });
+    expect(data.results.length).toBeGreaterThan(1);
+    for (const r of data.results) {
+      expect(r.match).toBe('exact');
+      expect(r.readings.map((x: { tl: string }) => x.tl.toLowerCase())).toContain('káu');
+    }
+  });
+
+  test('沒標調時用去調比對並標示', async () => {
+    const { data, text } = await lookup('m thang');
+    expect(data.results[0].match).toBe('toneless');
+    expect(text).toContain('不計聲調');
+  });
+
+  test('標了調但沒有這個聲調時，退回去調比對', async () => {
+    const { data } = await lookup('m2-thang');
+    expect(data.results[0]).toMatchObject({ id: 1060, match: 'toneless' });
+  });
+
+  test('用任何一個讀音都查得到同一個詞條', async () => {
+    const { data } = await lookup('袂得過');
+    const [entry] = data.results;
+    expect(entry.readings.length).toBeGreaterThan(1);
+    for (const { tl } of entry.readings) expect(ids(await lookup(tl, { limit: 20 }))).toContain(entry.id);
+  });
+
+  test('主詞目優先，再依常用度', async () => {
+    const { data } = await lookup('kau', { limit: 20 });
+    const rank = ['主詞目', '臺華共同詞', '單字不成詞者', '近反義詞不單列詞目者', '附錄'];
+    const ranks = data.results.map((r: { type: string }) => rank.indexOf(r.type));
+    expect(ranks).toEqual([...ranks].sort());
+  });
+});
+
+describe('detail 與 limit', () => {
+  test('brief 不含釋義明細', async () => {
+    const { data, text } = await lookup('毋通', { detail: 'brief' });
+    expect(data.results[0]).not.toHaveProperty('senses');
+    expect(data.results[0].gloss).toBe('不可以、不要。是一種語氣較委婉的勸說或請求。');
+    expect(text).not.toContain('例：');
+  });
+
+  test('超過 limit 時標示截斷', async () => {
+    const short = await lookup('káu', { limit: 1 });
+    expect(short.data.results).toHaveLength(1);
+    expect(short.data.meta.truncated).toBe(true);
+    expect((await lookup('毋通')).data.meta.truncated).toBe(false);
+  });
+});
+
+describe('查無結果不是錯誤', () => {
+  test('漢字：建議包含這個字串的詞目', async () => {
+    const { isError, data } = await lookup('毋通按');
+    expect(isError).toBe(false);
+    expect(data.results).toEqual([]);
+    const partial = await lookup('物館');
+    expect(partial.data.results).toEqual([]);
+    expect(partial.data.suggestions).toHaveLength(5);
+    for (const s of partial.data.suggestions) expect(s.han).toContain('物館');
+  });
+
+  test('華語詞改用搜尋，借音字改用以音找字', async () => {
+    const { isError, text } = await lookup('不好意思');
+    expect(isError).toBe(false);
+    expect(text).toContain('taigi_search');
+    expect(text).toContain('taigi_sound_match');
+  });
+
+  test('拼音：建議音節開頭相同的詞', async () => {
+    const { data } = await lookup('m thang tsia');
+    expect(data.results).toEqual([]);
+    expect(data.suggestions[0].id).toBe(1060);
+  });
+
+  test('編號不存在', async () => {
+    const { isError, data } = await lookup('99999999');
+    expect(isError).toBe(false);
+    expect(data).toMatchObject({ results: [], suggestions: [] });
+  });
+});
+
+describe('輸入不合法時用中文說明怎麼修正', () => {
+  test.each<[string, Record<string, unknown>, string]>([
+    ['缺少 query', {}, '缺少 query'],
+    ['空白', { query: '　 ' }, '缺少 query'],
+    ['太長', { query: '毋'.repeat(51) }, '上限 50 個字元'],
+    ['無法辨識', { query: 'hello world' }, '不是漢字、詞目編號，也不是可辨識的台語拼音'],
+    ['limit 超出範圍', { query: '毋通', limit: 21 }, 'limit 必須是 1 到 20 的整數'],
+    ['detail 不對', { query: '毋通', detail: 'all' }, 'detail 只能是 brief、full 其中之一'],
+    ['多餘的參數', { query: '毋通', lang: 'zh' }, '不支援的參數：lang'],
+  ])('%s', async (_name, args, message) => {
+    const { isError, text } = await call('taigi_lookup', args);
+    expect(isError).toBe(true);
+    expect(text).toContain(message);
+    expect(text).not.toMatch(/validation|invalid|expected/i);
+  });
+
+  test('剛好 50 個擴充區漢字可以查', async () => {
+    expect((await lookup('𪜶'.repeat(50))).isError).toBe(false);
+  });
+});

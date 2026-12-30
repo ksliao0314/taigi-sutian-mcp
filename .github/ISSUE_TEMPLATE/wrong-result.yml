@@ -1,0 +1,31 @@
+name: 查詢或檢查的結果不對
+description: 查錯、查不到、該指出來的沒指出來，或不該指出來的被指出來
+labels: [結果有誤]
+body:
+  - type: markdown
+    attributes:
+      value: 議題是公開的。請只貼最短的片段，不要貼整份字幕、個人資料或還沒公開的內容。
+  - type: input
+    id: text
+    attributes:
+      label: 送出的詞或句子
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 拿到的結果
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 你認為正確的結果，以及依據
+      description: 有辭典詞條的話，請附上連結。
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: 使用的 AI 工具
+      placeholder: 例如 Claude 網頁版、ChatGPT

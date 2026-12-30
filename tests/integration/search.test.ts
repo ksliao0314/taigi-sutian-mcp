@@ -1,0 +1,180 @@
+/** taigi_search：docs/05-tools.md 第 2 節的每個範圍與排序規則。 */
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, test } from 'vitest';
+import { build } from '../../scripts/build-data.ts';
+import { openSqliteStore } from '../../src/store/sqlite.ts';
+import { connect, connectTo, onWorker } from '../support/client.ts';
+
+const { call, close } = await connect();
+afterAll(close);
+const search = (query: string, options: Record<string, unknown> = {}) =>
+  call('taigi_search', { query, ...options });
+
+interface Result {
+  id: number;
+  han: string;
+  type: string;
+  mandarin: string[];
+  matched_in: string;
+  snippet: string;
+}
+const TYPES = ['主詞目', '臺華共同詞', '單字不成詞者', '近反義詞不單列詞目者', '附錄'];
+const isSorted = (values: number[]) => values.every((v, i) => i === 0 || (values[i - 1] ?? 0) <= v);
+
+test('全形與半形的字母找到同樣的結果，回傳的仍是原文', async () => {
+  for (const [query, original] of [
+    ['K金', '二十四Ｋ金'],
+    ['X光', 'Ｘ光'],
+  ] as const) {
+    const { data } = await search(query);
+    expect(JSON.stringify(data)).toContain(original);
+    const wide = query.replace(/[A-Z]/, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0xfee0));
+    expect((await search(wide)).data).toEqual(data);
+  }
+});
+
+describe('用華語找台語', () => {
+  test.each([
+    ['不好意思', '歹勢'],
+    ['不要', '毋通'],
+    ['什麼', '啥物'],
+  ])('「%s」的前三名含「%s」', async (query, expected) => {
+    const { data } = await search(query, { scope: 'mandarin' });
+    expect(data.results.slice(0, 3).map((r: Result) => r.han)).toContain(expected);
+  });
+
+  test('完全相同優先，其次包含，最後是例句的華語翻譯', async () => {
+    const { data } = await search('小心', { scope: 'mandarin', limit: 50 });
+    const tiers = data.results.map((r: Result) => {
+      if (r.mandarin.includes('小心')) return 1;
+      return r.mandarin.some((m) => m.includes('小心')) ? 2 : 3;
+    });
+    expect(new Set(tiers)).toEqual(new Set([1, 2, 3]));
+    expect(isSorted(tiers)).toBe(true);
+    for (const r of data.results) expect(r.matched_in).toBe('mandarin');
+  });
+
+  test('單字可以搜尋', async () => {
+    const { data } = await search('你', { scope: 'mandarin' });
+    expect(data.results[0]).toMatchObject({ han: '你', snippet: '你' });
+  });
+});
+
+describe('詞目', () => {
+  test('包含即算，也含異用字；完全相同的在最前面', async () => {
+    const { data } = await search('歹勢', { scope: 'headword' });
+    expect(data.results[0].han).toBe('歹勢');
+    for (const r of data.results) expect(r).toMatchObject({ matched_in: 'headword' });
+    const variant = await search('企台', { scope: 'headword' });
+    expect(variant.data.results[0]).toMatchObject({ han: '徛台', snippet: '企台' });
+  });
+
+  test('單字可以搜尋，總數正確', async () => {
+    const { data } = await search('食', { scope: 'headword', limit: 50 });
+    expect(data.results[0].han).toBe('食');
+    expect(data.total).toBeGreaterThan(50);
+    expect(data.meta.truncated).toBe(true);
+  });
+});
+
+test.each([
+  ['definition', '小孩'],
+  ['example', '囡仔'],
+])('範圍 %s', async (scope, query) => {
+  const { data } = await search(query, { scope, limit: 50 });
+  expect(data.results.length).toBeGreaterThan(0);
+  for (const r of data.results) {
+    expect(r.matched_in).toBe(scope);
+    expect(r.snippet).toContain(query);
+  }
+});
+
+describe('範圍 all 的排序', () => {
+  test('對應華語相同 → 詞目相同 → 詞目或對應華語包含 → 釋義 → 例句', async () => {
+    const { data } = await search('歡喜', { limit: 50 });
+    const more = await search('歡喜', { limit: 50, offset: 50 });
+    const results: Result[] = [...data.results, ...more.data.results];
+    const tiers = results.map((r) => {
+      if (r.matched_in === 'mandarin' && r.snippet === '歡喜') return 1;
+      if (r.matched_in === 'headword' && r.snippet === '歡喜') return 2;
+      if (r.matched_in === 'headword' || r.mandarin.includes(r.snippet)) return 3;
+      return r.matched_in === 'definition' ? 4 : 5;
+    });
+    expect(new Set(tiers).size).toBeGreaterThanOrEqual(4);
+    expect(isSorted(tiers)).toBe(true);
+  });
+
+  test('同一層內主詞目優先', async () => {
+    const { data } = await search('地名', { scope: 'definition', limit: 50 });
+    expect(isSorted(data.results.map((r: Result) => TYPES.indexOf(r.type)))).toBe(true);
+  });
+
+  test('一個詞條只出現一次', async () => {
+    const { data } = await search('不要', { limit: 50 });
+    const ids = data.results.map((r: Result) => r.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe('翻頁與結尾', () => {
+  test('offset 接續前一頁', async () => {
+    const first = await search('臺灣', { limit: 5 });
+    const second = await search('臺灣', { limit: 5, offset: 5 });
+    const both = await search('臺灣', { limit: 10 });
+    expect([...first.data.results, ...second.data.results]).toEqual(both.data.results);
+    expect(first.text).toContain('把 offset 設為 5');
+  });
+
+  test('超過最後一筆', async () => {
+    const { isError, data } = await search('歹勢', { offset: 1000 });
+    expect(isError).toBe(false);
+    expect(data.results).toEqual([]);
+    expect(data.total).toBeGreaterThan(0);
+    expect(data.meta.truncated).toBe(false);
+  });
+
+  test('查無結果不是錯誤', async () => {
+    const { isError, data } = await search('量子電腦');
+    expect(isError).toBe(false);
+    expect(data).toMatchObject({ results: [], total: 0 });
+  });
+});
+
+describe('輸入不合法', () => {
+  test.each<[string, Record<string, unknown>, string]>([
+    ['單字搜尋釋義', { query: '食', scope: 'definition' }, '至少要連續兩個字'],
+    ['單字搜尋例句', { query: '食', scope: 'example' }, '至少要連續兩個字'],
+    ['單字搜尋全部', { query: '食' }, 'scope 設為 headword'],
+    ['範圍不對', { query: '歹勢', scope: 'mandrin' }, 'scope 只能是'],
+    ['limit 超出範圍', { query: '歹勢', limit: 0 }, 'limit 必須是 1 到 50 的整數'],
+    ['offset 是負數', { query: '歹勢', offset: -1 }, 'offset 必須是'],
+    ['太長', { query: '長'.repeat(51) }, '上限 50 個字元'],
+    ['多餘的參數', { query: '不要', sort: 'freq' }, '不支援的參數：sort'],
+  ])('%s', async (_name, args, message) => {
+    const { isError, text } = await call('taigi_search', args);
+    expect(isError).toBe(true);
+    expect(text).toContain(message);
+  });
+
+  test('特殊字元只當成一般文字', async () => {
+    for (const query of ['%%', '歹%', "'; DROP TABLE entry; --", '"歹勢"', '__']) {
+      const { isError, text } = await search(query, { scope: 'headword' });
+      expect(isError, text).toBe(false);
+    }
+  });
+});
+
+test.skipIf(onWorker)('建置時關閉對應華語：華語範圍改搜釋義與例句翻譯', async () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'taigi-'));
+  const report = build({ outDir, includeMandarinGloss: false, includeExtended: false });
+  expect(report.mandarin_gloss).toBeNull();
+  expect(report.tables).not.toHaveProperty('mandarin_gloss');
+  const without = await connectTo(openSqliteStore(join(outDir, 'taigi.sqlite')));
+  const { data } = await without.call('taigi_search', { query: '不好意思', scope: 'mandarin' });
+  expect(data.results.map((r: Result) => r.han)).toContain('歹勢');
+  expect(data.results[0]).toMatchObject({ matched_in: 'definition', mandarin: [] });
+  expect(data.meta.mandarin_source).toBeNull();
+  await without.close();
+});

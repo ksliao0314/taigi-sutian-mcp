@@ -1,0 +1,92 @@
+/** 詞條 → 工具輸出的欄位。只挑選與排列，文字照原文。 */
+
+import type { ExtEntry } from '../core/extended.ts';
+import type { LexEntry } from '../core/lexicon.ts';
+import { stripHanMarks } from '../core/text.ts';
+import type { Entry, RelatedEntry, Sense, Source } from '../store/types.ts';
+import { type EntryBrief, type EntryMeta, NOTICE, type SenseOutput, type SourceRef } from './schemas.ts';
+import type { ToolContext } from './tool.ts';
+
+export const GLOSS_LIMIT = 60;
+const EXTENDED_TYPE = '擴充詞庫，非教育部用字';
+
+export function clip(text: string, limit: number): string {
+  const chars = [...text];
+  return chars.length > limit ? `${chars.slice(0, limit).join('')}…` : text;
+}
+
+export async function presenter({ store, entryUrlTemplate }: ToolContext) {
+  const { dataVersion, sources } = await store.meta();
+  const sourceOf = (id: string): Source => {
+    const source = sources.get(id);
+    if (!source) throw new Error(`unknown source: ${id}`);
+    return source;
+  };
+  const gloss = sources.get('moe-gloss');
+  const entryUrl = (id: number) => entryUrlTemplate.replace('{id}', String(id));
+
+  return {
+    dataVersion,
+    entryUrl,
+    /** 資料來源本身，連結是來源的首頁 */
+    source: (id: string): SourceRef => {
+      const { name, license, upstream } = sourceOf(id);
+      return { name, license, url: upstream };
+    },
+    /** 擴充詞庫的詞：沒有詞目編號與釋義，明確標示不是教育部用字 */
+    extended(entry: ExtEntry): EntryBrief {
+      const { name, license, upstream, isMoe } = sourceOf(entry.sourceId);
+      return {
+        id: null,
+        han: entry.han,
+        is_substitute: false,
+        tl: entry.readings[0]?.tl ?? '',
+        readings: entry.readings,
+        type: EXTENDED_TYPE,
+        categories: [],
+        gloss: null,
+        mandarin: entry.mandarin,
+        is_moe: isMoe,
+        source: { name, license, url: upstream },
+      };
+    },
+    /** 資料庫與記憶體詞表的詞條都可以 */
+    brief(entry: Entry | LexEntry): EntryBrief {
+      const source = sourceOf(entry.sourceId);
+      const [first] = entry.senses;
+      return {
+        id: entry.id,
+        han: stripHanMarks(entry.han),
+        is_substitute: entry.isSubstitute,
+        tl: entry.readings.find((r) => r.kind === 'main')?.tl ?? '',
+        readings: entry.readings,
+        type: entry.type,
+        categories: entry.categories.split(',').filter(Boolean),
+        gloss: first ? clip(first.definition, GLOSS_LIMIT) : null,
+        mandarin: entry.mandarin,
+        is_moe: source.isMoe,
+        source: {
+          name: source.name,
+          license: source.license,
+          url: entryUrl(entry.id),
+        },
+      };
+    },
+    meta(truncated: boolean): EntryMeta {
+      return {
+        data_version: dataVersion,
+        notice: NOTICE,
+        truncated,
+        mandarin_source: gloss ? { name: gloss.name, license: gloss.license, url: gloss.upstream } : null,
+      };
+    },
+  };
+}
+
+export function related(list: readonly RelatedEntry[]) {
+  return list.map(({ id, han, tl }) => ({ id, han: stripHanMarks(han), tl }));
+}
+
+export function sense(s: Sense): SenseOutput {
+  return { ...s, synonyms: related(s.synonyms), antonyms: related(s.antonyms) };
+}

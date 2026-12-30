@@ -1,0 +1,149 @@
+-- 正規化資料表。欄位說明見 docs/02-data.md 第 4 節。
+-- ord：詞條的固定排序（詞目類型、常用度、編號）。複製到各索引表，讓查詢依序只讀需要的列數。
+
+CREATE TABLE source (
+  id            TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  license       TEXT NOT NULL,
+  license_url   TEXT NOT NULL,
+  upstream      TEXT NOT NULL,
+  version       TEXT NOT NULL,
+  is_moe        INTEGER NOT NULL
+);
+
+CREATE TABLE entry (
+  id            INTEGER PRIMARY KEY,
+  han           TEXT NOT NULL,
+  han_key       TEXT NOT NULL,
+  is_substitute INTEGER NOT NULL,
+  type          TEXT NOT NULL,
+  categories    TEXT,
+  freq          INTEGER NOT NULL,
+  ord           INTEGER NOT NULL,
+  source_id     TEXT NOT NULL REFERENCES source(id)
+);
+CREATE INDEX entry_han_key ON entry(han_key, ord);
+CREATE UNIQUE INDEX entry_ord ON entry(ord);
+
+CREATE TABLE reading (
+  id            INTEGER PRIMARY KEY,
+  entry_id      INTEGER NOT NULL REFERENCES entry(id),
+  seq           INTEGER NOT NULL,
+  kind          TEXT NOT NULL CHECK (kind IN ('main', 'alt', 'colloquial', 'contracted')),
+  register      TEXT NOT NULL CHECK (register IN ('', '文', '白', '俗')),
+  tl            TEXT NOT NULL,
+  note          TEXT,
+  key_tonal     TEXT NOT NULL,
+  key_toneless  TEXT NOT NULL,
+  syl_count     INTEGER NOT NULL,
+  ord           INTEGER NOT NULL
+);
+CREATE INDEX reading_tonal ON reading(key_tonal, ord);
+CREATE INDEX reading_toneless ON reading(key_toneless, ord);
+CREATE INDEX reading_entry ON reading(entry_id, seq);
+
+CREATE TABLE sense (
+  id            INTEGER PRIMARY KEY,
+  entry_id      INTEGER NOT NULL REFERENCES entry(id),
+  seq           INTEGER NOT NULL,
+  pos           TEXT,
+  definition    TEXT NOT NULL
+);
+CREATE INDEX sense_entry ON sense(entry_id, seq);
+
+CREATE TABLE example (
+  id            INTEGER PRIMARY KEY,
+  entry_id      INTEGER NOT NULL REFERENCES entry(id),
+  sense_id      INTEGER NOT NULL REFERENCES sense(id),
+  seq           INTEGER NOT NULL,
+  han           TEXT NOT NULL,
+  tl            TEXT NOT NULL,
+  mandarin      TEXT
+);
+CREATE INDEX example_entry ON example(entry_id);
+
+CREATE TABLE han_variant (
+  entry_id      INTEGER NOT NULL REFERENCES entry(id),
+  seq           INTEGER NOT NULL,
+  han           TEXT NOT NULL,
+  han_key       TEXT NOT NULL,
+  ord           INTEGER NOT NULL
+);
+CREATE INDEX han_variant_han ON han_variant(han_key, ord);
+CREATE INDEX han_variant_entry ON han_variant(entry_id);
+
+CREATE TABLE relation (
+  kind            TEXT NOT NULL CHECK (kind IN ('synonym', 'antonym')),
+  entry_id        INTEGER NOT NULL REFERENCES entry(id),
+  sense_id        INTEGER REFERENCES sense(id),
+  target_entry_id INTEGER NOT NULL REFERENCES entry(id),
+  target_sense_id INTEGER REFERENCES sense(id)
+);
+CREATE INDEX relation_entry ON relation(entry_id);
+
+-- 每個詞條的完整內容（JSON，結構見 src/store/types.ts 的 EntryDoc）。
+-- 由上面各表組成，文字相同；查詞條時每筆只讀一列。
+CREATE TABLE entry_doc (
+  entry_id      INTEGER PRIMARY KEY REFERENCES entry(id),
+  data          TEXT NOT NULL
+);
+
+-- 二字組倒排表。欄位代號：han 詞目與異用字、gloss 對應華語、def 釋義、ex 例句漢字、exm 例句華語。
+-- han 與 gloss 另存單字，供單字查詢。帶著 ord，依序取用時不必回詞條表。
+CREATE TABLE gram (
+  field         TEXT NOT NULL CHECK (field IN ('han', 'gloss', 'def', 'ex', 'exm')),
+  gram          TEXT NOT NULL,
+  ord           INTEGER NOT NULL,
+  entry_id      INTEGER NOT NULL,
+  PRIMARY KEY (field, gram, ord)
+) WITHOUT ROWID;
+
+-- 常見的二字組（詞條數達門檻的才列），供較長的查詢挑最少見的字組當起點
+CREATE TABLE gram_common (
+  field         TEXT NOT NULL,
+  gram          TEXT NOT NULL,
+  entries       INTEGER NOT NULL,
+  PRIMARY KEY (field, gram)
+) WITHOUT ROWID;
+
+-- 擴充詞庫：非教育部用字。每列一個讀音；readings 是同一筆資料的全部讀音（JSON 字串陣列）。
+-- 只收 docs/02-data.md 第 5 節的條件都符合的列。
+CREATE TABLE ext_entry (
+  id            INTEGER PRIMARY KEY,
+  source_id     TEXT NOT NULL REFERENCES source(id),
+  upstream_id   TEXT NOT NULL,
+  han           TEXT NOT NULL,
+  han_key       TEXT NOT NULL,
+  tl            TEXT NOT NULL,
+  readings      TEXT NOT NULL,
+  key_tonal     TEXT NOT NULL,
+  key_toneless  TEXT NOT NULL,
+  mandarin      TEXT,
+  mandarin_key  TEXT,
+  moe_entry_id  INTEGER REFERENCES entry(id)
+);
+CREATE INDEX ext_han ON ext_entry(han_key);
+CREATE INDEX ext_tonal ON ext_entry(key_tonal);
+CREATE INDEX ext_toneless ON ext_entry(key_toneless);
+CREATE INDEX ext_mandarin ON ext_entry(mandarin_key);
+
+-- 俗寫對照表（data/variants/seed.csv）
+CREATE TABLE variant (
+  id            INTEGER PRIMARY KEY,
+  variant       TEXT NOT NULL UNIQUE,
+  type          TEXT NOT NULL CHECK (type IN ('homophone', 'semantic', 'variant')),
+  scan_safe     INTEGER NOT NULL,
+  also_mandarin INTEGER NOT NULL,
+  note          TEXT,
+  source_id     TEXT NOT NULL REFERENCES source(id)
+);
+
+-- 對照表每一列的正字；由多個詞組成時每個成分一列
+CREATE TABLE variant_target (
+  variant_id    INTEGER NOT NULL REFERENCES variant(id),
+  seq           INTEGER NOT NULL,
+  entry_id      INTEGER NOT NULL REFERENCES entry(id),
+  han           TEXT NOT NULL,
+  tl            TEXT NOT NULL,
+  PRIMARY KEY (variant_id, seq)
+) WITHOUT ROWID;

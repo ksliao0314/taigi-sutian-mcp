@@ -1,0 +1,392 @@
+/**
+ * 來源檔 → build/taigi.sqlite、build/lexicon.json（記憶體詞表）、build/extended.json（擴充詞庫的詞表）、
+ * build/hanzi-pinyin.json（漢字的華語拼音）、build/report.json 與 build/site/（說明頁）。
+ *
+ * 環境變數：
+ *   INCLUDE_MANDARIN_GLOSS=0  不建對應華語（預設建）
+ *   INCLUDE_EXTENDED=0        不納入擴充詞庫（預設納入）
+ *   BUILD_DIR                 輸出目錄（預設 build）
+ */
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { searchKey, searchText } from '../src/core/text.ts';
+import { SERVER_INFO } from '../src/mcp/server.ts';
+import { type GlossData, loadMandarinGloss } from './adapters/chhoetaigi-moe.ts';
+import {
+  EXTENDED_SOURCES,
+  type ExtendedData,
+  type ExtendedSource,
+  loadExtended,
+} from './adapters/extended.ts';
+import { loadMoe } from './adapters/moe.ts';
+import type { MoeData } from './adapters/types.ts';
+import { loadVariants, type VariantRow } from './adapters/variants.ts';
+import { findCandidates } from './lib/candidates.ts';
+import { writeCsv } from './lib/csv.ts';
+import { buildEntryDocs } from './lib/docs.ts';
+import { buildGramIndex, COMMON_GRAM } from './lib/grams.ts';
+import { buildExtended, buildLexicon } from './lib/lexicon.ts';
+import { buildPinyinTable } from './lib/pinyin.ts';
+import { writeSite } from './lib/site.ts';
+
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const SOURCES = join(ROOT, 'data/sources');
+const MOE_FILE = join(SOURCES, 'moe-official/kautian.ods');
+const VARIANTS_FILE = join(ROOT, 'data/variants/seed.csv');
+const GLOSS_FILE = 'chhoetaigi/ChhoeTaigiDatabase/ChhoeTaigi_KauiokpooTaigiSutian.csv';
+
+const LICENSE_ND = {
+  license: 'CC BY-ND 3.0 TW',
+  licenseUrl: 'https://creativecommons.org/licenses/by-nd/3.0/tw/',
+};
+
+export interface BuildReport {
+  data_version: string;
+  sources: Record<string, string>;
+  /** 官方檔各工作表的列數 */
+  sheets: Record<string, number>;
+  entry_types: Record<string, number>;
+  entries_with_reading: number;
+  readings: {
+    total: number;
+    parse_failures: number;
+    /** 官方檔寫出的文白註記數 */
+    register_marks: Record<string, number>;
+    /** 註記套用到同一格全部讀法之後，各類讀音的筆數 */
+    registers: Record<string, number>;
+  };
+  relations: Record<string, number>;
+  mandarin_gloss: null | {
+    rows: number;
+    with_gloss: number;
+    mapped: number;
+    mapped_rate: number;
+    entries: number;
+    unmapped: string[];
+  };
+  /** 擴充詞庫各來源收了幾列、濾掉幾列與原因 */
+  /** 俗寫候選的筆數，依有沒有相同的意思分 */
+  variant_candidates: Record<string, number>;
+  extended: Record<
+    string,
+    { rows: number; kept: number; dropped: Record<string, number>; same_as_moe: number }
+  >;
+  /** 記憶體詞表 */
+  lexicon: { entries: number; readings: number; syllables: number; bytes: number };
+  /** 資料庫各表的列數 */
+  tables: Record<string, number>;
+  problems: string[];
+}
+
+function tally<T>(items: Iterable<T>, key: (item: T) => string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const item of items) out[key(item)] = (out[key(item)] ?? 0) + 1;
+  return out;
+}
+
+/** 快照的來源資訊；雜湊值不符就停止，避免用到被改過的檔案。 */
+function readSnapshot(bytes: Uint8Array): { downloaded: string; url: string } {
+  const text = readFileSync(join(SOURCES, 'moe-official/SNAPSHOT.txt'), 'utf8');
+  const field = (name: string) => new RegExp(`^${name}\\s+(.+)$`, 'm').exec(text)?.[1]?.trim() ?? '';
+  const actual = createHash('sha256').update(bytes).digest('hex');
+  if (actual !== field('sha256')) throw new Error('kautian.ods 的雜湊值與 SNAPSHOT.txt 不符');
+  return { downloaded: field('downloaded'), url: field('url') };
+}
+
+/** ChhoeTaigi 來源檔鎖定的提交 */
+function readPinnedCommit(): string {
+  const line = readFileSync(join(SOURCES, 'SOURCES.tsv'), 'utf8')
+    .split('\n')
+    .find((l) => l.includes(GLOSS_FILE));
+  const commit = /ChhoeTaigiDatabase\/([0-9a-f]{40})\//.exec(line ?? '')?.[1];
+  if (!commit) throw new Error('SOURCES.tsv 裡找不到對應華語來源檔的提交');
+  return commit;
+}
+
+function writeDatabase(
+  path: string,
+  moe: MoeData,
+  gloss: GlossData | null,
+  variants: readonly VariantRow[],
+  extended: readonly [ExtendedSource, ExtendedData][],
+  sources: { moe: { downloaded: string; url: string }; glossCommit: string; variants: string },
+): Record<string, number> {
+  rmSync(path, { force: true });
+  const db = new DatabaseSync(path);
+  const schema = (file: string) => readFileSync(join(ROOT, 'scripts', file), 'utf8');
+  db.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA page_size = 4096;');
+  db.exec(schema('schema.sql'));
+  if (gloss) db.exec(schema('schema-gloss.sql'));
+
+  type Value = string | number | null;
+  const inserter = (table: string, columns: number) => {
+    const statement = db.prepare(`INSERT INTO ${table} VALUES (${Array(columns).fill('?').join(', ')})`);
+    return (...values: Value[]) => void statement.run(...values);
+  };
+
+  db.exec('BEGIN');
+  const source = inserter('source', 7);
+  source(
+    'moe',
+    '教育部《臺灣台語常用詞辭典》',
+    LICENSE_ND.license,
+    LICENSE_ND.licenseUrl,
+    sources.moe.url,
+    sources.moe.downloaded,
+    1,
+  );
+  if (gloss) {
+    source(
+      'moe-gloss',
+      '教育部辭典舊版之對應華語（ChhoeTaigi 整理）',
+      LICENSE_ND.license,
+      LICENSE_ND.licenseUrl,
+      'https://github.com/ChhoeTaigi/ChhoeTaigiDatabase',
+      sources.glossCommit,
+      1,
+    );
+  }
+
+  for (const [id] of extended) {
+    const { name, license, licenseUrl, upstream } = EXTENDED_SOURCES[id];
+    source(id, name, license, licenseUrl, upstream, sources.glossCommit, 0);
+  }
+
+  source(
+    'variants',
+    '本專案編寫的俗寫對照表',
+    'CC BY-SA 4.0',
+    'https://creativecommons.org/licenses/by-sa/4.0/',
+    'https://github.com/ksliao0314/taigi-sutian-mcp',
+    sources.variants,
+    0,
+  );
+
+  const entry = inserter('entry', 9);
+  const reading = inserter('reading', 11);
+  const variant = inserter('han_variant', 5);
+  let readingId = 0;
+  for (const e of moe.entries.values()) {
+    entry(
+      e.id,
+      e.han,
+      searchKey(e.han),
+      Number(e.isSubstitute),
+      e.type,
+      e.categories || null,
+      e.freq,
+      e.ord,
+      'moe',
+    );
+    e.readings.forEach((r, i) => {
+      reading(
+        ++readingId,
+        e.id,
+        i + 1,
+        r.kind,
+        r.register,
+        r.tl,
+        r.note,
+        r.keyTonal,
+        r.keyToneless,
+        r.sylCount,
+        e.ord,
+      );
+    });
+    e.hanVariants.forEach((han, i) => {
+      variant(e.id, i + 1, han, searchKey(han), e.ord);
+    });
+  }
+  const sense = inserter('sense', 5);
+  for (const s of moe.senses) sense(s.id, s.entryId, s.seq, s.pos || null, s.definition);
+  const example = inserter('example', 7);
+  moe.examples.forEach((x, i) => {
+    example(i + 1, x.entryId, x.senseId, x.seq, x.han, x.tl, x.mandarin || null);
+  });
+  const relation = inserter('relation', 5);
+  for (const r of moe.relations) {
+    relation(r.kind, r.entryId, r.senseId, r.targetEntryId, r.targetSenseId);
+  }
+  const doc = inserter('entry_doc', 2);
+  for (const d of buildEntryDocs(moe)) doc(d.id, JSON.stringify(d));
+  if (gloss) {
+    const term = inserter('mandarin_gloss', 6);
+    for (const [entryId, terms] of gloss.terms) {
+      const ord = moe.entries.get(entryId)?.ord ?? 0;
+      terms.forEach((t, i) => {
+        term(entryId, i + 1, t, searchText(t), ord, 'moe-gloss');
+      });
+    }
+  }
+  const spelling = inserter('variant', 7);
+  const target = inserter('variant_target', 5);
+  variants.forEach((v, i) => {
+    spelling(i + 1, v.variant, v.type, v.scanSafe, v.alsoMandarin, v.note, 'variants');
+    v.targets.forEach((t, seq) => {
+      target(i + 1, seq + 1, t.entryId, t.han, t.tl);
+    });
+  });
+  const extra = inserter('ext_entry', 12);
+  let extraId = 0;
+  for (const e of extended.flatMap(([, data]) => data.entries)) {
+    const all = JSON.stringify(e.readings.map((r) => r.tl));
+    for (const r of e.readings) {
+      extra(
+        ++extraId,
+        e.sourceId,
+        e.upstreamId,
+        e.han,
+        searchKey(e.han),
+        r.tl,
+        all,
+        r.keyTonal,
+        r.keyToneless,
+        e.mandarin,
+        e.mandarin && searchText(e.mandarin),
+        e.moeEntryId,
+      );
+    }
+  }
+  const gram = inserter('gram', 4);
+  const common = inserter('gram_common', 3);
+  for (const [field, byGram] of buildGramIndex(moe, gloss)) {
+    for (const [text, ids] of byGram) {
+      for (const id of ids) gram(field, text, moe.entries.get(id)?.ord ?? 0, id);
+      if (ids.size >= COMMON_GRAM) common(field, text, ids.size);
+    }
+  }
+  db.exec('COMMIT');
+  db.exec('VACUUM;');
+
+  const tables = db
+    .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .all()
+    .map((row) => String(row.name));
+  const counts = Object.fromEntries(
+    tables.map((name) => [name, Number(db.prepare(`SELECT count(*) AS n FROM ${name}`).get()?.n)]),
+  );
+  db.close();
+  return counts;
+}
+
+/** 建置時的資料驗證（docs/08-testing.md 第 1 節）。不通過就不產出資料庫。 */
+function verify(moe: MoeData, gloss: GlossData | null, variantProblems: readonly string[]): void {
+  const failures = [...moe.problems, ...variantProblems];
+  if (gloss && gloss.mapped / gloss.withGloss < 0.99) failures.push('對應華語的對應率低於 99%');
+  if (failures.length > 0) throw new Error(`資料驗證失敗：\n${failures.slice(0, 20).join('\n')}`);
+}
+
+export interface BuildOptions {
+  outDir: string;
+  includeMandarinGloss: boolean;
+  includeExtended: boolean;
+  /** 俗寫對照表的位置；測試用壞掉的對照表時才會指定 */
+  variantsFile?: string;
+}
+
+export function build({ variantsFile = VARIANTS_FILE, ...options }: BuildOptions): BuildReport {
+  const bytes = readFileSync(MOE_FILE);
+  const snapshot = readSnapshot(bytes);
+  const glossCommit = readPinnedCommit();
+  const moe = loadMoe(bytes);
+  const gloss = options.includeMandarinGloss
+    ? loadMandarinGloss(readFileSync(join(SOURCES, GLOSS_FILE), 'utf8'), moe.entries)
+    : null;
+  const variantsCsv = readFileSync(variantsFile, 'utf8');
+  const { variants, problems } = loadVariants(variantsCsv, moe.entries);
+  verify(moe, gloss, problems);
+  const extended = options.includeExtended
+    ? (Object.keys(EXTENDED_SOURCES) as ExtendedSource[]).map((id): [ExtendedSource, ExtendedData] => [
+        id,
+        loadExtended(id, readFileSync(join(SOURCES, EXTENDED_SOURCES[id].file), 'utf8'), moe.entries),
+      ])
+    : [];
+
+  mkdirSync(options.outDir, { recursive: true });
+  const database = join(options.outDir, 'taigi.sqlite');
+  const tables = writeDatabase(`${database}.tmp`, moe, gloss, variants, extended, {
+    moe: snapshot,
+    glossCommit,
+    variants: createHash('sha256').update(variantsCsv).digest('hex').slice(0, 12),
+  });
+  renameSync(`${database}.tmp`, database);
+  const pinyin = buildPinyinTable();
+  const lexicon = buildLexicon(moe, gloss, variants, pinyin);
+  const lexiconText = JSON.stringify(lexicon);
+  writeFileSync(join(options.outDir, 'lexicon.json'), lexiconText);
+  const extraFile = join(options.outDir, 'extended.json');
+  const extraText = options.includeExtended ? JSON.stringify(buildExtended(extended)) : null;
+  const candidateFile = join(options.outDir, 'variant-candidates.csv');
+  const candidates = findCandidates(extended, moe, gloss, variants);
+  if (extraText) {
+    writeFileSync(extraFile, extraText);
+    writeFileSync(candidateFile, writeCsv(candidates));
+  } else {
+    rmSync(extraFile, { force: true });
+    rmSync(candidateFile, { force: true });
+  }
+  writeFileSync(join(options.outDir, 'hanzi-pinyin.json'), JSON.stringify(pinyin));
+
+  const entries = [...moe.entries.values()];
+  const readings = entries.flatMap((e) => e.readings);
+  const report: BuildReport = {
+    data_version: `moe@${snapshot.downloaded}`,
+    sources: { moe: snapshot.downloaded, ...(gloss ? { 'moe-gloss': glossCommit } : {}) },
+    sheets: moe.sheetCounts,
+    entry_types: tally(entries, (e) => e.type),
+    entries_with_reading: entries.filter((e) => e.readings.length > 0).length,
+    readings: {
+      total: readings.length,
+      parse_failures: moe.problems.filter((p) => p.includes('無法解析')).length,
+      register_marks: moe.registerMarks,
+      registers: tally(readings, (r) => r.register || '無'),
+    },
+    relations: tally(moe.relations, (r) => r.kind),
+    mandarin_gloss: gloss && {
+      rows: gloss.rows,
+      with_gloss: gloss.withGloss,
+      mapped: gloss.mapped,
+      mapped_rate: Number((gloss.mapped / gloss.withGloss).toFixed(4)),
+      entries: gloss.terms.size,
+      unmapped: gloss.unmapped,
+    },
+    extended: Object.fromEntries(
+      extended.map(([id, { rows, entries: kept, dropped, sameAsMoe }]) => [
+        id,
+        { rows, kept: kept.length, dropped, same_as_moe: sameAsMoe },
+      ]),
+    ),
+    variant_candidates: tally(candidates, (c) => c.shared_meaning),
+    lexicon: {
+      entries: lexicon.entries.length,
+      readings: lexicon.entries.reduce((sum, [, , , , , list]) => sum + list.length, 0),
+      syllables: lexicon.syllables.length,
+      bytes: Buffer.byteLength(lexiconText),
+    },
+    tables,
+    problems: moe.problems,
+  };
+  writeFileSync(join(options.outDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
+  writeSite(join(options.outDir, 'site'), {
+    DATA_DATE: snapshot.downloaded,
+    DATA_VERSION: report.data_version,
+    SERVER_VERSION: SERVER_INFO.version,
+    ENTRIES: entries.length.toLocaleString('en-US'),
+    VARIANTS: String(variants.length),
+  });
+  return report;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const outDir = resolve(process.env.BUILD_DIR ?? join(ROOT, 'build'));
+  const report = build({
+    outDir,
+    includeMandarinGloss: process.env.INCLUDE_MANDARIN_GLOSS !== '0',
+    includeExtended: process.env.INCLUDE_EXTENDED !== '0',
+  });
+  console.log(`資料版本 ${report.data_version}，輸出到 ${outDir}`);
+  console.table(report.tables);
+}

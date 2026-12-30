@@ -1,0 +1,31 @@
+import { expect, test } from 'vitest';
+import { bigrams, halfWidth, hanKey, searchKey, searchText, unigrams } from '../../src/core/text.ts';
+
+test('詞目鍵去掉註記、標點、空白並轉小寫', () => {
+  expect(hanKey('一【替】')).toBe('一');
+  expect(hanKey('a-lú-mih')).toBe('alúmih');
+  expect(hanKey('食緊挵破碗，緊紡無好紗。')).toBe('食緊挵破碗緊紡無好紗');
+  expect(hanKey('拓 ')).toBe('拓');
+});
+
+test('查詢鍵把全形與半形的英數字視為同一字，標點不動', () => {
+  expect(searchKey('Ｘ光')).toBe(searchKey('x光'));
+  expect(searchText('二十四Ｋ金，７分')).toBe('二十四k金，7分');
+});
+
+test('看起來和 - 一樣的連字號視為同一個', () => {
+  expect(halfWidth('m̄\u2011thang\u2010tsia̍h－pn̄g')).toBe('m̄-thang-tsia̍h-pn̄g');
+});
+
+test('查詢鍵把「台」與「臺」視為同一字，正規形不變', () => {
+  expect(searchKey('台灣')).toBe(searchKey('臺灣'));
+  expect(searchText('台中市')).toBe('臺中市');
+  expect(hanKey('台灣')).toBe('台灣');
+});
+
+test('二字組不跨標點，並正確處理擴充區漢字', () => {
+  expect([...bigrams('不可以、不要')]).toEqual(['不可', '可以', '不要']);
+  expect([...bigrams('𪜶兜')]).toEqual(['𪜶兜']);
+  expect([...bigrams('。')]).toEqual([]);
+  expect([...unigrams('不要，不行')]).toEqual(['不', '要', '行']);
+});

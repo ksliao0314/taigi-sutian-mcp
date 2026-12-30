@@ -1,0 +1,120 @@
+/** 資料型別與資料存取介面。文字欄位一律是來源原文；怎麼顯示由 mcp/ 決定。 */
+
+import type { ExtEntry } from '../core/extended.ts';
+import type { Reading } from '../core/reading.ts';
+
+export type { Reading, ReadingKind, Register } from '../core/reading.ts';
+
+export interface RelatedEntry {
+  id: number;
+  /** 漢字欄原文 */
+  han: string;
+  /** 第一個主音讀；沒有讀音時為空字串 */
+  tl: string;
+}
+
+export interface Example {
+  han: string;
+  tl: string;
+  mandarin: string | null;
+}
+
+export interface Sense {
+  id: number;
+  pos: string | null;
+  definition: string;
+  examples: Example[];
+  synonyms: RelatedEntry[];
+  antonyms: RelatedEntry[];
+}
+
+/** 一個詞條的完整內容。建置時組好，每個詞條存成一列。 */
+export interface EntryDoc {
+  id: number;
+  /** 漢字欄原文，含【替】註記 */
+  han: string;
+  isSubstitute: boolean;
+  type: string;
+  /** 分類欄原文，多個分類以逗號並列 */
+  categories: string;
+  readings: Reading[];
+  senses: Sense[];
+  hanVariants: string[];
+  /** 詞目層級的近義、反義；義項層級的放在各義項裡 */
+  synonyms: RelatedEntry[];
+  antonyms: RelatedEntry[];
+  sourceId: string;
+}
+
+export interface Entry extends EntryDoc {
+  /** 對應華語（獨立來源） */
+  mandarin: string[];
+}
+
+export interface Source {
+  id: string;
+  name: string;
+  license: string;
+  licenseUrl: string;
+  upstream: string;
+  version: string;
+  isMoe: boolean;
+}
+
+export type SearchScope = 'mandarin' | 'headword' | 'definition' | 'example' | 'all';
+export type MatchedIn = 'mandarin' | 'headword' | 'definition' | 'example';
+
+export interface SearchQuery {
+  query: string;
+  scope: SearchScope;
+  limit: number;
+  offset: number;
+  /** 是否包含擴充詞庫；排在全部教育部詞條之後 */
+  includeExtended: boolean;
+}
+
+/** 擴充詞庫的一筆；漢字與讀音都和某個教育部詞條相同時，moeEntryId 是那個詞條 */
+export interface ExtendedHit extends ExtEntry {
+  moeEntryId: number | null;
+}
+
+/** han 漢字、tonal 帶調讀音、toneless 去調讀音、mandarin 對應華語 */
+export type ExtendedKey = 'han' | 'tonal' | 'toneless' | 'mandarin';
+
+export interface SearchHit {
+  /** 教育部詞條的編號；擴充詞庫的詞是 null，內容在 extended */
+  id: number | null;
+  extended: ExtEntry | null;
+  /** 命中的文字出自教育部以外的來源時，是那個來源的代號 */
+  snippetSource: string | null;
+  matchedIn: MatchedIn;
+  /** 命中處前後的原文 */
+  snippet: string;
+}
+
+export interface SearchResult {
+  hits: SearchHit[];
+  /** 命中總數；讀取量達到上限、沒有全部核對時為 null */
+  total: number | null;
+  /** total 之中，有幾筆是擴充詞庫的詞 */
+  extendedTotal: number;
+  /** 第一筆擴充詞庫的詞排在第幾（從 0 起算），翻頁用 */
+  extendedFrom: number;
+}
+
+/** 每個方法都標明讀取列數的上限，由 tests/integration/store.test.ts 檢查。 */
+export interface DictStore {
+  /** 依傳入的編號順序回傳；不存在的編號略過。讀取列數：編號數 × 5 ＋ 對應華語筆數。 */
+  getEntries(ids: readonly number[]): Promise<Entry[]>;
+  /** 詞目的查詢鍵完全相同的詞條，依固定排序。讀取列數：limit ＋ 1。 */
+  findByHan(key: string, limit: number): Promise<number[]>;
+  /** 教育部異用字的查詢鍵完全相同的詞條。讀取列數：limit ＋ 1。 */
+  findByHanVariant(key: string, limit: number): Promise<number[]>;
+  /** 任一讀音的鍵完全相同的詞條。讀取列數：前 limit 個詞條在這個鍵下的讀音數。 */
+  findByReading(key: string, tonal: boolean, limit: number): Promise<number[]>;
+  /** 擴充詞庫裡查詢鍵完全相同的詞；建置時沒有納入則一律是空的。讀取列數：至多 61。 */
+  findExtended(by: ExtendedKey, key: string): Promise<ExtendedHit[]>;
+  /** 讀取列數：至多 3,000。 */
+  search(query: SearchQuery): Promise<SearchResult>;
+  meta(): Promise<{ dataVersion: string; sources: ReadonlyMap<string, Source> }>;
+}

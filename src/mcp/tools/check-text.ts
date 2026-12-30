@@ -1,0 +1,224 @@
+import * as z from 'zod/v4';
+import { checkText, type Suggestion } from '../../core/check.ts';
+import { parseText } from '../../core/subtitle.ts';
+import { formatFooter, formatReading, formatSource } from '../format.ts';
+import { presenter } from '../present.ts';
+import { entryBriefSchema, entryMetaSchema } from '../schemas.ts';
+import { choice, inputObject, integer, type ToolDefinition } from '../tool.ts';
+
+const MAX_CHARS = 300_000;
+const MAX_TERMS = 200;
+const MAX_TERM_CHARS = 20;
+
+const missing = '缺少 text。請輸入要檢查的文字，或 SRT、WebVTT 字幕檔的完整內容。';
+const termsError = `custom_terms 必須是 [{ "from": "原本的寫法", "to": "要改成的寫法" }]，最多 ${MAX_TERMS} 筆。`;
+const termError = `custom_terms 的 from 和 to 必須是 1 到 ${MAX_TERM_CHARS} 個字元的文字。`;
+const term = z
+  .string({ error: termError })
+  .trim()
+  .refine((s) => s !== '' && [...s].length <= MAX_TERM_CHARS, { error: termError })
+  .meta({ minLength: 1, maxLength: MAX_TERM_CHARS });
+
+const input = inputObject({
+  text: z
+    .string({ error: missing })
+    .refine((s) => s.trim() !== '', { error: missing })
+    .refine((s) => [...s].length <= MAX_CHARS, {
+      error: `text 太長，上限 ${MAX_CHARS.toLocaleString('en-US')} 個字元。請分段送。`,
+    })
+    .meta({
+      description: '純文字，或 SRT、WebVTT 字幕檔的完整內容',
+      minLength: 1,
+      maxLength: MAX_CHARS,
+    }),
+  format: choice('format', ['auto', 'plain', 'srt', 'vtt'])
+    .default('auto')
+    .describe('文字格式。auto 自動判斷是不是字幕檔'),
+  mode: choice('mode', ['scan', 'taigi'])
+    .default('scan')
+    .describe('scan：大部分是華語、偶爾夾台語；taigi：整段都是台語，會逐詞檢查'),
+  min_confidence: choice('min_confidence', ['high', 'medium', 'low'])
+    .optional()
+    .describe('低於這個信心的不回報。沒填時，scan 是 medium，taigi 是 low'),
+  custom_terms: z
+    .array(z.strictObject({ from: term, to: term }, { error: termsError }), { error: termsError })
+    .max(MAX_TERMS, { error: termsError })
+    .default([])
+    .describe('自己的用字表，優先於內建的對照表。to 和 from 相同表示這個寫法不要回報'),
+  max_findings: integer('max_findings', 1, 500).default(200).describe('最多回報幾種寫法'),
+});
+
+const output = z.object({
+  format: z.enum(['plain', 'srt', 'vtt']),
+  mode: z.enum(['scan', 'taigi']),
+  stats: z
+    .object({
+      cues: z.number().int().describe('字幕句數，純文字為 0'),
+      lines: z.number().int().describe('檢查了幾行'),
+      chars: z.number().int().describe('檢查了幾個字元，不含時間碼與標籤'),
+      findings: z.number().int().describe('找到幾種寫法，含因上限沒列出的'),
+      occurrences: z.number().int().describe('共出現幾處，含因上限沒列出的'),
+      below_minimum: z.number().int().describe('信心低於 min_confidence、沒有回報的處數'),
+    })
+    .describe('統計'),
+  findings: z.array(
+    z.object({
+      found: z.string().describe('原文裡的寫法'),
+      category: z
+        .enum(['custom', 'homophone', 'semantic', 'variant', 'han_variant', 'mandarin_word', 'sound_guess'])
+        .describe(
+          'custom 呼叫端的用字表、homophone 借音字、semantic 借義字、variant 其他俗寫、han_variant 教育部異用字、mandarin_word 華語詞、sound_guess 以音推測',
+        ),
+      confidence: z.enum(['high', 'medium', 'low']),
+      also_mandarin: z.boolean().describe('這個寫法在華語裡也通行，只有那句是台語才需要改'),
+      suggestions: z.array(
+        z.object({
+          han: z.string().describe('建議的寫法'),
+          tl: z.string().nullable().describe('臺羅拼音；呼叫端自己的用字查不到辭典時為 null'),
+          registers: z
+            .array(z.enum(['', '文', '白', '俗']))
+            .describe('每個成分的讀音是文讀、白讀、俗讀，或官方沒有標；順序與 entries 相同'),
+          entries: z.array(entryBriefSchema).describe('辭典詞條；由多個詞組成時每個成分一筆'),
+        }),
+      ),
+      note: z.string().nullable(),
+      count: z.number().int().describe('共出現幾處'),
+      occurrences: z.array(
+        z.object({
+          cue: z.number().int().nullable().describe('第幾句字幕，從 1 起算；純文字為 null'),
+          line: z.number().int().describe('句內第幾行；純文字是全文的行號'),
+          column: z.number().int().describe('該行第幾個字，從 1 起算'),
+          context: z.string().describe('前後文'),
+        }),
+      ),
+      occurrences_truncated: z.boolean(),
+    }),
+  ),
+  meta: entryMetaSchema,
+});
+
+type Output = z.infer<typeof output>;
+type FindingOutput = Output['findings'][number];
+
+/** 純文字輸出裡，同一種寫法最多附幾處的前後文；結構化輸出每一處都有 */
+const MAX_CONTEXTS = 3;
+
+const GROUPS: { title: string; has: (f: FindingOutput) => boolean }[] = [
+  { title: '很可能要改，讀過整句再採用', has: (f) => f.confidence === 'high' },
+  {
+    title: '華語也這樣寫，那句是台語才需要改',
+    has: (f) => f.confidence === 'medium' && f.also_mandarin,
+  },
+  { title: '可能要改，請核對', has: (f) => f.confidence === 'medium' && !f.also_mandarin },
+  { title: '信心低，請看上下文判斷要不要改', has: (f) => f.confidence === 'low' },
+];
+
+function formatSuggestion({ han, parts }: Suggestion): string {
+  const reading = parts.map(({ tl, register }) => formatReading({ tl, register, note: null })).join(' ');
+  return reading ? `${han}（${reading}）` : han;
+}
+
+function formatFinding(f: FindingOutput, suggestions: readonly Suggestion[]): string {
+  const places = f.occurrences.map(({ cue, line, column }) => {
+    if (cue === null) return `第 ${line} 行第 ${column} 字`;
+    return line > 1 ? `第 ${cue} 句第 ${line} 行` : `第 ${cue} 句`;
+  });
+  const listed = `${[...new Set(places)].join('、')}${f.occurrences_truncated ? '……' : ''}`;
+  const entries = new Map(f.suggestions.flatMap((s) => s.entries.map((e) => [e.id, e])));
+  const contexts = [...new Set(f.occurrences.map((o) => o.context))].slice(0, MAX_CONTEXTS);
+  return [
+    `${f.found} → ${suggestions.map(formatSuggestion).join('／')}　${f.count} 處：${listed}`,
+    `　前後文：${contexts.join('／')}`,
+    ...(f.note ? [`　備註：${f.note}`] : []),
+    ...[...entries.values()].map((e) => `　${entries.size > 1 ? `${e.han}　` : ''}${formatSource(e)}`),
+  ].join('\n');
+}
+
+export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
+  name: 'taigi_check_text',
+  title: '檢查台語用字',
+  description:
+    '檢查一段文字或字幕檔裡的台語用字，找出借音字（如「母湯」）與其他非教育部推薦的寫法，列出可能的正字、辭典出處與前後文。只提建議，不會改你的文字，也不會動時間碼。' +
+    '文字大部分是華語、偶爾夾台語時用預設的 scan 模式；整段都是台語時用 taigi 模式。\n' +
+    '這個工具只比對字面與聲音，不懂句子的意思，要不要改由你判斷。規矩：\n' +
+    '1. 每一處都先讀整句再決定，high 也一樣。high 是這串字很少有別的意思；medium 請核對；low 是也可能是一般華語或別的詞。also_mandarin 為 true 表示華語也這樣寫，不管信心是哪一級，那句話是用台語講的才改，整句是華語就列為不確定、讓使用者決定。其他的台語詞夾在華語句子裡也要改，看的是那個詞。\n' +
+    '2. 前後兩個詞的字剛好連在一起的（「西安怎麼去」裡的「安怎」）、人名、綽號、地名、店名，故意寫成那樣的梗，華語句尾的語助詞，都不要改。建議的意思和句子對不上，也不要改。\n' +
+    '3. 沒列出來不代表沒有，scan 一處都沒找到也很常見。讀起來像台語的句子，自己挑出來用 taigi 模式再查，或用 taigi_sound_match 一次查一個詞；taigi 模式的 mandarin_word 只在整句是台語時才看。查不到就保留原文，不要自己造寫法。\n' +
+    '4. scan 模式預設不列 low，stats.below_minimum 是沒列出的處數；你能逐句判斷時，把 min_confidence 設為 low。\n' +
+    '5. 修改前讓使用者確認。',
+  input,
+  output,
+  async run({ text, format, mode, min_confidence, custom_terms, max_findings }, context) {
+    const { lexicon } = context;
+    const parsed = parseText(text, format);
+    const {
+      findings: all,
+      belowMinimum,
+      soundSkipped,
+    } = checkText(lexicon, parsed, {
+      mode,
+      minConfidence: min_confidence ?? (mode === 'scan' ? 'medium' : 'low'),
+      customTerms: custom_terms,
+    });
+    const present = await presenter(context);
+    const suggestion = ({ han, parts }: Suggestion) => ({
+      han,
+      tl: parts.length > 0 ? parts.map((p) => p.tl).join(' ') : null,
+      registers: parts.map((p) => p.register),
+      entries: parts.map((p) => present.brief(lexicon.entry(p.owner))),
+    });
+    const listed = all.slice(0, max_findings);
+    const findings = listed.map(({ alsoMandarin, suggestions, ...f }) => ({
+      ...f,
+      also_mandarin: alsoMandarin,
+      suggestions: suggestions.map(suggestion),
+      occurrences_truncated: f.count > f.occurrences.length,
+    }));
+    const stats = {
+      cues: parsed.cues,
+      lines: parsed.lines.length,
+      chars: parsed.lines.reduce((sum, line) => sum + line.chars.length, 0),
+      findings: all.length,
+      occurrences: all.reduce((sum, f) => sum + f.count, 0),
+      below_minimum: belowMinimum,
+    };
+    const omitted = all.length - findings.length;
+    const meta = present.meta(omitted > 0 || soundSkipped);
+
+    const size = parsed.format === 'plain' ? `${stats.lines} 行` : `${stats.cues} 句`;
+    const sections = [
+      all.length > 0
+        ? `檢查完成：${size}，找到 ${stats.findings} 種寫法、共 ${stats.occurrences} 處。`
+        : `檢查完成：${size}，沒有找到需要改的寫法。`,
+    ];
+    for (const { title, has } of GROUPS) {
+      const group = findings.flatMap((f, i) =>
+        has(f) ? [formatFinding(f, listed[i]?.suggestions ?? [])] : [],
+      );
+      if (group.length > 0) sections.push(`【${title}】`, ...group);
+    }
+    if (omitted > 0) sections.push(`還有 ${omitted} 種寫法沒有列出。請分段檢查，或提高 min_confidence。`);
+    if (soundSkipped) {
+      sections.push('辭典查不到的片段太多，後面的沒有逐一推測發音相近的詞。請分段檢查。');
+    }
+    if (belowMinimum > 0) {
+      sections.push(`另有 ${belowMinimum} 處信心較低，沒有列出。把 min_confidence 設為 low 可以看到。`);
+    }
+    if (findings.length > 0) {
+      sections.push(
+        '以上只比對了字面與聲音。請讀過每一處的整句再決定要不要改（標題寫「很可能」的也一樣），修改前與使用者確認。',
+      );
+    }
+    sections.push(
+      mode === 'scan'
+        ? 'scan 模式只找得到對照表收錄的寫法。讀起來像台語、卻沒有列出來的句子，用 taigi 模式逐詞檢查。'
+        : 'taigi 模式也會漏。讀起來不對、卻沒有列出來的詞，用 taigi_sound_match 單獨查，並在 hint 填意思。',
+    );
+    sections.push(formatFooter(meta, []));
+
+    return {
+      structured: { format: parsed.format, mode, stats, findings, meta },
+      text: sections.join('\n\n'),
+    };
+  },
+};

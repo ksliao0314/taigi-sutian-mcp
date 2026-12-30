@@ -1,0 +1,109 @@
+import * as z from 'zod/v4';
+import { hasBigram } from '../../core/text.ts';
+import { formatBrief, formatFooter } from '../format.ts';
+import { presenter } from '../present.ts';
+import { entryBriefSchema, entryMetaSchema, sourceSchema } from '../schemas.ts';
+import { choice, InputError, inputObject, integer, queryString, type ToolDefinition } from '../tool.ts';
+
+const input = inputObject({
+  query: queryString(50, '搜尋字串', '缺少 query。請輸入要搜尋的字詞，例如「不好意思」。'),
+  scope: choice('scope', ['mandarin', 'headword', 'definition', 'example', 'all'])
+    .default('all')
+    .describe(
+      'mandarin 用華語找台語；headword 詞目與異用字；definition 釋義；example 例句漢字；all 以上全部。只輸入一個字時，只能用 mandarin 或 headword',
+    ),
+  limit: integer('limit', 1, 50).default(10).describe('最多回幾筆'),
+  offset: integer('offset', 0, 1_000_000).default(0).describe('略過前幾筆，翻頁用'),
+  include_extended: z
+    .boolean({ error: 'include_extended 必須是 true 或 false。' })
+    .default(true)
+    .describe(
+      '是否包含擴充詞庫（iTaigi、台華線頂，非教育部用字）。只比對華語或漢字完全相同的，排在教育部詞條之後',
+    ),
+});
+
+const output = z.object({
+  results: z.array(
+    entryBriefSchema.extend({
+      matched_in: z.enum(['mandarin', 'headword', 'definition', 'example']).describe('在哪裡命中'),
+      snippet: z.string().describe('命中處前後的原文'),
+      snippet_source: sourceSchema
+        .nullable()
+        .describe('命中的文字出自教育部以外的來源時，是那個來源；其餘為 null'),
+    }),
+  ),
+  total: z.number().int().nullable().describe('命中總數；筆數太多、沒有全部核對時為 null'),
+  extended_total: z.number().int().describe('其中有幾筆是擴充詞庫的詞（非教育部用字）；都排在最後'),
+  meta: entryMetaSchema,
+});
+
+const MATCHED_IN_LABEL = { mandarin: '華語', headword: '詞目', definition: '釋義', example: '例句' } as const;
+
+export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof output>> = {
+  name: 'taigi_search',
+  title: '搜尋台語辭典',
+  description:
+    '在教育部《臺灣台語常用詞辭典》裡搜尋。最常用的是「用華語找台語」：scope 設為 mandarin，輸入華語詞（如「不好意思」），找出對應的台語詞。' +
+    '也可以找詞目裡含某些字的詞，或搜尋釋義與例句。已經知道台語寫法或讀音時請用 taigi_lookup。' +
+    '引用釋義與例句時請照錄原文，並附上回傳的出處連結。',
+  input,
+  output,
+  async run({ query, scope, limit, offset, include_extended }, context) {
+    if (scope !== 'headword' && scope !== 'mandarin' && !hasBigram(query)) {
+      throw new InputError(
+        `「${query}」太短，搜尋釋義與例句至少要連續兩個字。只查一個字時，請把 scope 設為 headword（詞目）或 mandarin（華語）。`,
+      );
+    }
+    const present = await presenter(context);
+    const { hits, total, extendedTotal, extendedFrom } = await context.store.search({
+      query,
+      scope,
+      limit,
+      offset,
+      includeExtended: include_extended,
+    });
+    const entries = new Map(
+      (await context.store.getEntries(hits.flatMap((h) => h.id ?? []))).map((e) => [e.id, e]),
+    );
+    const results = hits.flatMap(({ id, extended, matchedIn, snippet, snippetSource }) => {
+      const entry = id === null ? undefined : entries.get(id);
+      const brief = extended ? present.extended(extended) : entry && present.brief(entry);
+      const snippet_source = snippetSource === null ? null : present.source(snippetSource);
+      return brief ? [{ ...brief, matched_in: matchedIn, snippet, snippet_source }] : [];
+    });
+    const truncated = total === null || offset + results.length < total;
+    const meta = present.meta(truncated);
+
+    const sections: string[] = [];
+    if (results.length === 0) {
+      sections.push(
+        total
+          ? `「${query}」共 ${total} 筆，offset ${offset} 之後沒有結果。`
+          : `找不到含「${query}」的詞條。`,
+      );
+      if (!total) sections.push('可以換一個較短或較常見的說法再搜尋；已知拼音時請用 taigi_lookup。');
+    } else {
+      const count = total === null ? '筆數很多，沒有全部核對' : `共 ${total} 筆`;
+      sections.push(`「${query}」${count}，以下是第 ${offset + 1} 到 ${offset + results.length} 筆。`);
+      sections.push(
+        ...results.map((e) => {
+          // 教育部詞條經由別的來源的華語找到時，註明那段文字的出處
+          const from = e.is_moe && e.snippet_source;
+          const credit = from ? `（出自${from.name}，${from.license}）${from.url}` : '';
+          return formatBrief(e, [`命中${MATCHED_IN_LABEL[e.matched_in]}：${e.snippet}${credit}`]);
+        }),
+      );
+      if (extendedTotal > 0) {
+        const reached = extendedFrom < offset + results.length;
+        const where = reached ? '排在最後' : `排在最後，把 offset 設為 ${extendedFrom} 可看`;
+        sections.push(`其中 ${extendedTotal} 筆出自擴充詞庫，不是教育部用字，${where}。`);
+      }
+      if (truncated) sections.push(`還有更多結果，把 offset 設為 ${offset + results.length} 可看下一頁。`);
+    }
+    sections.push(formatFooter(meta, results));
+    return {
+      structured: { results, total, extended_total: extendedTotal, meta },
+      text: sections.join('\n\n'),
+    };
+  },
+};

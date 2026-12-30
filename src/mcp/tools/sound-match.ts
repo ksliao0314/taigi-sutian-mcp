@@ -1,0 +1,175 @@
+import * as z from 'zod/v4';
+import {
+  extendedMatch,
+  MAX_SYLLABLES,
+  readSoundInput,
+  type SoundCandidate,
+  soundMatch,
+} from '../../core/sound.ts';
+import { formatBrief, formatFooter, formatReading } from '../format.ts';
+import { presenter } from '../present.ts';
+import { entryBriefSchema, entryMetaSchema } from '../schemas.ts';
+import { choice, InputError, inputObject, integer, queryString, type ToolDefinition } from '../tool.ts';
+
+/** 12 個音節最長的拼音寫法也不會超過這個長度 */
+const MAX_CHARS = 120;
+
+const input = inputObject({
+  query: queryString(
+    MAX_CHARS,
+    `借音字（母湯、拍謝）或大概的拼音（m thang，不用標調），一次一個詞，最多 ${MAX_SYLLABLES} 個音節`,
+    '缺少 query。請輸入借音字或拼音，例如「母湯」或「m thang」。',
+  ),
+  hint: z
+    .string({ error: 'hint 必須是文字。' })
+    .trim()
+    .refine((s) => [...s].length <= 50, { error: 'hint 太長，上限 50 個字元。只要寫這個詞的華語意思。' })
+    .meta({ description: '這個詞的華語意思，例如「不可以」。知道的話請填，會準很多', maxLength: 50 })
+    .default(''),
+  limit: integer('limit', 1, 20).default(5).describe('每個詞（或切開後的每一段）最多回幾個候選'),
+  segment: choice('segment', ['auto', 'never'])
+    .default('auto')
+    .describe('auto：整串比不到好結果時，試著切成多個詞；never：不切'),
+});
+
+const candidateSchema = entryBriefSchema.extend({
+  via: z.enum(['table', 'sound']).describe('table 來自俗寫對照表；sound 用聲音比對找到'),
+  matched_reading: z.string().describe('命中的讀音'),
+  matched_register: z.enum(['', '文', '白', '俗']).describe('命中的讀音是文讀、白讀、俗讀，或官方沒有標'),
+  distance: z.number().describe('聲音的差距，0 表示相同，越大越不像；來自對照表時固定為 0'),
+  confidence: z.enum(['high', 'medium', 'low']),
+});
+
+const output = z.object({
+  input_type: z.enum(['hanzi', 'romanization']),
+  interpreted_as: z.string().describe('把輸入理解成什麼音。可用來檢查有沒有誤解'),
+  table_match: z
+    .object({
+      han: z.string().describe('正字，多個詞時直接相連'),
+      tl: z.string(),
+      note: z.string().nullable().describe('對照表的備註，例如「粗俗語」'),
+    })
+    .nullable()
+    .describe('整串剛好是俗寫對照表收錄的寫法時的正字'),
+  candidates: z.array(candidateSchema).describe('把整串當成一個詞的候選，越前面越可能'),
+  segmentation: z
+    .array(z.object({ syllables: z.number().int(), candidates: z.array(candidateSchema) }))
+    .optional()
+    .describe('切成多個詞的結果，每段一組候選；沒有切分就沒有這一欄'),
+  meta: entryMetaSchema,
+});
+
+type Candidate = z.infer<typeof candidateSchema>;
+
+const CONFIDENCE = { high: '高', medium: '中', low: '低' } as const;
+
+function formatCandidate(c: Candidate): string {
+  const reading = formatReading({ tl: c.matched_reading, register: c.matched_register, note: null });
+  const how = c.via === 'table' ? '俗寫對照表' : `聲音差距 ${c.distance}`;
+  return formatBrief(c, [`命中讀音：${reading}　${how}　信心：${CONFIDENCE[c.confidence]}`]);
+}
+
+export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof output>> = {
+  name: 'taigi_sound_match',
+  title: '以音找台語正字',
+  description:
+    '只知道發音、不知道怎麼寫的時候用。輸入借音字（如「母湯」「拍謝」）或大概的拼音（如 m thang，不用標調），回傳發音相近的台語詞，依相近程度排序。' +
+    '一次查一個詞效果最好；長句請先自己分成詞再逐一查。知道意思的話請填 hint，會準很多。' +
+    '回傳的是候選，請依上下文挑選。每個候選都標明命中的讀音是文讀還是白讀。',
+  input,
+  output,
+  async run({ query, hint, limit, segment }, context) {
+    const { lexicon } = context;
+    const read = readSoundInput(lexicon, query);
+    if (read.type === 'mixed') {
+      throw new InputError(
+        `「${query}」混了漢字與其他文字。請分開查：漢字（母湯）和拼音（m thang）一次只用一種，一次查一個詞。`,
+      );
+    }
+    if (read.type === 'unreadable') {
+      throw new InputError(
+        `「${query}」不是漢字，也不是可辨識的台語拼音。請輸入借音字（母湯），或臺羅、白話字（m thang、m7-thang1），音節之間用連字號或空格分開。`,
+      );
+    }
+    if (read.count > MAX_SYLLABLES) {
+      throw new InputError(
+        `query 太長，有 ${read.count} 個音節，上限 ${MAX_SYLLABLES} 個。請先分成詞，再逐一查。`,
+      );
+    }
+
+    const result = soundMatch(lexicon, read, { limit, hint, segment: segment === 'auto' });
+    const present = await presenter(context);
+    const candidate = (c: SoundCandidate): Candidate => {
+      const { tl, register } = lexicon.reading(c.owner, c.reading);
+      return {
+        ...present.brief(lexicon.entry(c.owner)),
+        via: c.via,
+        matched_reading: tl,
+        matched_register: register,
+        distance: c.distance,
+        confidence: c.confidence,
+      };
+    };
+    const { variant } = result;
+    const table_match = variant && {
+      han: variant.targets.map((t) => t.han).join(''),
+      tl: variant.targets.map((t) => t.tl).join(' '),
+      note: variant.note,
+    };
+    // 擴充詞庫的排在最後，名額從教育部候選的末尾讓出來
+    const extra = extendedMatch(context, read, hint, result)
+      .slice(0, limit - 1)
+      .map(({ entry, reading, ...rest }): Candidate => {
+        const brief = present.extended(entry);
+        return {
+          ...brief,
+          matched_reading: brief.readings[reading]?.tl ?? '',
+          matched_register: '',
+          ...rest,
+        };
+      });
+    const candidates = [...result.candidates.slice(0, limit - extra.length).map(candidate), ...extra];
+    const segmentation = result.segments?.map((s) => ({
+      syllables: s.syllables,
+      candidates: s.candidates.map(candidate),
+    }));
+    const meta = present.meta(result.more);
+
+    const sections: string[] = [`把「${query}」理解成 ${read.interpretedAs}。`];
+    if (table_match) {
+      const note = table_match.note ? `備註：${table_match.note}。` : '';
+      sections.push(
+        `俗寫對照表：「${read.text}」的正字是「${table_match.han}」（${table_match.tl}）。${note}`,
+      );
+    }
+    if (!read.syllables) sections.push('有的字查不到讀音，沒有做聲音比對。可以改用拼音再查一次。');
+    const chunks = (segmentation ?? []).flatMap((s, i) => [
+      `第 ${i + 1} 段（${s.syllables} 個音節）：`,
+      ...s.candidates.map(formatCandidate),
+    ]);
+    if (table_match && segmentation) sections.push('這個寫法由多個詞組成，各段如下。', ...chunks);
+    if (candidates.length > 0) {
+      const label = segmentation ? '把整串當成一個詞的候選（信心低，僅供參考）：' : '候選，越前面越可能：';
+      sections.push(label, ...candidates.map(formatCandidate));
+    } else if (!table_match) sections.push('找不到發音相近的詞。');
+    if (!table_match && segmentation) {
+      sections.push('也可能是多個詞相連。以下是切開的猜測，同音字很多，請依意思挑選：', ...chunks);
+    }
+    const unsure = candidates.length > 0 && candidates.every((c) => c.confidence === 'low');
+    if (unsure && !table_match && !hint) sections.push('把握不高。知道意思的話，填 hint 再查一次會準很多。');
+    const listed = [...candidates, ...(segmentation ?? []).flatMap((s) => s.candidates)];
+    sections.push(formatFooter(meta, listed));
+
+    return {
+      structured: {
+        input_type: read.type,
+        interpreted_as: read.interpretedAs,
+        table_match,
+        candidates,
+        ...(segmentation && { segmentation }),
+        meta,
+      },
+      text: sections.join('\n\n'),
+    };
+  },
+};

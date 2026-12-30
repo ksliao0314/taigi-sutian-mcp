@@ -1,0 +1,6 @@
+# no-transform：請 Cloudflare 不要改寫頁面。網域若開了流量分析，平台會自動插入追蹤程式
+/*
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+  Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff

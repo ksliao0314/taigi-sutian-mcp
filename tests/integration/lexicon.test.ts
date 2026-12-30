@@ -1,0 +1,85 @@
+import { DatabaseSync } from 'node:sqlite';
+import { describe, expect, inject, test } from 'vitest';
+import { searchText } from '../../src/core/text.ts';
+import { keyTonal } from '../../src/core/tl.ts';
+import type { EntryDoc } from '../../src/store/types.ts';
+import { loadLexicon, readBuilt } from '../support/lexicon.ts';
+
+const lexicon = loadLexicon();
+const db = new DatabaseSync(inject('database'), { readOnly: true });
+const count = (table: string) => Number(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n);
+const at = (id: number) => lexicon.entry(lexicon.indexOf(id) ?? -1);
+
+describe('記憶體詞表與資料庫一致', () => {
+  test('詞條數與讀法數', () => {
+    const { lexicon: counts } = inject('report');
+    expect(lexicon.size).toBe(count('entry'));
+    expect(counts.entries).toBe(count('entry'));
+    expect(counts.readings).toBe(count('reading'));
+  });
+
+  test('每個詞條的詞目、讀音（含文白註記）、釋義、對應華語都相同', () => {
+    const glosses = new Map<number, string[]>();
+    for (const row of db.prepare('SELECT entry_id, term FROM mandarin_gloss ORDER BY entry_id, seq').all()) {
+      const id = Number(row.entry_id);
+      glosses.set(id, [...(glosses.get(id) ?? []), String(row.term)]);
+    }
+    const different: number[] = [];
+    for (const row of db.prepare('SELECT data FROM entry_doc').all()) {
+      const doc = JSON.parse(String(row.data)) as EntryDoc;
+      const entry = at(doc.id);
+      const expected = {
+        id: doc.id,
+        han: doc.han,
+        isSubstitute: doc.isSubstitute,
+        type: doc.type,
+        categories: doc.categories,
+        readings: doc.readings,
+        senses: doc.senses.map(({ definition }) => ({ definition })),
+        mandarin: glosses.get(doc.id) ?? [],
+        sourceId: doc.sourceId,
+      };
+      if (JSON.stringify(entry) !== JSON.stringify(expected)) different.push(doc.id);
+    }
+    expect(different).toEqual([]);
+  });
+
+  test('音節序號還原後與資料庫的帶調查詢鍵相同', () => {
+    const { entries } = readBuilt<{ entries: [number, ...unknown[]][] }>('lexicon.json');
+    const keys = db
+      .prepare('SELECT entry_id, key_tonal FROM reading ORDER BY entry_id, seq')
+      .all()
+      .map((row) => `${row.entry_id} ${row.key_tonal}`);
+    const restored = entries.flatMap(([id, , , , , readings]) =>
+      (readings as [string, number, string, string | null, number[]][]).map(([, , , , ids]) => {
+        const syllables = ids.flatMap((i) => lexicon.syllables[i] ?? []);
+        return `${id} ${keyTonal(syllables)}`;
+      }),
+    );
+    expect(restored).toEqual(keys);
+  });
+});
+
+describe('查詢', () => {
+  const ids = (owners: readonly number[]) => owners.map((i) => lexicon.entry(i).id);
+
+  test('詞目：台、臺視為同一字', () => {
+    expect(ids(lexicon.byHan('毋通'))).toContain(1060);
+    expect(ids(lexicon.byHan('台北故事館'))).toEqual([20595]);
+    expect(lexicon.byHan('母湯')).toEqual([]);
+  });
+
+  test('異用字與對應華語', () => {
+    const variant = db.prepare('SELECT entry_id, han FROM han_variant LIMIT 1').get();
+    expect(ids(lexicon.byHanVariant(String(variant?.han)))).toContain(Number(variant?.entry_id));
+    const words = lexicon.byMandarin('不好意思').map((i) => lexicon.entry(i).han);
+    expect(words).toContain('歹勢');
+  });
+
+  test('意思提示比對對應華語與釋義', () => {
+    const owner = lexicon.indexOf(1060) ?? -1;
+    expect(lexicon.means(owner, searchText('不可'))).toBe(true);
+    expect(lexicon.means(owner, searchText('勸說'))).toBe(true);
+    expect(lexicon.means(owner, searchText('蘋果'))).toBe(false);
+  });
+});

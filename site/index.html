@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台語正字查詢：讓 AI 寫對台語字</title>
+<meta name="description" content="免費的 MCP 服務。接上之後，AI 工具可以查教育部《臺灣台語常用詞辭典》，寫出正確的台語漢字與拼音。非官方服務。">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+
+<h1>讓 AI 寫對台語字</h1>
+<p class="lead">接上這個免費的服務，你的 AI 工具就能查教育部《臺灣台語常用詞辭典》，把借音字換回正字，附上拼音和出處。</p>
+<p class="soft">非官方服務，與教育部沒有隸屬或合作關係。</p>
+
+<div class="specimen">
+  <div class="pair"><s>母湯</s><b lang="nan-Hant-TW">毋通</b><i lang="nan-Latn-TW">m̄-thang</i></div>
+  <p>不可以、不要。是一種語氣較委婉的勸說或請求。</p>
+  <p class="soft">出處：教育部《臺灣台語常用詞辭典》（CC BY-ND 3.0 TW）<a href="https://sutian.moe.edu.tw/zh-hant/su/1060/">詞目 1060</a></p>
+</div>
+
+<h2 id="connect">接上你的 AI 工具</h2>
+<p>在 AI 工具裡新增一個自訂連接器，貼上這個網址，再用 Google 帳號登入：</p>
+<div class="url"><code data-endpoint>https://taigi.taiwandreamer.com.tw/mcp</code></div>
+
+<details open>
+  <summary>Claude（網頁、桌面、手機）</summary>
+  <ol>
+    <li>打開 <a href="https://claude.ai/customize/connectors">Claude 的連接器頁面</a>。</li>
+    <li>選「Add」，再選「Add custom connector」。</li>
+    <li>貼上上面的網址，按「Add」。</li>
+    <li>按「Connect」，在打開的頁面用 Google 帳號登入。</li>
+    <li>開一個新對話，問：「毋通怎麼唸？」</li>
+  </ol>
+  <p class="soft">免費帳號可以加一個自訂連接器。公司或團隊帳號要由管理者在組織設定裡新增。</p>
+</details>
+<details>
+  <summary>ChatGPT（網頁版）</summary>
+  <ol>
+    <li>打開 <a href="https://chatgpt.com/plugins">ChatGPT 的 Plugins 頁面</a>。</li>
+    <li>按加號，選「Add custom MCP server」。</li>
+    <li>取個名字，在「Server URL」貼上上面的網址，登入方式選「OAuth」，其他欄位留空。</li>
+    <li>看過風險提醒後，選「Create as a plugin」並安裝，在打開的頁面用 Google 帳號登入。</li>
+    <li>在對話框輸入 @，選剛才建立的項目，再問：「毋通怎麼唸？」</li>
+  </ol>
+</details>
+<details>
+  <summary>Claude Code</summary>
+  <pre><code>claude mcp add --transport http taigi <span data-endpoint>https://taigi.taiwandreamer.com.tw/mcp</span></code></pre>
+  <p>然後在 Claude Code 裡輸入 <code>/mcp</code>，選 taigi 登入。</p>
+</details>
+<details>
+  <summary>其他支援 MCP 的工具</summary>
+  <p>傳輸方式選「Streamable HTTP」，網址同上，登入方式選 OAuth。用設定檔的工具，第一次連線時會打開登入頁，寫法大多像這樣：</p>
+  <pre><code>{
+  "mcpServers": {
+    "taigi": { "url": "<span data-endpoint>https://taigi.taiwandreamer.com.tw/mcp</span>" }
+  }
+}</code></pre>
+</details>
+
+<p>登入只用來計算用量，不會保存你的電子郵件，也不會保存你查了什麼（<a href="/privacy">隱私權說明</a>）。只要持續使用，就不必再登入。</p>
+
+<h2>可以這樣問</h2>
+<ul class="ask">
+  <li>「不好意思」台語怎麼說？</li>
+  <li>「金拍謝」的正字怎麼寫？</li>
+  <li>幫「我欲去臺北食飯」標上拼音。</li>
+  <li>檢查這份字幕的台語用字，先列清單給我看，不要直接改。</li>
+</ul>
+
+<h2>看懂查詢結果</h2>
+<dl>
+  <dt>〔文讀〕〔白讀〕</dt>
+  <dd>同一個字，讀書音和日常說話的音常常不同。「食」的文讀是 si̍t，白讀是 tsia̍h。辭典有標的，每個讀音都會標出來。</dd>
+  <dt>非教育部用字</dt>
+  <dd>教育部沒收的詞，會改查 iTaigi 和台華線頂，並且一律標明。這些寫法不是教育部的用字。</dd>
+  <dt>信心：高、中、低</dt>
+  <dd>用諧音找字是近似比對。只有借音字、沒有其他線索時，正解大約九成落在前五名，所以請看過再採用。</dd>
+</dl>
+
+<h2>限制</h2>
+<ul>
+  <li>只提出建議，不會替你改文章或字幕。</li>
+  <li>不翻譯整句，也不處理聲音。</li>
+  <li>借音寫法收不完，沒被指出來不代表一定正確。</li>
+  <li>讀音以辭典的主音讀與又音為準，不處理變調和各地腔調。</li>
+  <li>教育部資料是 {{DATA_DATE}} 下載的版本，之後的修訂要等下次更新。</li>
+</ul>
+
+<h3>用量上限</h3>
+<p>每個帳號每天 5,000 點，每分鐘 120 點。AI 工具每查一次算 1 點，送出的文字每滿 6,000 字多算 1 點。校一集半小時的字幕約用 140 點，一般使用不會碰到上限；整個服務用量特別大時，會暫時調低每個帳號的上限，隔天恢復。到<a href="/account">帳號頁</a>可以看自己的用量；不夠用請來信。</p>
+
+<h2 id="sources">資料來源與授權</h2>
+<dl>
+  <dt><a href="https://sutian.moe.edu.tw/">教育部《臺灣台語常用詞辭典》</a></dt>
+  <dd>{{ENTRIES}} 個詞目。著作權屬於教育部，採 <a href="https://creativecommons.org/licenses/by-nd/3.0/tw/">CC BY-ND 3.0 TW</a> 授權，文字一律原文照錄。</dd>
+  <dt>教育部辭典舊版的「對應華語」</dt>
+  <dd>由 <a href="https://github.com/ChhoeTaigi/ChhoeTaigiDatabase">ChhoeTaigi 找台語</a> 整理，CC BY-ND 3.0 TW。用來從華語找台語，不在教育部現行的下載檔內。</dd>
+  <dt><a href="https://itaigi.tw/">iTaigi 華台對照典</a></dt>
+  <dd>CC0 1.0，ChhoeTaigi 整理。非教育部用字。</dd>
+  <dt><a href="http://ip194097.ntcu.edu.tw/ungian/soannteng/chil/Taihoa.asp">台華線頂對照典</a></dt>
+  <dd>鄭良偉教授提供基礎資料，楊允言教授與義工增補編修，<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>，ChhoeTaigi 整理。非教育部用字。</dd>
+  <dt>俗寫對照表</dt>
+  <dd>本專案整理的 {{VARIANTS}} 個常見借音寫法，CC BY-SA 4.0。</dd>
+</dl>
+
+<h2 id="privacy">隱私</h2>
+<ul>
+  <li>你查的詞、送來檢查的文字、查詢結果，都不會被記錄或保存。</li>
+  <li>為了計算用量，會保存代表你 Google 帳號的代碼和每天的使用次數。不保存電子郵件和姓名。</li>
+  <li>你可以隨時到<a href="/account">帳號頁</a>查看或刪除。</li>
+</ul>
+<p>保存多久、由誰使用、你有哪些權利，見<a href="/privacy">隱私權說明</a>。</p>
+
+<h2 id="report">回報問題</h2>
+<!-- email_off：請 Cloudflare 不要改寫信箱。改寫後要靠外部指令碼還原，會被本頁的安全設定擋下 -->
+<p>發現查錯、漏字，或想補充常見的借音寫法，請寄信到 <!--email_off--><a href="mailto:liao@taiwandreamer.com.tw">liao@taiwandreamer.com.tw</a><!--/email_off-->，附上你查的詞和看到的結果。請不要寄整份字幕或個人資料。</p>
+<p class="soft">辭典本身的內容問題，請直接向<a href="https://sutian.moe.edu.tw/">教育部辭典網站</a>反映。</p>
+
+</main>
+<footer><p class="soft">資料版本 {{DATA_VERSION}}，伺服器版本 {{SERVER_VERSION}}。程式碼採 MIT 授權。</p></footer>
+
+<script>
+const endpoint = `${location.origin}/mcp`;
+for (const el of document.querySelectorAll('[data-endpoint]')) el.textContent = endpoint;
+if (navigator.clipboard) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = '複製網址';
+  button.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(endpoint);
+    button.textContent = '已複製';
+    setTimeout(() => { button.textContent = '複製網址'; }, 2000);
+  });
+  document.querySelector('.url').append(button);
+}
+</script>
+</body>
+</html>

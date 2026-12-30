@@ -1,0 +1,251 @@
+# 10 部署
+
+把服務放到 Cloudflare 的步驟。需要維護者的帳號，開發代理不代為執行。
+
+## 事前準備
+
+- Cloudflare 帳號，啟用 **Workers Paid**（每月 5 美元）。免費方案不夠用，原因見 [09-decisions.md](09-decisions.md) 的 V6、V11。
+- 已照 [README](../README.md) 下載來源檔並執行 `npm ci`。
+
+登入（會開瀏覽器授權，憑證只存在你的電腦上，不進版本庫）：
+
+```bash
+npx wrangler login
+```
+
+在容器或遠端機器上，加 `--device`：會印出網址與代碼，在自己的瀏覽器輸入並同意即可，5 分鐘內有效。只需要這幾項權限：
+
+```bash
+npx wrangler login --device --scopes account:read user:read zone:read workers_scripts:write workers_routes:write workers_kv:write d1:write
+```
+
+用完執行 `npx wrangler logout`。
+
+## 第一次部署
+
+1. 建置資料與頁面。頁面的樣板在 `site/`，聯絡信箱寫在 `site/` 與 `src/account/pages.ts`。
+
+   ```bash
+   npm run data:build
+   ```
+
+   ```bash
+   npm run data:d1
+   ```
+
+2. 建立資料庫。把印出來的 `database_id` 填進 `wrangler.jsonc`。這個編號不是密鑰，可以放進版本庫。
+
+   ```bash
+   npx wrangler d1 create taigi-sutian --location apac
+   ```
+
+   到後台該資料庫的 Settings 開啟 **Read Replication**（不另外收費）。沒有開的話，服務一樣正常，但離亞洲遠的使用者會比較慢。
+
+3. 匯入資料（約 63 MB，寫入約 181 萬列；付費方案每月含 5,000 萬列）。匯入期間資料庫可能無法查詢。
+
+   ```bash
+   npx wrangler d1 execute DB --remote --file build/d1.sql
+   ```
+
+4. 核對筆數。每個資料表都要和 `build/report.json` 一致。
+
+   ```bash
+   npm run data:check -- --remote
+   ```
+
+5. 建立帳號資料庫與存放登入憑證的 KV，把印出來的兩個編號填進 `wrangler.jsonc`。帳號資料庫放在美國西岸：Claude 與 ChatGPT 的伺服器多半在美國，每次呼叫都要寫一筆。
+
+   ```bash
+   npx wrangler d1 create taigi-accounts --location wnam
+   ```
+
+   ```bash
+   npx wrangler kv namespace create OAUTH_KV
+   ```
+
+   ```bash
+   npx wrangler d1 migrations apply ACCOUNTS --remote
+   ```
+
+6. 照 [11-accounts.md](11-accounts.md) 第 7 節建立 Google 登入，把 Client ID 填進 `wrangler.jsonc`。
+
+7. 存兩個密鑰。第一個是帳號代碼用的，產生後直接存進去，不會顯示出來；**只在第一次部署時做**，之後換掉它，所有人都會變成新帳號：
+
+   ```bash
+   openssl rand -base64 32 | npx wrangler secret put ACCOUNT_KEY
+   ```
+
+   第二個是 Google 的 Client secret。在 Cloudflare 後台打開 `taigi-sutian-mcp` → Settings → Variables and Secrets，新增類型為 **Secret** 的 `GOOGLE_CLIENT_SECRET`。
+
+8. 部署。這個指令會先檢查設定有沒有填好。
+
+   ```bash
+   npm run deploy
+   ```
+
+9. 做下一節的「防癱瘓與額外費用的設定」。
+
+## 防癱瘓與額外費用的設定
+
+程式已經擋下能擋的部分（[11-accounts.md](11-accounts.md) 第 4 節）。剩下「單純的大量請求」要靠後台：
+
+1. **花費上限**：Billing → Spend Management → Workers 那一列的 **Edit the spending limit** → 填每月金額 → Save limit（[官方說明](https://developers.cloudflare.com/workers/platform/spend-management/)）。
+   - 只算超出內含額度的**請求數與運算時間**，不含 KV 等其他產品。必須大於 0。依自己能承受的金額設。
+   - 到了上限，新的請求會被拒絕（錯誤 1103）而且不計費，下一個計費週期恢復；也可以自己調高。生效不是立即的，帳單可能略為超過。
+   - **上限是整個 Cloudflare 帳號共用**，不能只設給這個服務。用量加在一起，到了上限，帳號裡其他 Worker 也會一起停。介意的話，把本服務放在另一個 Cloudflare 帳號（多一份每月 5 美元）。
+   - 說明頁也要經過程式（舊網址才能轉址），所以會一起停。
+2. **花費通知**：同一頁設定寄信通知，金額設得比上限低，才來得及處理。通知只提醒，不會擋。
+3. **依來源限制次數的防火牆規則**：打開入口網域 → Security → Security rules → 新增 Rate limiting rule。免費方案有一條，固定每 10 秒計算、擋 10 秒（[官方說明](https://developers.cloudflare.com/waf/rate-limiting-rules/)）。
+   - 條件：讓所有路徑都符合（URI Path starts with `/`）。依 IP 計算，10 秒 300 次，動作 Block。
+   - 免費方案的條件不能指定主機名稱，所以整個網域都會套用。正常瀏覽到不了 10 秒 300 次。
+   - 被這條規則擋下的請求不會進到程式，不產生請求費。設定後用「部署後檢查」的方法確認：連續送很多次時，回應要變成 Cloudflare 的錯誤頁。
+   - 已經用掉這一條額度的話，看現有的規則能不能涵蓋。
+
+### 被攻擊時
+
+依狀況選一個，由輕到重：
+
+| 狀況 | 處理 |
+|---|---|
+| 少數帳號用量異常 | 停用那個帳號（「管理帳號」一節） |
+| 登入頁一直顯示「現在登入的人太多」 | 新增 Custom rule：URI Path equals `/authorize`，動作 **Managed Challenge**。只有瀏覽器會開這個網址，AI 工具不受影響 |
+| 請求數暴增、快到花費上限 | 把限制次數的規則調嚴 |
+| 還是擋不住 | 後台打開 `taigi-sutian-mcp` → Settings → Domains & Routes，停用兩個網址。請求不再進到程式，費用立即停止，其他服務不受影響；重新部署就恢復 |
+
+## 部署後檢查
+
+部署完先等一分鐘再檢查。新版同步到各地之前，同一個網址可能一下子是新版、一下子是舊版。
+
+- `/healthz` 回 `"status":"ok"`，資料版本正確。
+- 沒有登入時，`/mcp` 回 401；舊網址的 `/mcp` 轉到正式網址。
+- 從兩種以上的 AI 工具照說明頁的步驟連線、登入，問「毋通怎麼唸」。
+- 到 `/account` 登入，看得到剛才的次數。
+- 後台的 CPU 時間：`taigi_sound_match` 查 12 個音節、`taigi_check_text` 查 300,000 字，結果填進 `09-decisions.md`。
+- 後台確認沒有開啟請求紀錄（Workers Logs、Logpush）。
+- 限流：同一條連線連續送 400 次，後面約 100 次應該是 429。要用同一條連線，因為限流依來源位址計數。
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' 'https://taigi.taiwandreamer.com.tw/healthz?[1-400]' | sort | uniq -c
+  ```
+
+## 掛在自己的網域
+
+`*.workers.dev` 可以直接用，但 Cloudflare 建議正式服務用自己的網域，而且 `workers.dev` 上的 Browser Integrity Check 關不掉，會擋下一些程式預設的 User-Agent（錯誤 1010）。
+
+依網域的狀況選一種，三種都不用另外付費。
+
+### 網域已經在這個 Cloudflare 帳號裡
+
+最簡單。部署時會自動建立 DNS 紀錄與憑證（本專案的舊網址用這一種）：
+
+```jsonc
+"workers_dev": false,
+"routes": [{ "pattern": "taigi.example.com", "custom_domain": true }],
+```
+
+第一次部署前先在後台確認：這個主機名稱沒有現成的 CNAME 紀錄，網域既有的轉址規則與 Worker 路由（例如 `*/*`）不會攔到它。
+
+### 網域在別處，但帳號裡有另一個網域
+
+不必搬 DNS。把帳號裡的網域當成入口，用 Cloudflare for SaaS 的自訂主機名稱（免費方案含 100 個）。本專案的正式網址 `taigi.taiwandreamer.com.tw` 用這一種。下面用 `example.com` 代表帳號裡的網域：
+
+1. 先照上一節，讓服務掛在帳號裡的網域（`taigi.example.com`）。
+2. 後台打開 `example.com` → SSL/TLS → Custom Hostnames → **Add Custom Hostname**，填 `taigi.taiwandreamer.com.tw`，憑證的驗證方式（Certificate validation method）選 **HTTP**，其他保持預設。選 HTTP 的話，下一步的 CNAME 加好就會[自動驗證](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/security/certificate-management/issue-and-validate/validate-certificates/http/)；選 TXT 要再多加驗證紀錄。**已經有 Fallback Origin 的話不要改**，同一個網域上的其他服務可能正在用它。
+3. 在原本的 DNS 供應商加一筆 CNAME，名稱 `taigi`、指向 `taigi.example.com`。後台的狀態變成 Active 就完成了，通常幾分鐘。
+4. 路由 `taigi.taiwandreamer.com.tw/*` 已經寫在 `wrangler.jsonc`，部署時建立。只有這個主機名稱會進到本服務。
+
+舊網址由程式轉到 `PUBLIC_ORIGIN`。登入憑證綁定網址，所以以後要換網址，所有人都要重新登入。
+
+### 網域在別處，帳號裡沒有網域
+
+要把整個網域的 DNS 搬到 Cloudflare（免費方案即可）；只搬子網域需要企業方案。搬移前先做這幾件事，漏掉會影響信箱與既有網站：
+
+1. 抄下所有現有紀錄：網站（A、AAAA、CNAME）、信箱（MX）、寄件驗證（SPF、DKIM、DMARC）、各種服務的 TXT 驗證碼。Cloudflare 會自動掃描，但不保證找齊，要逐筆核對。
+2. 如果 DNSSEC 是開的，先在註冊商關掉，等生效再換名稱伺服器。
+3. 註冊商提供的轉址功能，搬走後會失效，要在 Cloudflare 用轉址規則重建。
+4. 在 Cloudflare 補齊紀錄後，才到註冊商把名稱伺服器改過去。改完寄一封、收一封信確認。
+
+### 共通設定
+
+對這個主機名稱關閉 Browser Integrity Check（用設定規則，不要關整個網域）。不要開 Bot Fight Mode：它會擋下 AI 工具的連線，而且不能只排除一個主機名稱。
+
+## 更新教育部資料
+
+1. 照 [06-architecture.md](06-architecture.md) 第 9 節取得新快照、重跑建置與全部測試。
+2. 建立**新的**資料庫，名稱加上日期（例如 `taigi-sutian-20270401`），把 `wrangler.jsonc` 的 `database_name` 與 `database_id` 換成新的，再照上面第 3 到 5 步做。
+3. 確認正常後，舊資料庫再留一版，以便回復。
+
+詞表打包在程式裡，資料庫則是另外匯入，兩者必須是同一次建置的產物，所以更新時一定要一起換。
+
+## 回復
+
+只改了程式時，退回上一版：
+
+```bash
+npx wrangler rollback
+```
+
+同時換過資料庫時，舊資料庫必須還在，否則平台會拒絕退回。比較保險的做法是切回上一版的版本庫內容（包含 `wrangler.jsonc` 的舊 `database_id`），重跑 `npm run data:build`，再執行 `npm run deploy`。
+
+## 在本機模擬
+
+不需要帳號，資料放在 `.wrangler/`（不進版本庫）：
+
+```bash
+npx wrangler d1 execute DB --local --file build/d1.sql
+```
+
+```bash
+npx wrangler d1 migrations apply ACCOUNTS --local
+```
+
+在專案資料夾建立 `.dev.vars`（不進版本庫），把正式網址換成本機的。要測 Google 登入，再加上自己的 `GOOGLE_CLIENT_ID` 與 `GOOGLE_CLIENT_SECRET`，並在 Google 登記回呼網址 `http://localhost:8787/auth/google/callback`：
+
+```
+PUBLIC_ORIGIN=http://localhost:8787
+ACCOUNT_KEY=local-only
+```
+
+```bash
+npm run dev
+```
+
+## 管理帳號
+
+每個帳號只有代碼，看不出是誰。使用者來信時，請對方附上 `/account` 頁面上的帳號代碼。
+
+最近 7 天用量最高的帳號，以及被每日上限擋下的次數：
+
+```bash
+npx wrangler d1 execute ACCOUNTS --remote --command "SELECT account, MAX(points) AS highest_day, SUM(points) AS points, SUM(refused) AS refused FROM usage WHERE account <> '' AND day > date('now', '+8 hours', '-7 days') GROUP BY account ORDER BY highest_day DESC LIMIT 20"
+```
+
+調整一個帳號的每日上限（改成 `NULL` 就恢復預設）：
+
+```bash
+npx wrangler d1 execute ACCOUNTS --remote --command "UPDATE account SET daily_limit = 20000 WHERE code = '帳號代碼'"
+```
+
+停用（改成 `0` 就恢復）：
+
+```bash
+npx wrangler d1 execute ACCOUNTS --remote --command "UPDATE account SET disabled = 1 WHERE code = '帳號代碼'"
+```
+
+因為每分鐘上限被擋下的次數，在下一節的匿名次數裡：`outcome` 是 `limited`，`error` 是 `minute`（每分鐘）、`day`（每日）、`busy`（整個服務用量特別大）或 `disabled`（停用）。
+
+整個服務每天的合計，記在代碼是空字串的那一列：
+
+```bash
+npx wrangler d1 execute ACCOUNTS --remote --command "SELECT day, calls, points FROM usage WHERE account = '' ORDER BY day DESC LIMIT 30"
+```
+
+平常就接近 50,000 點，表示使用的人變多了，不是攻擊：把 `src/account/accounts.ts` 的 `BUSY_LIMITS` 調高再部署。
+
+## 看匿名次數
+
+次數存在 Workers Analytics Engine 的 `taigi_sutian_counts`，保留三個月。登入的結果是 `login`，第二欄是 `ok`、`declined`（使用者取消）、`google`（Google 沒有確認）、`too_many`（這個帳號登入太多次）等。每個執行個體每分鐘最多記 200 筆，被灌量時的數字會偏低。需要一個只有「Account Analytics：Read」權限的 API 權杖：
+
+```bash
+curl "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/analytics_engine/sql" -H "Authorization: Bearer $API_TOKEN" -d "SELECT blob1 AS tool, blob2 AS outcome, blob3 AS error, blob4 AS size, SUM(_sample_interval) AS calls FROM taigi_sutian_counts WHERE timestamp > NOW() - INTERVAL '30' DAY GROUP BY tool, outcome, error, size ORDER BY calls DESC"
+```

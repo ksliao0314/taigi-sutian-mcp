@@ -1,0 +1,246 @@
+import { afterAll, describe, expect, test } from 'vitest';
+import { connect } from '../support/client.ts';
+
+const { call, close } = await connect();
+afterAll(close);
+const check = (args: Record<string, unknown>) => call('taigi_check_text', args);
+// biome-ignore lint/suspicious/noExplicitAny: 測試直接取用輸出欄位
+type Any = any;
+const brief = (data: Any) =>
+  data.findings.map(
+    (f: Any) => `${f.found}→${f.suggestions.map((s: Any) => s.han).join('/')} ${f.confidence}`,
+  );
+
+const SRT = `1
+00:00:01,000 --> 00:00:03,000
+這樣真的母湯喔
+
+2
+00:00:04,000 --> 00:00:05,000
+金拍謝，凍蒜
+<i>母湯</i>啦
+`;
+
+describe('輸入', () => {
+  test.each([
+    ['沒有 text', {}, '缺少 text'],
+    ['只有空白', { text: ' \n ' }, '缺少 text'],
+    ['超過 300,000 字元', { text: '字'.repeat(300_001) }, '上限 300,000 個字元。請分段送'],
+    ['mode 不合法', { text: '母湯', mode: 'fast' }, 'scan、taigi'],
+    ['format 不合法', { text: '母湯', format: 'ass' }, 'auto、plain、srt、vtt'],
+    ['min_confidence 不合法', { text: '母湯', min_confidence: 'all' }, 'high、medium、low'],
+    ['max_findings 超出範圍', { text: '母湯', max_findings: 501 }, '1 到 500'],
+    ['用字表格式不對', { text: '母湯', custom_terms: ['母湯'] }, 'custom_terms'],
+    ['用字表有空字串', { text: '母湯', custom_terms: [{ from: '', to: '毋通' }] }, '1 到 20 個字元'],
+    [
+      '用字表超過 200 筆',
+      { text: '母湯', custom_terms: Array(201).fill({ from: '甲', to: '乙' }) },
+      '最多 200 筆',
+    ],
+  ])('%s：用中文回報錯誤', async (_, args, message) => {
+    const { isError, text } = await check(args);
+    expect(isError).toBe(true);
+    expect(text).toContain(message);
+  });
+
+  test('300,000 個字元可以送', async () => {
+    const { isError, data } = await check({ text: `母湯${'字'.repeat(299_998)}` });
+    expect(isError).toBe(false);
+    expect(data.stats).toEqual({
+      cues: 0,
+      lines: 1,
+      chars: 300_000,
+      findings: 1,
+      occurrences: 1,
+      below_minimum: 0,
+    });
+  });
+});
+
+describe('字幕檔', () => {
+  test('合併相同的寫法，列出位置與統計', async () => {
+    const { data } = await check({ text: SRT });
+    expect(data).toMatchObject({
+      format: 'srt',
+      mode: 'scan',
+      stats: { cues: 2, lines: 3, chars: 16, findings: 3, occurrences: 4 },
+    });
+    expect(brief(data)).toEqual(['母湯→毋通 high', '金拍謝→真歹勢 high', '凍蒜→當選 medium']);
+    expect(data.findings[0]).toMatchObject({
+      category: 'homophone',
+      count: 2,
+      occurrences: [
+        { cue: 1, line: 1, column: 5, context: '這樣真的母湯喔' },
+        { cue: 2, line: 2, column: 4, context: '母湯啦' },
+      ],
+      occurrences_truncated: false,
+    });
+  });
+
+  test('多個詞的建議，每個成分都有詞條', async () => {
+    const { data, text } = await check({ text: SRT });
+    const [suggestion] = data.findings[1].suggestions;
+    expect(suggestion).toMatchObject({ han: '真歹勢', tl: 'tsin pháinn-sè' });
+    expect(suggestion.entries.map((e: Any) => e.han)).toEqual(['真', '歹勢']);
+    expect(suggestion.registers).toHaveLength(2);
+    expect(text).toContain('金拍謝 → 真歹勢（tsin pháinn-sè）　1 處：第 2 句');
+    expect(text).toContain('母湯 → 毋通（m̄-thang）　2 處：第 1 句、第 2 句第 2 行');
+  });
+
+  test('輸出沒有時間碼，也沒有改過的字幕', async () => {
+    for (const mode of ['scan', 'taigi']) {
+      const { data, text } = await check({ text: SRT, mode });
+      for (const out of [JSON.stringify(data), text]) {
+        expect(out).not.toMatch(/\d\d:\d\d|-->|<i>/);
+        expect(out).not.toMatch(/這樣真的毋通|真歹勢，/);
+      }
+    }
+  });
+});
+
+describe('模式與信心', () => {
+  test('scan 預設不報 low，可以放寬或收緊', async () => {
+    const text = '母湯，凍蒜，三小時';
+    expect(brief((await check({ text })).data)).toEqual(['母湯→毋通 high', '凍蒜→當選 medium']);
+    expect(brief((await check({ text, min_confidence: 'high' })).data)).toEqual(['母湯→毋通 high']);
+    expect(brief((await check({ text, min_confidence: 'low' })).data)).toContain('三小→啥潲 low');
+  });
+
+  test('沒列出來的低信心，說得出有幾處', async () => {
+    const text = '母湯，三小時，西安怎麼去';
+    const hidden = await check({ text });
+    expect(hidden.data.stats).toMatchObject({ occurrences: 1, below_minimum: 2 });
+    expect(hidden.text).toContain('另有 2 處信心較低');
+    const all = await check({ text, min_confidence: 'low' });
+    expect(all.data.stats).toMatchObject({ occurrences: 3, below_minimum: 0 });
+    expect(all.text).not.toContain('信心較低，沒有列出');
+  });
+
+  test('信心高的也附前後文，並請呼叫端讀過整句', async () => {
+    const { text } = await check({ text: '這樣真的母湯喔' });
+    expect(text).toContain('前後文：這樣真的母湯喔');
+    expect(text).toContain('請讀過每一處的整句');
+  });
+
+  test('沒找到時，說明下一步怎麼查', async () => {
+    const scan = await check({ text: '今天天氣很好' });
+    expect(scan.data.findings).toEqual([]);
+    expect(scan.text).toContain('taigi 模式');
+    const taigi = await check({ text: '毋通', mode: 'taigi' });
+    expect(taigi.data.findings).toEqual([]);
+    expect(taigi.text).toContain('taigi_sound_match');
+    expect(taigi.text).not.toContain('scan 模式');
+  });
+
+  test('華語也通行的寫法標出來，分開列', async () => {
+    const { data, text } = await check({ text: '母湯，凍蒜' });
+    expect(data.findings.map((f: Any) => f.also_mandarin)).toEqual([false, true]);
+    expect(text.indexOf('【很可能要改')).toBeLessThan(text.indexOf('【華語也這樣寫'));
+  });
+});
+
+describe('taigi 模式', () => {
+  const taigi = async (text: string) => brief((await check({ text, mode: 'taigi' })).data);
+
+  test('正字不回報任何東西', async () => {
+    expect(await taigi('你毋通傷晏轉來。')).toEqual([]);
+  });
+
+  test('比對照表長的詞目優先；一樣長的照樣回報，並說明它也是詞目', async () => {
+    expect(await taigi('尪仔')).toEqual([]);
+    const { data } = await check({ text: '青菜講講咧', mode: 'taigi' });
+    expect(brief(data)).toEqual(['青菜→凊彩 low']);
+    expect(data.findings[0].note).toContain('本身也是辭典詞目');
+  });
+
+  test('詞目不會把俗寫從中間切斷', async () => {
+    expect(await taigi('阮阿母湯煮甲真好食')).toEqual(['母湯→毋通 high']);
+  });
+
+  test('疊字加「仔」不是俗寫', async () => {
+    expect(await taigi('我會當俗俗仔賣予你')).toEqual([]);
+    expect(await taigi('伊是俗仔')).toEqual(['俗仔→術仔 low']);
+  });
+
+  test('教育部異用字：兩個字以上是中，單字是低', async () => {
+    const { data } = await check({ text: '伊佇遐企台，吃飯', mode: 'taigi' });
+    expect(brief(data)).toEqual(['企台→徛台 medium', '吃→食 low']);
+    expect(data.findings.map((f: Any) => f.category)).toEqual(['han_variant', 'han_variant']);
+  });
+
+  test('異用字不跨過後面的詞目：「袂凍霜」是「袂＋凍霜」', async () => {
+    expect(await taigi('伊出手真大方，攏袂凍霜。')).toEqual([]);
+  });
+
+  test('華語詞反查，信心一律是低；例句也用的詞不算', async () => {
+    const { data } = await check({ text: '我昨天去看你的厝', mode: 'taigi' });
+    expect(brief(data)).toEqual(['昨天→昨昏 low']);
+    expect(data.findings[0]).toMatchObject({ category: 'mandarin_word', also_mandarin: true });
+  });
+
+  test('以音找字：最多三個候選，單一個字一律是低', async () => {
+    const { data } = await check({ text: '瞅瞅，們', mode: 'taigi' });
+    for (const f of data.findings) {
+      expect(f.category).toBe('sound_guess');
+      expect(f.suggestions.length).toBeLessThanOrEqual(3);
+    }
+    expect(data.findings.map((f: Any) => f.confidence)).toEqual(['medium', 'low']);
+  });
+
+  test('文讀、白讀標示出來', async () => {
+    const { data, text } = await check({ text: '玉不琢，不成器', mode: 'taigi' });
+    const shown = data.findings.flatMap((f: Any) =>
+      f.suggestions.flatMap((s: Any) => s.registers.map((r: string) => [s.tl, r])),
+    );
+    for (const [tl, register] of shown) {
+      const label = { 文: '〔文讀〕', 白: '〔白讀〕', 俗: '〔俗讀〕' }[register as string] ?? '';
+      expect(text).toContain(`（${tl}${label}）`);
+    }
+  });
+
+  test('非漢字原樣跳過', async () => {
+    expect(await taigi('OK 123 lí hó！')).toEqual([]);
+  });
+});
+
+describe('呼叫端的用字表', () => {
+  test('優先於對照表；to 和 from 相同表示不回報', async () => {
+    const custom_terms = [
+      { from: '母湯', to: '毋湯' },
+      { from: '拍謝', to: '拍謝' },
+      { from: '真的', to: '有影' },
+    ];
+    for (const mode of ['scan', 'taigi']) {
+      const { data } = await check({ text: '真的母湯，拍謝', custom_terms, mode });
+      expect(brief(data), mode).toEqual(['真的→有影 high', '母湯→毋湯 high']);
+      expect(data.findings[0].suggestions[0]).toMatchObject({ tl: 'ū-iánn', entries: [{ han: '有影' }] });
+      expect(data.findings[1]).toMatchObject({
+        category: 'custom',
+        note: '教育部辭典查不到「毋湯」',
+        suggestions: [{ tl: null, registers: [], entries: [] }],
+      });
+    }
+  });
+
+  test('不留到下一次呼叫', async () => {
+    await check({ text: '母湯', custom_terms: [{ from: '母湯', to: '母湯' }] });
+    expect(brief((await check({ text: '母湯' })).data)).toEqual(['母湯→毋通 high']);
+  });
+});
+
+describe('上限', () => {
+  test('同一種寫法只列前 20 處，次數照實計', async () => {
+    const { data } = await check({ text: '母湯\n'.repeat(25) });
+    expect(data.findings[0]).toMatchObject({ count: 25, occurrences_truncated: true });
+    expect(data.findings[0].occurrences).toHaveLength(20);
+    expect(data.meta.truncated).toBe(false);
+  });
+
+  test('max_findings：列出最重要的，註明還有幾種', async () => {
+    const { data, text } = await check({ text: '凍蒜，母湯', max_findings: 1 });
+    expect(brief(data)).toEqual(['母湯→毋通 high']);
+    expect(data.stats.findings).toBe(2);
+    expect(data.meta.truncated).toBe(true);
+    expect(text).toContain('還有 1 種寫法沒有列出');
+  });
+});

@@ -1,0 +1,129 @@
+/**
+ * 擴充詞庫：iTaigi 華台對照典、台華線頂對照典（ChhoeTaigi 整理）。都不是教育部用字。
+ * 過濾規則見 docs/02-data.md 第 5 節。文字一律保留原文，不合格的整列不收，不做修補。
+ * iTaigi 的 DataProvidedBy 欄是貢獻者的名字，這裡不讀取，所以不會進資料庫。
+ */
+import { hanKey, searchKey } from '../../src/core/text.ts';
+import { keyTonal, keyToneless, parseWord } from '../../src/core/tl.ts';
+import { readCsv } from '../lib/csv.ts';
+import type { EntryRow } from './types.ts';
+
+export const EXTENDED_SOURCES = {
+  itaigi: {
+    file: 'chhoetaigi/ChhoeTaigiDatabase/ChhoeTaigi_iTaigiHoataiTuichiautian.csv',
+    name: 'iTaigi 華台對照典（ChhoeTaigi 整理）',
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    upstream: 'https://itaigi.tw/',
+  },
+  taihoa: {
+    file: 'chhoetaigi/ChhoeTaigiDatabase/ChhoeTaigi_TaihoaSoanntengTuichiautian.csv',
+    name: '台華線頂對照典（鄭良偉、楊允言，ChhoeTaigi 整理）',
+    license: 'CC BY-SA 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+    upstream: 'http://ip194097.ntcu.edu.tw/ungian/soannteng/chil/Taihoa.asp',
+  },
+} as const;
+export type ExtendedSource = keyof typeof EXTENDED_SOURCES;
+
+export interface ExtendedRow {
+  sourceId: ExtendedSource;
+  upstreamId: string;
+  han: string;
+  /** 第一個是主要讀音，其餘是同一列並列的其他講法 */
+  readings: { tl: string; keyTonal: string; keyToneless: string }[];
+  mandarin: string | null;
+  /** 漢字與讀音都和這個教育部詞條相同 */
+  moeEntryId: number | null;
+}
+
+export interface ExtendedData {
+  entries: ExtendedRow[];
+  rows: number;
+  /** 沒有收的原因 → 列數 */
+  dropped: Record<string, number>;
+  /** 與教育部詞條相同的列數 */
+  sameAsMoe: number;
+}
+
+/** 「華語詞」欄偶爾是空字串或只有標點 */
+const HAS_TEXT = /[\p{L}\p{N}]/u;
+
+/** 並列的寫法逐一解析；帶調符的欄位與數字調的欄位必須是同一個音 */
+function parseReadings(unicode: string, numbered: string): ExtendedRow['readings'] | null {
+  const shown = unicode.split('/').map((t) => t.trim());
+  const typed = numbered.split('/').map((t) => t.trim());
+  if (shown.length !== typed.length) return null;
+  const readings: ExtendedRow['readings'] = [];
+  for (const [i, tl] of shown.entries()) {
+    const syllables = parseWord(tl, { acceptPoj: false });
+    const check = parseWord(typed[i] ?? '', { acceptPoj: false });
+    if (!syllables || !check || keyTonal(syllables) !== keyTonal(check)) return null;
+    readings.push({ tl, keyTonal: keyTonal(syllables), keyToneless: keyToneless(syllables) });
+  }
+  return readings;
+}
+
+export function loadExtended(
+  sourceId: ExtendedSource,
+  csv: string,
+  moe: ReadonlyMap<number, EntryRow>,
+): ExtendedData {
+  const official = new Map<string, number>();
+  for (const e of [...moe.values()].sort((a, b) => a.ord - b.ord)) {
+    for (const r of e.readings) {
+      const key = `${searchKey(e.han)}|${r.keyTonal}`;
+      if (!official.has(key)) official.set(key, e.id);
+    }
+  }
+
+  const rows = readCsv(csv);
+  const result: ExtendedData = { entries: [], rows: rows.length, dropped: {}, sameAsMoe: 0 };
+  const drop = (reason: string) => {
+    result.dropped[reason] = (result.dropped[reason] ?? 0) + 1;
+  };
+  for (const row of rows) {
+    const { KipUnicode = '', KipInput = '', KipUnicodeOthers = '', KipInputOthers = '' } = row;
+    const han = (row.HanLoTaibunKip ?? '').trim();
+    const mandarin = (row.HoaBun ?? '').trim();
+    if (!KipInput.trim()) {
+      drop('沒有拼音');
+      continue;
+    }
+    if (/\p{Script=Latin}/u.test(han)) {
+      drop('漢字夾拼音');
+      continue;
+    }
+    const readings = parseReadings(KipUnicode, KipInput);
+    const [first] = readings ?? [];
+    if (!readings || !first) {
+      drop('拼音無法解析，或兩個拼音欄不一致');
+      continue;
+    }
+    // 缺字以「規|髟」「赤&#399」這類記號代替，不能當成用字
+    if (!/\p{Script=Han}/u.test(han) || /[|&/\p{Script=Hiragana}\p{Script=Katakana}]/u.test(han)) {
+      drop('沒有漢字，或含缺字記號、假名');
+      continue;
+    }
+    if ([...hanKey(han)].length !== first.keyTonal.split('-').length) {
+      drop('字數與音節數不同');
+      continue;
+    }
+    // 「其他講法」只是補充，解析不了就略過，不影響這一列
+    if (KipInputOthers) readings.push(...(parseReadings(KipUnicodeOthers, KipInputOthers) ?? []));
+
+    const moeEntryId =
+      readings.map((r) => official.get(`${searchKey(han)}|${r.keyTonal}`)).find((id) => id !== undefined) ??
+      null;
+    if (moeEntryId !== null) result.sameAsMoe++;
+    result.entries.push({
+      sourceId,
+      upstreamId: row.DictWordID ?? '',
+      han,
+      readings,
+      mandarin: HAS_TEXT.test(mandarin) ? mandarin : null,
+      moeEntryId,
+    });
+  }
+  return result;
+}

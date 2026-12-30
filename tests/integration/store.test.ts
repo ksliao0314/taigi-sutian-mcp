@@ -1,0 +1,245 @@
+/** 資料存取：查詢結果與逐列掃描比對，並檢查讀取列數的上限。 */
+import { DatabaseSync } from 'node:sqlite';
+import { afterAll, beforeEach, describe, expect, inject, test } from 'vitest';
+import { searchKey, searchText } from '../../src/core/text.ts';
+import { EXTENDED_ROWS, SqlDictStore } from '../../src/store/sql-store.ts';
+import type { Entry, SearchScope } from '../../src/store/types.ts';
+import { CountingRunner } from '../support/counting.ts';
+
+const path = inject('database');
+const runner = new CountingRunner(path);
+const store = new SqlDictStore(runner);
+const db = new DatabaseSync(path, { readOnly: true });
+const all = (sql: string, ...params: (string | number)[]) => db.prepare(sql).all(...params);
+
+await store.meta();
+beforeEach(() => runner.reset());
+afterAll(() => {
+  runner.close();
+  db.close();
+});
+
+describe('取詞條', () => {
+  test('依傳入順序回傳，不存在的略過，一次往返', async () => {
+    const entries = await store.getEntries([1060, 99_999_999, 42, 41]);
+    expect(entries.map((e) => e.id)).toEqual([1060, 42, 41]);
+    expect(runner.roundTrips).toBe(1);
+  });
+
+  test('完整內容與各資料表一致', async () => {
+    const ids = all('SELECT id FROM entry WHERE id % 7 = 0').map((r) => Number(r.id));
+    const entries = await store.getEntries(ids);
+    expect(entries).toHaveLength(ids.length);
+    const table = <T>(sql: string, pick: (r: Record<string, unknown>) => T) => {
+      const out = new Map<number, T[]>();
+      for (const r of all(sql)) {
+        const id = Number(r.entry_id);
+        out.set(id, [...(out.get(id) ?? []), pick(r)]);
+      }
+      return (e: Entry) => out.get(e.id) ?? [];
+    };
+    const readings = table('SELECT * FROM reading ORDER BY entry_id, seq', (r) => [
+      r.tl,
+      r.kind,
+      r.register,
+      r.note,
+    ]);
+    const senses = table('SELECT * FROM sense ORDER BY entry_id, seq', (r) => [r.id, r.pos, r.definition]);
+    const examples = table(
+      'SELECT x.*, s.seq AS s FROM example x JOIN sense s ON s.id = x.sense_id ORDER BY 2, s, x.seq',
+      (r) => [r.sense_id, r.han, r.tl, r.mandarin],
+    );
+    const variants = table('SELECT * FROM han_variant ORDER BY entry_id, seq', (r) => r.han);
+    const terms = table('SELECT * FROM mandarin_gloss ORDER BY entry_id, seq', (r) => r.term);
+    const related = table(
+      'SELECT DISTINCT entry_id, kind, sense_id, target_entry_id AS t FROM relation ORDER BY 1, 2, 3, 4',
+      (r) => `${r.kind} ${r.sense_id} ${r.t}`,
+    );
+    for (const e of entries) {
+      expect(e.readings.map((r) => [r.tl, r.kind, r.register, r.note])).toEqual(readings(e));
+      expect(e.senses.map((s) => [s.id, s.pos, s.definition])).toEqual(senses(e));
+      expect(e.senses.flatMap((s) => s.examples.map((x) => [s.id, x.han, x.tl, x.mandarin]))).toEqual(
+        examples(e),
+      );
+      expect(e.hanVariants).toEqual(variants(e));
+      expect(e.mandarin).toEqual(terms(e));
+      const own = [e, ...e.senses].flatMap((o) => {
+        const sense = o === e ? null : o.id;
+        return [
+          ...o.synonyms.map((t) => `synonym ${sense} ${t.id}`),
+          ...o.antonyms.map((t) => `antonym ${sense} ${t.id}`),
+        ];
+      });
+      expect(own.sort()).toEqual(related(e).sort());
+    }
+  });
+});
+
+describe('以詞目與讀音找詞條', () => {
+  test('依固定排序（類型、常用度、編號）', async () => {
+    const ids = await store.findByReading('kau', false, 50);
+    const expected = all(
+      'SELECT DISTINCT e.id, e.ord FROM reading r JOIN entry e ON e.id = r.entry_id WHERE key_toneless = ? ORDER BY e.ord LIMIT 50',
+      'kau',
+    );
+    expect(ids).toEqual(expected.map((r) => r.id));
+  });
+
+  test('異用字', async () => {
+    const [row] = all(
+      'SELECT entry_id, han_key FROM han_variant WHERE han_key NOT IN (SELECT han_key FROM entry) LIMIT 1',
+    );
+    expect(await store.findByHanVariant(String(row?.han_key), 5)).toContain(row?.entry_id);
+  });
+});
+
+/** 逐列掃描的標準答案 */
+const corpus = {
+  han: all('SELECT id, han_key AS t FROM entry UNION ALL SELECT entry_id, han_key FROM han_variant'),
+  gloss: all('SELECT entry_id AS id, term AS t FROM mandarin_gloss'),
+  def: all('SELECT entry_id AS id, definition AS t FROM sense'),
+  ex: all('SELECT entry_id AS id, han AS t FROM example'),
+  exm: all('SELECT entry_id AS id, mandarin AS t FROM example WHERE mandarin IS NOT NULL'),
+};
+const folded = Object.fromEntries(
+  Object.entries(corpus).map(([f, rows]) => [
+    f,
+    rows.map((r) => ({ id: Number(r.id), t: searchText(String(r.t)) })),
+  ]),
+) as Record<keyof typeof corpus, { id: number; t: string }[]>;
+const scan = (query: string, fields: readonly (keyof typeof corpus)[]) => {
+  const ids = new Set<number>();
+  for (const f of fields) {
+    const pattern = f === 'han' ? searchKey(query) : searchText(query);
+    for (const { id, t } of folded[f]) if (t.includes(pattern)) ids.add(id);
+  }
+  return ids;
+};
+const SCOPES: [SearchScope, readonly (keyof typeof corpus)[]][] = [
+  ['mandarin', ['gloss', 'exm']],
+  ['headword', ['han']],
+  ['definition', ['def']],
+  ['example', ['ex']],
+  ['all', ['han', 'gloss', 'def', 'ex', 'exm']],
+];
+/** 從真實文字裡等距取出的片段 */
+const fragments = (['han', 'gloss', 'def', 'ex', 'exm'] as const).flatMap((f) =>
+  [2, 3, 4, 6].flatMap((n) => {
+    const texts = folded[f]
+      .map((r) => /[\p{Script=Han}]{2,}/u.exec(r.t)?.[0] ?? '')
+      .filter((t) => [...t].length >= n);
+    return [1, 2, 3, 4, 5, 6].map((i) =>
+      [...(texts[Math.floor((texts.length * i) / 7)] ?? '')].slice(0, n).join(''),
+    );
+  }),
+);
+
+const ALL = { scope: 'all', offset: 0, includeExtended: true } as const;
+const OFFICIAL = { ...ALL, includeExtended: false };
+
+describe('搜尋', () => {
+  test.each(SCOPES)('範圍 %s：結果與逐列掃描相同', async (scope, fields) => {
+    const queries = [
+      ...new Set([...fragments, '不要', '臺灣', '台灣', '不可以', '歇後語', '的意思', '小孩子', 'X光']),
+    ];
+    for (const query of queries) {
+      const { hits, total } = await store.search({ ...OFFICIAL, query, scope, limit: 10_000 });
+      const expected = scan(query, fields);
+      if (total === null) {
+        for (const h of hits) expect(expected.has(Number(h.id)), `${scope} ${query}`).toBe(true);
+      } else {
+        expect(new Set(hits.map((h) => h.id)), `${scope} ${query}`).toEqual(expected);
+        expect(total).toBe(expected.size);
+      }
+    }
+  });
+
+  test('翻頁不重複、不遺漏', async () => {
+    const whole = await store.search({ ...ALL, query: '不要', limit: 60 });
+    const pages = await Promise.all(
+      [0, 20, 40].map((offset) => store.search({ ...ALL, query: '不要', limit: 20, offset })),
+    );
+    expect(pages.flatMap((p) => p.hits)).toEqual(whole.hits);
+  });
+
+  test('摘錄是原文的一段，並含查詢字串', async () => {
+    const { hits } = await store.search({ ...OFFICIAL, query: '臺灣', scope: 'definition', limit: 50 });
+    const texts = corpus.def.map((r) => String(r.t));
+    for (const { snippet } of hits) {
+      expect(snippet).toContain('臺灣');
+      const body = snippet.replace(/^…|…$/g, '');
+      expect(
+        texts.some((t) => t.includes(body)),
+        snippet,
+      ).toBe(true);
+    }
+  });
+});
+
+test('擴充詞庫：任何查詢鍵的列數都在上限內，沒有被截掉的', () => {
+  for (const column of ['han_key', 'key_tonal', 'key_toneless', 'mandarin_key']) {
+    const [most] = all(
+      `SELECT count(*) AS n FROM ext_entry WHERE ${column} IS NOT NULL GROUP BY ${column} ORDER BY n DESC LIMIT 1`,
+    );
+    expect(Number(most?.n), column).toBeLessThanOrEqual(EXTENDED_ROWS);
+  }
+});
+
+describe('讀取列數上限', () => {
+  test('取 20 個最大的詞條', async () => {
+    const ids = all('SELECT entry_id FROM entry_doc ORDER BY length(data) DESC LIMIT 20').map((r) =>
+      Number(r.entry_id),
+    );
+    await store.getEntries(ids);
+    // 查詞的預算是 200 列（docs/06-architecture.md 第 6 節），找編號最多用掉 44 列
+    expect(runner.rows).toBeLessThanOrEqual(156);
+  });
+
+  test('以詞目、異用字、讀音查詢', async () => {
+    const [worst] = all('SELECT key_toneless AS k FROM reading GROUP BY 1 ORDER BY count(*) DESC LIMIT 1');
+    await store.findByReading(String(worst?.k), false, 21);
+    expect(runner.rows).toBeLessThanOrEqual(43);
+    runner.reset();
+    await store.findByHan('仔', 21);
+    await store.findByHanVariant('仔', 21);
+    expect(runner.rows).toBeLessThanOrEqual(44);
+  });
+
+  test('搜尋：最常見的字組與它們的組合', async () => {
+    const pairs = all('SELECT gram FROM gram_common GROUP BY gram ORDER BY sum(entries) DESC LIMIT 60').map(
+      (r) => String(r.gram),
+    );
+    const longer = pairs.flatMap((a) =>
+      pairs.filter((b) => a !== b && b.startsWith(a.slice(1))).map((b) => a + b.slice(1)),
+    );
+    let most = { rows: 0, query: '' };
+    for (const query of [...pairs, ...longer, ...fragments, '附錄地名', '臺灣的地名']) {
+      runner.reset();
+      await store.search({ ...ALL, query, limit: 50 });
+      if (runner.rows > most.rows) most = { rows: runner.rows, query };
+      expect(runner.roundTrips).toBeLessThanOrEqual(5);
+    }
+    for (const query of ['仔', '頭', '子', '不']) {
+      for (const scope of ['headword', 'mandarin'] as const) {
+        runner.reset();
+        await store.search({ ...ALL, query, scope, limit: 50 });
+        if (runner.rows > most.rows) most = { rows: runner.rows, query };
+      }
+    }
+    console.info(`搜尋讀取最多的查詢：「${most.query}」${most.rows} 列`);
+    expect(most.rows).toBeLessThanOrEqual(3_000);
+  });
+
+  test('沒有任何查詢會掃整張表', () => {
+    expect(runner.statements.size).toBeGreaterThan(10);
+    for (const sql of runner.statements) {
+      if (sql === 'SELECT * FROM source') continue;
+      const plan = db
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .all()
+        .map((r) => String(r.detail));
+      const scans = plan.filter((d) => /^SCAN (?!j\b)/.test(d));
+      expect(scans, sql).toEqual([]);
+    }
+  });
+});

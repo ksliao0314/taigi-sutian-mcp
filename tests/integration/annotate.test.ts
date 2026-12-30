@@ -1,0 +1,165 @@
+/** 漢字標音（docs/05-tools.md 第 5 節、docs/08-testing.md）。標準答案是辭典例句自己的標音。 */
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
+import { loadMoe } from '../../scripts/adapters/moe.ts';
+import type { ExampleRow, MoeData } from '../../scripts/adapters/types.ts';
+import { usualReadings } from '../../scripts/lib/lexicon.ts';
+import { annotateHan } from '../../src/core/annotate.ts';
+import { Lexicon, type LexiconFile } from '../../src/core/lexicon.ts';
+import { keyTonal, parseWord } from '../../src/core/tl.ts';
+import { connect } from '../support/client.ts';
+
+const { call, close } = await connect();
+afterAll(close);
+const annotate = (text: string, options: Record<string, unknown> = {}) =>
+  call('taigi_convert', { text, to: 'tl', annotate_han: true, ...options });
+// biome-ignore lint/suspicious/noExplicitAny: 測試直接取用輸出欄位
+type Any = any;
+
+describe('與辭典例句的標音比對', () => {
+  let moe: MoeData;
+  let lexiconWith: (usual: LexiconFile['usual']) => Lexicon;
+  beforeAll(() => {
+    moe = loadMoe(readFileSync('data/sources/moe-official/kautian.ods'));
+    const read = (name: string) => JSON.parse(readFileSync(join(dirname(inject('database')), name), 'utf8'));
+    const file = read('lexicon.json') as LexiconFile;
+    const pinyin = read('hanzi-pinyin.json');
+    lexiconWith = (usual) => new Lexicon({ ...file, usual }, pinyin);
+  }, 60_000);
+
+  const syllables = (tl: string) =>
+    tl
+      .split(/[\s\p{P}]+/u)
+      .filter(Boolean)
+      .map((t) => keyTonal(parseWord(t, { acceptPoj: false }) ?? []));
+
+  /** 逐音節相符率。音節數對不上的句子整句算錯，不略過 */
+  function score(lexicon: Lexicon, examples: readonly ExampleRow[]) {
+    let right = 0;
+    let total = 0;
+    for (const { han, tl } of examples) {
+      const expected = syllables(tl);
+      const words = annotateHan(lexicon, han).lines.flat();
+      const actual = words.flatMap((w) => (typeof w === 'string' ? ['?'] : syllables(w.reading.tl)));
+      total += expected.length;
+      if (actual.length === expected.length) right += expected.filter((s, i) => s === actual[i]).length;
+    }
+    return right / total;
+  }
+
+  test('抽查 20 句 ≥ 85%；全部例句 ≥ 85%', () => {
+    const lexicon = lexiconWith(usualReadings(moe));
+    const step = Math.floor(moe.examples.length / 20);
+    const sample = Array.from({ length: 20 }, (_, i) => moe.examples[i * step]).filter(
+      (e) => e !== undefined,
+    );
+    const twenty = score(lexicon, sample);
+    const all = score(lexicon, moe.examples);
+    console.info(`漢字標音：抽查 20 句 ${(twenty * 100).toFixed(1)}%，全部 ${(all * 100).toFixed(1)}%`);
+    expect(twenty).toBeGreaterThanOrEqual(0.85);
+    expect(all).toBeGreaterThanOrEqual(0.93);
+  });
+
+  test('常用讀音只用一半例句統計，拿另一半驗證，仍然比「取第一個讀音」好', () => {
+    const half = (odd: number) => moe.examples.filter((_, i) => i % 2 === odd);
+    const first = score(lexiconWith([]), half(1));
+    const heldOut = score(lexiconWith(usualReadings(moe, half(0))), half(1));
+    console.info(`取第一個讀音 ${(first * 100).toFixed(1)}%，取常用讀音 ${(heldOut * 100).toFixed(1)}%`);
+    expect(heldOut).toBeGreaterThanOrEqual(0.93);
+    expect(heldOut - first).toBeGreaterThan(0.05);
+  });
+});
+
+describe('taigi_convert 的 annotate_han', () => {
+  test('依原文順序列出每個詞，附文白註記與詞條連結', async () => {
+    const { data, text } = await annotate('我欲去臺北食飯。');
+    expect(data.words.map((w: Any) => `${w.han} ${w.tl} ${w.register}`)).toEqual([
+      '我 guá 白',
+      '欲 beh ',
+      '去 khì ',
+      '臺北 Tâi-pak ',
+      '食 tsia̍h 白',
+      '飯 pn̄g 白',
+    ]);
+    for (const w of data.words) {
+      expect(w.url).toBe(`https://sutian.moe.edu.tw/zh-hant/su/${w.entry_id}/`);
+      expect(text).toContain(w.url);
+      expect(w).not.toHaveProperty('converted');
+    }
+    expect(data).toMatchObject({ unknown: [], source: { license: 'CC BY-ND 3.0 TW' } });
+    expect(text).toContain('我 guá〔白讀〕｜欲 beh｜去 khì｜臺北 Tâi-pak｜食 tsia̍h〔白讀〕｜飯 pn̄g〔白讀〕');
+    expect(text).toContain('不含變調');
+    expect(text).toContain('出處：教育部《臺灣台語常用詞辭典》（CC BY-ND 3.0 TW）');
+  });
+
+  test('文讀與白讀常是不同詞條：選常用的，另一個列在 alternatives', async () => {
+    const { data, text } = await annotate('食');
+    const [word] = data.words;
+    expect(word).toMatchObject({ tl: 'tsia̍h', register: '白' });
+    expect(word.alternatives).toContainEqual(expect.objectContaining({ tl: 'si̍t', register: '文' }));
+    const other = word.alternatives.find((a: Any) => a.tl === 'si̍t');
+    expect(other.entry_id).not.toBe(word.entry_id);
+    expect(text).toContain(`si̍t〔文讀〕 ${other.url}`);
+  });
+
+  test('常用字選例句裡最常用的讀音，不是第一個詞條的', async () => {
+    const { data } = await annotate('人就有講');
+    expect(data.words.map((w: Any) => w.tl)).toEqual(['lâng', 'tō', 'ū', 'kóng']);
+  });
+
+  test('同形同音的詞條全部列出，文白註記不同時不替呼叫端決定', async () => {
+    const { data, text } = await annotate('甲');
+    const [word] = data.words;
+    // 1847 是「指甲、甲等」的甲，1848 是「疼甲欲死」的甲（替代字，沒有文白註記）
+    expect([word, ...word.homographs].map((w: Any) => [w.entry_id, w.tl, w.register])).toEqual([
+      [1847, 'kah', '白'],
+      [1848, 'kah', ''],
+    ]);
+    expect(word.gloss).toContain('天干');
+    expect(word.homographs[0]).toMatchObject({
+      gloss: '到。表示抵達某個地點、時間或狀態。',
+      url: 'https://sutian.moe.edu.tw/zh-hant/su/1848/',
+    });
+    expect(word.alternatives.map((w: Any) => `${w.tl}${w.register}`)).toEqual(['kap文']);
+    expect(text).toContain('\n甲 kah\n');
+    expect(text).toContain('同音的詞條有 2 個，請依句意選');
+    expect(text).toContain(`kah　到。表示抵達某個地點、時間或狀態。　${word.homographs[0].url}`);
+  });
+
+  test('姓氏、地名的附錄不算同音的詞條', async () => {
+    const { data } = await annotate('翁');
+    expect(data.words[0]).toMatchObject({ entry_id: 6486, tl: 'ang', register: '白', homographs: [] });
+    expect(data.words[0]).not.toHaveProperty('gloss');
+  });
+
+  test('最長的詞優先；分行保留；查不到的字列在 unknown', async () => {
+    const { data, text } = await annotate('歹勢\n毋通㐂㐂');
+    expect(data.words.map((w: Any) => w.han)).toEqual(['歹勢', '毋通']);
+    expect(data.unknown).toEqual(['㐂']);
+    expect(text).toContain('歹勢 pháinn-sè\n毋通 m̄-thang｜㐂 ？｜㐂 ？');
+    expect(text).toContain('辭典查不到：㐂');
+  });
+
+  test('夾雜的拼音照常轉寫；標音也轉成指定的寫法，原文的臺羅仍在 tl', async () => {
+    const { data, text } = await annotate('食飯 guá', { to: 'poj' });
+    expect(data.text).toBe('食飯 góa');
+    expect(data.words[0]).toMatchObject({ tl: 'tsia̍h', converted: 'chia̍h' });
+    expect(text).toContain('食 chia̍h〔白讀〕｜飯 pn̄g〔白讀〕');
+  });
+
+  test('沒有漢字、沒有開啟時', async () => {
+    const none = await annotate('guá');
+    expect(none.data).toMatchObject({ words: [], unknown: [] });
+    expect(none.text).toContain('沒有可以標音的漢字');
+    const off = await call('taigi_convert', { text: '食飯', to: 'tl' });
+    for (const key of ['words', 'unknown', 'source']) expect(off.data).not.toHaveProperty(key);
+  });
+
+  test('上限 2,000 字元', async () => {
+    expect((await annotate('食'.repeat(2_000))).isError).toBe(false);
+    const { isError, text } = await annotate('食'.repeat(2_001));
+    expect(isError).toBe(true);
+    expect(text).toContain('上限 2,000 個字元');
+  });
+});

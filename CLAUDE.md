@@ -1,0 +1,54 @@
+# 開發代理工作守則
+
+這個專案是一個公開、唯讀的 MCP 伺服器，用 Google 帳號登入後就能使用，讓 AI 工具查詢與核對台語正字。開工前先讀 `README.md`，再依序讀 `docs/01` 到 `docs/11`。規格與你的判斷衝突時，以規格為準；規格有錯或不可行，先在 `docs/09-decisions.md` 記下問題與你的處理方式，再動手。
+
+## 不可違反的規則
+
+0. **教育部資料以官方檔為準。** 主資料是 `data/sources/moe-official/kautian.ods`，詞條編號用官方的詞目編號。網路上的舊版轉檔資料編號不同，不要混用。
+1. **不改寫辭典文字。** 教育部辭典採「禁止改作」授權。詞目、拼音、釋義、例句、華語翻譯一律逐字保存、逐字回傳。可以做的只有：轉換檔案格式、建立索引與查詢用的鍵、擷取片段。不可以做：改寫、摘要、翻譯、合併不同來源的釋義、修正你認為的錯字。發現資料錯誤時記錄在 `data/sources/ERRATA.md`，不要改資料。
+2. **每筆回傳都帶出處。** 回傳的每個詞條必須帶來源名稱、授權、連結。
+   **文讀、白讀的註記不可丟。** 官方資料在讀音上標的【文】【白】【俗】要保存，每個讀音回傳時都要帶，顯示時要標出來。
+3. **來源分層，不混在一起。** 每列資料都有 `source_id`。教育部以外的來源永遠標示為「非教育部用字」，不得冒充正字。
+4. **不納入非商業授權的資料。** 台日大辭典、Maryknoll、Embree、甘字典都不可使用，連測試資料也不行。
+5. **不使用「臺灣主權 AI 訓練語料庫」版本的辭典資料。** 它附帶額外使用條款。
+6. **正字檢查只提建議。** `taigi_check_text` 不回傳改好的全文，不更動時間碼。
+7. **伺服器不留使用者內容。** 不記錄查詢內容與送來檢查的文字，只記匿名次數與每個帳號每天的次數（不含用了哪個工具）。不保存電子郵件、姓名、IP，也不儲存任何使用者的個人用字表。帳號資料的範圍見 `docs/11-accounts.md` 第 3 節，要增加任何一項，先問維護者，並同時改 `site/privacy.html`。
+8. **查詢不對外連線。** 五個工具執行期間不抓取任何外部網址，資料在建置時備妥。只有登入流程會連到 Google，以及讀取 AI 工具公開的身分文件。
+9. **沒有語音功能。** 不要加入任何聲音輸入、語音辨識相關的程式或相依套件。
+
+## 工作方式
+
+- 語言：規格文件用繁體中文；程式的識別字用英文，註解中英文皆可；面向使用者的文字（工具說明、錯誤訊息、回傳內容、說明頁）用繁體中文。
+- 提交訊息與版本庫內的任何檔案都不要寫模型名稱。
+- `reference/` 是可執行的規格：改寫成 TypeScript 時，行為要與它一致，成績不得低於 `docs/08-testing.md` 的門檻。常數表以 `reference/match.py` 為準。
+- 一次做一個里程碑，依 `docs/07-roadmap.md` 的順序；每個工作項目完成時跑過對應的驗收條件。
+- 套件的用法以當下的官方文件為準。`docs/06-architecture.md` 記的是 2026-12-30 查到的版本與介面，動手前先確認是否仍然正確。
+- 需要維護者才能做的事（雲端帳號、部署、授權與隱私的決定）列在 `docs/07-roadmap.md` 文末，不要自行假設或代為決定。
+
+## 指令
+
+來源檔與參考實作：
+
+```bash
+./scripts/fetch-sources.sh          # 下載並核對 ChhoeTaigi 來源檔（教育部官方檔已在版本庫內）
+./scripts/update-moe.sh             # 更新教育部官方檔快照（只在要更新資料時執行）
+python3 reference/validate_seed.py  # 檢查俗寫對照表
+python3 reference/check.py          # 正字檢查題庫
+python3 reference/eval.py           # 以音找字評測（約 1 到 2 分鐘）
+python3 reference/make_golden.py    # 對照表有異動時，重新產生以音找字題庫
+```
+
+正式程式（Node 22.18 以上，直接執行 TypeScript，不需編譯）：
+
+```bash
+npm run data:build                  # 來源檔 → build/taigi.sqlite 與 build/report.json
+node src/stdio.ts                   # 本機伺服器（stdio）；npm run stdio 會多印一行到標準輸出，不適合給 AI 工具用
+npm run lint                        # 程式碼檢查（Biome）
+npm run typecheck                   # 型別檢查
+npm test                            # 全部測試（本機版與雲端版）；要先跑過 data:build
+npm run test:worker                 # 只跑雲端版：本機的 Workers 執行環境加模擬的 D1
+npm run data:d1                     # build/taigi.sqlite → build/d1.sql，供匯入 D1
+npm run data:check -- --local       # 核對 D1 的筆數與建置報告一致；正式環境用 --remote
+npm run dev                         # 在本機模擬雲端版（要先匯入資料，見 docs/10-deploy.md）
+npm run deploy                      # 部署。需要維護者的帳號，不要自行執行
+```

@@ -1,0 +1,135 @@
+{"q": "母湯", "expect": [{"id": "1060", "han": "毋通", "tl": "m̄-thang"}]}
+{"q": "毋湯", "expect": [{"id": "1060", "han": "毋通", "tl": "m̄-thang"}]}
+{"q": "哩賀", "expect": [{"id": "2868", "han": "你", "tl": "lí"}, {"id": "2272", "han": "好", "tl": "hó"}]}
+{"q": "哩系", "expect": [{"id": "2868", "han": "你", "tl": "lí"}, {"id": "4997", "han": "是", "tl": "sī"}]}
+{"q": "凍蒜", "expect": [{"id": "9765", "han": "當選", "tl": "tòng-suán"}]}
+{"q": "奧步", "expect": [{"id": "14441", "han": "漚步", "tl": "àu-pōo"}]}
+{"q": "奧客", "expect": [{"id": "10622", "han": "漚客", "tl": "àu-kheh"}]}
+{"q": "拍謝", "expect": [{"id": "1093", "han": "歹勢", "tl": "pháinn-sè"}]}
+{"q": "金拍謝", "expect": [{"id": "6374", "han": "真", "tl": "tsin"}, {"id": "1093", "han": "歹勢", "tl": "pháinn-sè"}]}
+{"q": "啥小", "expect": [{"id": "7125", "han": "啥潲", "tl": "siánn-siâu"}]}
+{"q": "三小", "expect": [{"id": "7125", "han": "啥潲", "tl": "siánn-siâu"}]}
+{"q": "衰小", "expect": [{"id": "6659", "han": "衰潲", "tl": "sue-siâu"}]}
+{"q": "殺小", "expect": [{"id": "7125", "han": "啥潲", "tl": "siánn-siâu"}]}
+{"q": "豪洨", "expect": [{"id": "10403", "han": "嘐潲", "tl": "hau-siâu"}]}
+{"q": "好康", "expect": [{"id": "2339", "han": "好空", "tl": "hó-khang"}]}
+{"q": "靠北", "expect": [{"id": "5826", "han": "哭爸", "tl": "khàu-pē"}]}
+{"q": "靠腰", "expect": [{"id": "5830", "han": "哭枵", "tl": "khàu-iau"}]}
+{"q": "靠夭", "expect": [{"id": "5830", "han": "哭枵", "tl": "khàu-iau"}]}
+{"q": "哭夭", "expect": [{"id": "5830", "han": "哭枵", "tl": "khàu-iau"}]}
+{"q": "北七", "expect": [{"id": "23862", "han": "白痴", "tl": "pe̍h-tshi"}]}
+{"q": "揪甘心", "expect": [{"id": "3391", "han": "足", "tl": "tsiok"}, {"id": "9433", "han": "感心", "tl": "kám-sim"}]}
+{"q": "就甘心", "expect": [{"id": "3391", "han": "足", "tl": "tsiok"}, {"id": "9433", "han": "感心", "tl": "kám-sim"}]}
+{"q": "安捏", "expect": [{"id": "5014", "han": "按呢", "tl": "án-ne"}]}
+{"q": "安內", "expect": [{"id": "5014", "han": "按呢", "tl": "án-ne"}]}
+{"q": "甘安捏", "expect": [{"id": "8414", "han": "敢", "tl": "kám"}, {"id": "5014", "han": "按呢", "tl": "án-ne"}]}
+{"q": "麥安捏", "expect": [{"id": "7813", "han": "莫", "tl": "mài"}, {"id": "5014", "han": "按呢", "tl": "án-ne"}]}
+{"q": "安抓", "expect": [{"id": "5022", "han": "按怎", "tl": "án-tsuánn"}]}
+{"q": "挖災", "expect": [{"id": "3139", "han": "我", "tl": "guá"}, {"id": "4374", "han": "知", "tl": "tsai"}]}
+{"q": "哇災", "expect": [{"id": "3139", "han": "我", "tl": "guá"}, {"id": "4374", "han": "知", "tl": "tsai"}]}
+{"q": "莫宰羊", "expect": [{"id": "809", "han": "毋", "tl": "m̄"}, {"id": "4408", "han": "知影", "tl": "tsai-iánn"}]}
+{"q": "嘸宰羊", "expect": [{"id": "809", "han": "毋", "tl": "m̄"}, {"id": "4408", "han": "知影", "tl": "tsai-iánn"}]}
+{"q": "呷飽沒", "expect": [{"id": "5570", "han": "食", "tl": "tsia̍h"}, {"id": "10287", "han": "飽", "tl": "pá"}, {"id": "1653", "han": "未", "tl": "buē"}]}
+{"q": "凍未條", "expect": [{"id": "11645", "han": "擋", "tl": "tòng"}, {"id": "6632", "han": "袂", "tl": "bē"}, {"id": "3330", "han": "牢", "tl": "tiâu"}]}
+{"q": "凍抹條", "expect": [{"id": "11645", "han": "擋", "tl": "tòng"}, {"id": "6632", "han": "袂", "tl": "bē"}, {"id": "3330", "han": "牢", "tl": "tiâu"}]}
+{"q": "牙起來", "expect": [{"id": "1634", "han": "夯", "tl": "giâ"}, {"id": "6716", "han": "起來", "tl": "khí-lâi"}]}
+{"q": "熊熊", "expect": [{"id": "9270", "han": "雄雄", "tl": "hiông-hiông"}]}
+{"q": "兇兇", "expect": [{"id": "9270", "han": "雄雄", "tl": "hiông-hiông"}]}
+{"q": "阿雜", "expect": [{"id": "13373", "han": "齷齪", "tl": "ak-tsak"}]}
+{"q": "趴趴走", "expect": [{"id": "4037", "han": "拋拋走", "tl": "pha-pha-tsáu"}]}
+{"q": "強強滾", "expect": [{"id": "3301", "han": "沖沖滾", "tl": "tshiâng-tshiâng-kún"}]}
+{"q": "凸槌", "expect": [{"id": "7803", "han": "脫箠", "tl": "thut-tshuê"}]}
+{"q": "跨丟", "expect": [{"id": "5308", "han": "看", "tl": "khuànn"}, {"id": "8981", "han": "著", "tl": "tio̍h"}]}
+{"q": "鴨霸", "expect": [{"id": "12183", "han": "壓霸", "tl": "ah-pà"}]}
+{"q": "金價", "expect": [{"id": "6386", "han": "真正", "tl": "tsin-tsiànn"}]}
+{"q": "金實在", "expect": [{"id": "6374", "han": "真", "tl": "tsin"}, {"id": "10455", "han": "實在", "tl": "si̍t-tsāi"}]}
+{"q": "水啦", "expect": [{"id": "8285", "han": "媠", "tl": "suí"}, {"id": "7069", "han": "啦", "tl": "lah"}]}
+{"q": "賀啦", "expect": [{"id": "2272", "han": "好", "tl": "hó"}, {"id": "7069", "han": "啦", "tl": "lah"}]}
+{"q": "俗辣", "expect": [{"id": "27256", "han": "術仔", "tl": "su̍t-á"}]}
+{"q": "嗆聲", "expect": [{"id": "7066", "han": "唱聲", "tl": "tshiàng-siann"}]}
+{"q": "吐槽", "expect": [{"id": "12462", "han": "黜臭", "tl": "thuh-tshàu"}]}
+{"q": "莊孝維", "expect": [{"id": "10032", "han": "裝痟的", "tl": "tsng-siáu--ê"}]}
+{"q": "裝肖維", "expect": [{"id": "10032", "han": "裝痟的", "tl": "tsng-siáu--ê"}]}
+{"q": "裝孝維", "expect": [{"id": "10032", "han": "裝痟的", "tl": "tsng-siáu--ê"}]}
+{"q": "騙孝維", "expect": [{"id": "19670", "han": "騙痟的", "tl": "phiàn-siáu--ê"}]}
+{"q": "雞婆", "expect": [{"id": "5923", "han": "家婆", "tl": "ke-pô"}]}
+{"q": "蝦米", "expect": [{"id": "7101", "han": "啥物", "tl": "siánn-mih"}]}
+{"q": "啥米", "expect": [{"id": "7101", "han": "啥物", "tl": "siánn-mih"}]}
+{"q": "蝦咪", "expect": [{"id": "7101", "han": "啥物", "tl": "siánn-mih"}]}
+{"q": "啥咪", "expect": [{"id": "7101", "han": "啥物", "tl": "siánn-mih"}]}
+{"q": "蝦款", "expect": [{"id": "7114", "han": "啥款", "tl": "siánn-khuán"}]}
+{"q": "蝦郎", "expect": [{"id": "7082", "han": "啥人", "tl": "siánn-lâng"}]}
+{"q": "瞎狼", "expect": [{"id": "7082", "han": "啥人", "tl": "siánn-lâng"}]}
+{"q": "啥郎", "expect": [{"id": "7082", "han": "啥人", "tl": "siánn-lâng"}]}
+{"q": "逗陣", "expect": [{"id": "6855", "han": "鬥陣", "tl": "tàu-tīn"}]}
+{"q": "逗熱鬧", "expect": [{"id": "6882", "han": "鬥鬧熱", "tl": "tàu-lāu-jia̍t"}]}
+{"q": "尚青", "expect": [{"id": "166", "han": "上", "tl": "siōng"}, {"id": "12445", "han": "鮮", "tl": "tshinn"}]}
+{"q": "尚讚", "expect": [{"id": "166", "han": "上", "tl": "siōng"}, {"id": "13397", "han": "讚", "tl": "tsán"}]}
+{"q": "尚好", "expect": [{"id": "306", "han": "上好", "tl": "siōng-hó"}]}
+{"q": "唬爛", "expect": [{"id": "10087", "han": "畫虎𡳞", "tl": "uē-hóo-lān"}]}
+{"q": "虎爛", "expect": [{"id": "10087", "han": "畫虎𡳞", "tl": "uē-hóo-lān"}]}
+{"q": "話唬爛", "expect": [{"id": "10087", "han": "畫虎𡳞", "tl": "uē-hóo-lān"}]}
+{"q": "話虎爛", "expect": [{"id": "10087", "han": "畫虎𡳞", "tl": "uē-hóo-lān"}]}
+{"q": "畫唬爛", "expect": [{"id": "10087", "han": "畫虎𡳞", "tl": "uē-hóo-lān"}]}
+{"q": "畫虎爛", "expect": [{"id": "10087", "han": "畫虎𡳞", "tl": "uē-hóo-lān"}]}
+{"q": "漏氣", "expect": [{"id": "9932", "han": "落氣", "tl": "làu-khuì"}]}
+{"q": "落賽", "expect": [{"id": "9923", "han": "落屎", "tl": "làu-sái"}]}
+{"q": "烙賽", "expect": [{"id": "9923", "han": "落屎", "tl": "làu-sái"}]}
+{"q": "水某", "expect": [{"id": "8285", "han": "媠", "tl": "suí"}, {"id": "5067", "han": "某", "tl": "bóo"}]}
+{"q": "阿北", "expect": [{"id": "4539", "han": "阿伯", "tl": "a-peh"}]}
+{"q": "乎乾啦", "expect": [{"id": "564", "han": "予", "tl": "hōo"}, {"id": "8565", "han": "焦", "tl": "ta"}, {"id": "7069", "han": "啦", "tl": "lah"}]}
+{"q": "乎伊", "expect": [{"id": "564", "han": "予", "tl": "hōo"}, {"id": "2047", "han": "伊", "tl": "i"}]}
+{"q": "林北", "expect": [{"id": "5965", "han": "恁爸", "tl": "lín-pē"}]}
+{"q": "拎北", "expect": [{"id": "5965", "han": "恁爸", "tl": "lín-pē"}]}
+{"q": "恁北", "expect": [{"id": "5965", "han": "恁爸", "tl": "lín-pē"}]}
+{"q": "尬意", "expect": [{"id": "3565", "han": "佮意", "tl": "kah-ì"}]}
+{"q": "麥擱", "expect": [{"id": "7813", "han": "莫", "tl": "mài"}, {"id": "10907", "han": "閣", "tl": "koh"}]}
+{"q": "甲咖麥", "expect": [{"id": "5570", "han": "食", "tl": "tsia̍h"}, {"id": "10139", "han": "較", "tl": "khah"}, {"id": "13516", "han": "䆀", "tl": "bái"}]}
+{"q": "嘜擱", "expect": [{"id": "7813", "han": "莫", "tl": "mài"}, {"id": "10907", "han": "閣", "tl": "koh"}]}
+{"q": "澎派", "expect": [{"id": "12629", "han": "豐沛", "tl": "phong-phài"}]}
+{"q": "澎湃", "expect": [{"id": "12629", "han": "豐沛", "tl": "phong-phài"}]}
+{"q": "青菜", "expect": [{"id": "5755", "han": "凊彩", "tl": "tshìn-tshái"}]}
+{"q": "乾單", "expect": [{"id": "448", "han": "干焦", "tl": "kan-na"}]}
+{"q": "甘那", "expect": [{"id": "448", "han": "干焦", "tl": "kan-na"}]}
+{"q": "甘哪", "expect": [{"id": "448", "han": "干焦", "tl": "kan-na"}]}
+{"q": "幹譙", "expect": [{"id": "4845", "han": "姦撟", "tl": "kàn-kiāu"}]}
+{"q": "霧煞煞", "expect": [{"id": "12916", "han": "霧嗄嗄", "tl": "bū-sà-sà"}]}
+{"q": "霧沙沙", "expect": [{"id": "12916", "han": "霧嗄嗄", "tl": "bū-sà-sà"}]}
+{"q": "惦惦", "expect": [{"id": "4942", "han": "恬恬", "tl": "tiām-tiām"}]}
+{"q": "臭灰焦", "expect": [{"id": "6548", "han": "臭火焦", "tl": "tshàu-hué-ta"}]}
+{"q": "臭灰搭", "expect": [{"id": "6548", "han": "臭火焦", "tl": "tshàu-hué-ta"}]}
+{"q": "臭灰塔", "expect": [{"id": "6548", "han": "臭火焦", "tl": "tshàu-hué-ta"}]}
+{"q": "碎碎念", "expect": [{"id": "10894", "han": "踅踅唸", "tl": "se̍h-se̍h-liām"}]}
+{"q": "俗擱大碗", "expect": [{"id": "4690", "han": "俗", "tl": "sio̍k"}, {"id": "10907", "han": "閣", "tl": "koh"}, {"id": "188", "han": "大", "tl": "tuā"}, {"id": "9775", "han": "碗", "tl": "uánn"}]}
+{"q": "凍酸", "expect": [{"id": "5781", "han": "凍霜", "tl": "tàng-sng"}]}
+{"q": "好野人", "expect": [{"id": "2419", "han": "好額人", "tl": "hó-gia̍h-lâng"}]}
+{"q": "好野", "expect": [{"id": "2418", "han": "好額", "tl": "hó-gia̍h"}]}
+{"q": "甘苦人", "expect": [{"id": "12313", "han": "艱苦人", "tl": "kan-khóo-lâng"}]}
+{"q": "甘苦", "expect": [{"id": "12312", "han": "艱苦", "tl": "kan-khóo"}]}
+{"q": "憨慢", "expect": [{"id": "9282", "han": "頇顢", "tl": "hân-bān"}]}
+{"q": "含慢", "expect": [{"id": "9282", "han": "頇顢", "tl": "hân-bān"}]}
+{"q": "水噹噹", "expect": [{"id": "8320", "han": "媠噹噹", "tl": "suí-tang-tang"}]}
+{"q": "足水", "expect": [{"id": "3391", "han": "足", "tl": "tsiok"}, {"id": "8285", "han": "媠", "tl": "suí"}]}
+{"q": "煙斗", "expect": [{"id": "11289", "han": "緣投", "tl": "iân-tâu"}]}
+{"q": "好膽麥走", "expect": [{"id": "2414", "han": "好膽", "tl": "hó-tánn"}, {"id": "7813", "han": "莫", "tl": "mài"}, {"id": "3390", "han": "走", "tl": "tsáu"}]}
+{"q": "嘜走", "expect": [{"id": "7813", "han": "莫", "tl": "mài"}, {"id": "3390", "han": "走", "tl": "tsáu"}]}
+{"q": "打給厚", "expect": [{"id": "7947", "han": "逐家", "tl": "ta̍k-ke"}, {"id": "2272", "han": "好", "tl": "hó"}]}
+{"q": "打給賀", "expect": [{"id": "7947", "han": "逐家", "tl": "ta̍k-ke"}, {"id": "2272", "han": "好", "tl": "hó"}]}
+{"q": "阿兜仔", "expect": [{"id": "4601", "han": "阿啄仔", "tl": "a-tok-á"}]}
+{"q": "阿督仔", "expect": [{"id": "4601", "han": "阿啄仔", "tl": "a-tok-á"}]}
+{"q": "幹古", "expect": [{"id": "12375", "han": "講古", "tl": "kóng-kóo"}]}
+{"q": "起笑", "expect": [{"id": "6746", "han": "起痟", "tl": "khí-siáu"}]}
+{"q": "肖想", "expect": [{"id": "11135", "han": "數想", "tl": "siàu-siūnn"}]}
+{"q": "蕭想", "expect": [{"id": "11135", "han": "數想", "tl": "siàu-siūnn"}]}
+{"q": "肖年", "expect": [{"id": "896", "han": "少年", "tl": "siàu-liân"}]}
+{"q": "硬凹", "expect": [{"id": "14341", "han": "硬拗", "tl": "ngē-áu"}]}
+{"q": "趴趴造", "expect": [{"id": "4037", "han": "拋拋走", "tl": "pha-pha-tsáu"}]}
+{"q": "樂樂長", "expect": [{"id": "29794", "han": "躼躼長", "tl": "lò-lò-tn̂g"}]}
+{"q": "夭飽吵", "expect": [{"id": "5114", "han": "枵飽吵", "tl": "iau-pá-tshá"}]}
+{"q": "噗嚨共", "expect": [{"id": "14410", "han": "浮浪貢", "tl": "phû-lōng-kòng"}]}
+{"q": "屁呸叫", "expect": [{"id": "29355", "han": "phih-pheh叫", "tl": "phih-pheh-kiò"}]}
+{"q": "衝康", "expect": [{"id": "8202", "han": "創空", "tl": "tshòng-khang"}]}
+{"q": "青筍筍", "expect": [{"id": "4568", "han": "青恂恂", "tl": "tshenn-sún-sún"}]}
+{"q": "郎", "expect": [{"id": "46", "han": "人", "tl": "lâng"}]}
+{"q": "哩", "expect": [{"id": "2868", "han": "你", "tl": "lí"}]}
+{"q": "喬", "expect": [{"id": "11098", "han": "撨", "tl": "tshiâu"}]}

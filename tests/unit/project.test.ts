@@ -1,0 +1,34 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test } from 'vitest';
+
+function* sourceFiles(dir: string): Generator<string> {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) yield* sourceFiles(path);
+    else if (path.endsWith('.ts')) yield path;
+  }
+}
+
+test('core 不依賴任何平台或輸入輸出模組', () => {
+  for (const file of sourceFiles('src/core')) {
+    const text = readFileSync(file, 'utf8');
+    expect(text, file).not.toMatch(/from ['"](node:|cloudflare:|\.\.\/store|\.\.\/mcp)/);
+  }
+});
+
+test('只有登入流程會對外連線，而且只連到 Google', () => {
+  const login = 'src/account/google.ts';
+  for (const file of sourceFiles('src')) {
+    const text = readFileSync(file, 'utf8');
+    // 前面有點、async 或左大括號的，是方法的宣告或呼叫，不是對外連線
+    const outbound = /(?<!\.|async |\{ )\bfetch\s*\(|globalThis|node:https?['"]|WebSocket|XMLHttpRequest/g;
+    if (file === login) {
+      expect(text.match(outbound)).toHaveLength(1);
+      expect(text).toContain("const TOKEN_URL = 'https://oauth2.googleapis.com/token'");
+      expect(text).toContain('fetch(env.GOOGLE_TOKEN_URL ?? TOKEN_URL,');
+    } else expect(text, file).not.toMatch(outbound);
+  }
+  // 換掉 Google 的網址只給測試用，正式設定不可以有
+  expect(readFileSync('wrangler.jsonc', 'utf8')).not.toContain('GOOGLE_TOKEN_URL');
+});

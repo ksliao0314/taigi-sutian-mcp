@@ -1,0 +1,45 @@
+{"id": "pos-01", "mode": "scan", "text": "這個真的母湯喔", "expect": [{"found": "母湯", "suggest": "毋通", "confidence": "high"}]}
+{"id": "pos-02", "mode": "scan", "text": "拍謝拍謝，我遲到了", "expect": [{"found": "拍謝", "suggest": "歹勢", "confidence": "high", "count": 2}]}
+{"id": "pos-03", "mode": "scan", "text": "大家都喊凍蒜", "expect": [{"found": "凍蒜", "suggest": "當選", "confidence": "medium"}]}
+{"id": "pos-04", "mode": "scan", "text": "他整個人起肖了", "expect": [{"found": "起肖", "suggest": "起痟", "confidence": "high"}]}
+{"id": "pos-05", "mode": "scan", "text": "不要再用這種奧步", "expect": [{"found": "奧步", "suggest": "漚步", "confidence": "medium"}]}
+{"id": "pos-06", "mode": "scan", "text": "這家店俗擱大碗", "expect": [{"found": "俗擱大碗", "suggest": "俗閣大碗", "confidence": "medium"}]}
+{"id": "pos-07", "mode": "scan", "text": "阿嬤說呷飽沒", "expect": [{"found": "呷飽沒", "suggest": "食飽未", "confidence": "high"}]}
+{"id": "pos-08", "mode": "scan", "text": "金拍謝啦", "expect": [{"found": "金拍謝", "suggest": "真歹勢", "confidence": "high"}], "note": "最長優先：整串「金拍謝」只回報一筆，不另外回報其中的「拍謝」"}
+{"id": "pos-09", "mode": "taigi", "text": "你咧講三小", "expect": [{"found": "三小", "suggest": "啥潲"}]}
+{"id": "pos-10", "mode": "taigi", "text": "青菜講講咧", "expect": [{"found": "青菜", "suggest": "凊彩"}]}
+{"id": "pos-11", "mode": "taigi", "text": "伊足水的", "expect": [{"found": "足水", "suggest": "足媠"}]}
+{"id": "pos-12", "mode": "taigi", "text": "麥擱講矣", "expect": [{"found": "麥擱", "suggest": "莫閣"}]}
+{"id": "pos-13", "mode": "scan", "text": "昨天胃痛又牙起來，整晚沒睡", "expect": [{"found": "牙起來", "suggest": "夯起來", "confidence": "medium"}]}
+{"id": "pos-14", "mode": "scan", "text": "這幾天事情太多，心情很阿雜", "expect": [{"found": "阿雜", "suggest": "齷齪", "confidence": "high"}]}
+{"id": "pos-15", "mode": "scan", "text": "他說話唬爛，不要相信", "expect": [{"found": "唬爛", "suggest": "畫虎𡳞", "confidence": "medium"}], "note": "「說話」的「話」不算進「話唬爛」", "needs": "segment"}
+{"id": "pos-16", "mode": "taigi", "text": "伊熊熊走入來", "expect": [{"found": "熊熊", "suggest": "雄雄", "confidence": "low"}]}
+{"id": "pos-17", "mode": "taigi", "text": "咱作伙食飯", "expect": [{"found": "作伙", "suggest": "做伙", "confidence": "high"}]}
+{"id": "srt-01", "mode": "scan", "format": "srt", "text": "1\n00:00:01,000 --> 00:00:03,000\n這樣真的母湯\n\n2\n00:00:03,500 --> 00:00:05,000\n今天討論三小時\n\n3\n00:00:05,500 --> 00:00:07,000\n拍謝\n打擾了\n", "expect": [{"found": "母湯", "suggest": "毋通", "cue": 1, "line": 1}, {"found": "拍謝", "suggest": "歹勢", "cue": 3, "line": 1}], "note": "時間碼與序號行不得出現在任何回報裡；第 2 句的「三小時」不得回報"}
+{"id": "neg-01", "mode": "scan", "text": "會議開了三小時才結束", "expect": []}
+{"id": "neg-02", "mode": "scan", "text": "國際金價上漲", "expect": []}
+{"id": "neg-03", "mode": "scan", "text": "靠北邊的那棟樓", "expect": []}
+{"id": "neg-04", "mode": "scan", "text": "蝦米炒高麗菜很好吃", "expect": []}
+{"id": "neg-05", "mode": "scan", "text": "安內攘外的政策", "expect": []}
+{"id": "neg-06", "mode": "scan", "text": "多吃青菜對身體好", "expect": []}
+{"id": "neg-07", "mode": "scan", "text": "夫妻應該同甘苦共患難", "expect": []}
+{"id": "neg-08", "mode": "scan", "text": "爺爺的煙斗放在桌上", "expect": []}
+{"id": "neg-09", "mode": "scan", "text": "台北七成民眾表示支持", "expect": []}
+{"id": "neg-10", "mode": "scan", "text": "林北辰是這本小說的主角", "expect": []}
+{"id": "neg-11", "mode": "scan", "text": "輪胎漏氣了要補胎", "expect": []}
+{"id": "neg-12", "mode": "scan", "text": "他到臺北打拚多年", "expect": []}
+{"id": "neg-13", "mode": "scan", "text": "郎中開了三帖藥", "expect": []}
+{"id": "neg-14", "mode": "scan", "text": "不要亂吐口水啦", "expect": []}
+{"id": "neg-15", "mode": "scan", "text": "這件事不能再耽擱了", "expect": []}
+{"id": "neg-16", "mode": "scan", "text": "喬木和灌木的差別", "expect": []}
+{"id": "neg-17", "mode": "scan", "text": "選舉時要靠樁腳幫忙拉票", "expect": []}
+{"id": "neg-18", "mode": "scan", "text": "騎腳踏車上班", "expect": []}
+{"id": "neg-19", "mode": "scan", "text": "我們是合作伙伴，也是工作夥伴", "expect": [], "needs": "segment"}
+{"id": "neg-20", "mode": "scan", "text": "小孩刷牙起來很隨便", "expect": [], "needs": "segment"}
+{"id": "neg-21", "mode": "scan", "text": "父母痛哭夭折的孩子", "expect": [], "needs": "segment"}
+{"id": "neg-22", "mode": "scan", "text": "熊熊大火燒了一整夜", "expect": []}
+{"id": "neg-23", "mode": "scan", "text": "小蕭想去看部落賽跑", "expect": [], "needs": "segment"}
+{"id": "neg-24", "mode": "scan", "text": "祝你快快樂樂長大", "expect": []}
+{"id": "edge-01", "mode": "scan", "text": "", "expect": []}
+{"id": "edge-02", "mode": "scan", "text": "Hello, world! 123", "expect": []}
+{"id": "edge-03", "mode": "scan", "text": "毋通按呢講", "expect": [], "note": "本來就是正字，不得回報"}

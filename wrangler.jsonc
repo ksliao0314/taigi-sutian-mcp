@@ -1,0 +1,77 @@
+{
+  // Cloudflare 部署設定。說明見 docs/06-architecture.md；帳號與憑證不放在這裡。
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "taigi-sutian-mcp",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-27",
+  // 讀取 AI 工具的身分文件時，只連公開網路上的位址（登入程式庫的要求）
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "send_metrics": false,
+
+  // 正式網址的 DNS 在別家代管，用 Cloudflare for SaaS 接進帳號裡的另一個網域（docs/10-deploy.md）。
+  // 第二個是舊網址，由程式轉到正式網址
+  "routes": [
+    { "pattern": "taigi.taiwandreamer.com.tw/*", "zone_name": "td-news.com" },
+    { "pattern": "taigi.td-news.com", "custom_domain": true }
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+
+  "vars": {
+    "PUBLIC_ORIGIN": "https://taigi.taiwandreamer.com.tw",
+    // 不是密鑰。在 Google Cloud 主控台建立（docs/10-deploy.md）
+    "GOOGLE_CLIENT_ID": "248314220272-jjjbvkl1p7tsn2ifcgpcc6vfvvkj774k.apps.googleusercontent.com"
+  },
+  "secrets": { "required": ["GOOGLE_CLIENT_SECRET", "ACCOUNT_KEY"] },
+
+  // 詞表當成文字打包，啟動時解析一次
+  "rules": [{ "type": "Text", "globs": ["**/*.json"], "fallthrough": false }],
+
+  // 說明頁是靜態檔。先經過程式，舊網址才能轉址
+  "assets": { "directory": "build/site", "binding": "ASSETS", "run_worker_first": true },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "taigi-sutian-20261230",
+      "database_id": "1642cd03-5580-419d-b73b-a0e23b818fbd"
+    },
+    // 帳號、用量與登入中的狀態。和辭典分開，更新辭典時不會動到
+    {
+      "binding": "ACCOUNTS",
+      "database_name": "taigi-accounts",
+      "database_id": "4c9b5b20-3a0f-4a15-90ac-a0c4b3a424d2",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // 授權與登入憑證，憑證只存雜湊
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "63076e4262104036a30e0b747eae472d" }],
+
+  // 每天台灣時間 01:30 清除過期的帳號資料
+  "triggers": { "crons": ["30 17 * * *"] },
+
+  // 單次請求的運算時間上限，防止失控。實測最重的請求約 2 秒。需要付費方案
+  "limits": { "cpu_ms": 10000 },
+
+  // 每分鐘的上限，理由見 docs/11-accounts.md 第 4 節
+  "ratelimits": [
+    // 登入前，每個來源的連線次數。長的請求算多次
+    { "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 300, "period": 60 } },
+    // 每個帳號的點數
+    { "name": "POINT_LIMITER", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } },
+    // 登入後，每個帳號的連線次數。有些 AI 工具每查一次就重新連線，一次查詢要 4～5 個請求，
+    // 所以要比點數上限的 5 倍不低，才不會先擋到正常使用（docs/09-decisions.md P32）
+    { "name": "ACCOUNT_LIMITER", "namespace_id": "1003", "simple": { "limit": 600, "period": 60 } },
+    // 每個來源能開始登入的次數。整個服務的上限在 src/account/accounts.ts
+    { "name": "LOGIN_LIMITER", "namespace_id": "1004", "simple": { "limit": 30, "period": 60 } },
+    // 每個來源送出無效憑證的次數
+    { "name": "FAILURE_LIMITER", "namespace_id": "1005", "simple": { "limit": 300, "period": 60 } }
+  ],
+
+  // 匿名次數：工具名稱、結果、輸入長度的區間，以及登入成功或失敗
+  "analytics_engine_datasets": [{ "binding": "COUNTS", "dataset": "taigi_sutian_counts" }],
+
+  // 平台的紀錄會包含來源 IP 與請求標頭，全部關閉
+  "observability": { "enabled": false }
+}

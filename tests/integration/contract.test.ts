@@ -1,0 +1,171 @@
+/** 契約測試：每個工具的回傳都符合公布的輸出結構、都有出處與 meta，且不洩漏內部資訊。 */
+import { fromJsonSchema, type JsonSchemaType } from '@modelcontextprotocol/client';
+import { afterAll, describe, expect, inject, test, vi } from 'vitest';
+import { NOTICE } from '../../src/mcp/schemas.ts';
+import { SqlDictStore } from '../../src/store/sql-store.ts';
+import { connect, connectTo, onWorker } from '../support/client.ts';
+import { CountingRunner } from '../support/counting.ts';
+
+const database = inject('database');
+const { client, call, close } = await connect();
+afterAll(close);
+const { tools } = await client.listTools();
+
+/** 教育部以外的來源 */
+const EXTENDED = {
+  'CC0 1.0': { name: 'iTaigi 華台對照典（ChhoeTaigi 整理）', url: 'https://itaigi.tw/' },
+  'CC BY-SA 4.0': {
+    name: '台華線頂對照典（鄭良偉、楊允言，ChhoeTaigi 整理）',
+    url: 'http://ip194097.ntcu.edu.tw/ungian/soannteng/chil/Taihoa.asp',
+  },
+};
+
+/** 涵蓋每個工具的各種結果：有結果、多筆、經由異用字或俗寫、擴充詞庫、查無結果、截斷 */
+const CALLS: [string, Record<string, unknown>][] = [
+  ['taigi_lookup', { query: '毋通' }],
+  ['taigi_lookup', { query: '九', limit: 20 }],
+  ['taigi_lookup', { query: 'ke', limit: 20 }],
+  ['taigi_lookup', { query: '企台', detail: 'brief' }],
+  ['taigi_lookup', { query: '台灣' }],
+  ['taigi_lookup', { query: 'm thang tsia' }],
+  ['taigi_lookup', { query: '99999999' }],
+  ['taigi_lookup', { query: '母湯' }],
+  ['taigi_lookup', { query: '凊采' }],
+  ['taigi_lookup', { query: '貓𡳞' }],
+  ['taigi_search', { query: '不好意思', scope: 'mandarin' }],
+  ['taigi_search', { query: '臺灣', limit: 50 }],
+  ['taigi_search', { query: '量子電腦' }],
+  ['taigi_search', { query: '吝嗇', scope: 'mandarin', limit: 50 }],
+  ['taigi_search', { query: '後來', limit: 50, offset: 20 }],
+  ['taigi_sound_match', { query: '母湯' }],
+  ['taigi_sound_match', { query: '金拍謝', limit: 20 }],
+  ['taigi_sound_match', { query: '哇謀災', limit: 20 }],
+  ['taigi_sound_match', { query: 'káu', limit: 20 }],
+  ['taigi_sound_match', { query: 'phainn se', hint: '不好意思' }],
+  ['taigi_sound_match', { query: '㐂㐂' }],
+  ['taigi_sound_match', { query: 'pong phai', hint: '滂湃' }],
+  ['taigi_check_text', { text: '這樣真的母湯喔\n金拍謝，凍蒜' }],
+  ['taigi_check_text', { text: '郎攏佇遐講三小，昨天阮去看瞅瞅，吃飯', mode: 'taigi' }],
+  ['taigi_check_text', { text: '今天天氣很好' }],
+  ['taigi_check_text', { text: '母湯', custom_terms: [{ from: '母湯', to: '乎乎' }] }],
+  ['taigi_convert', { text: 'Guá m̄-thang khì', to: 'poj' }],
+  ['taigi_convert', { text: '我毋通食㐂 guá', to: 'poj', annotate_han: true }],
+  ['taigi_convert', { text: '人未食', to: 'tl', annotate_han: true }],
+];
+
+test('公布五個工具，都標示為唯讀並有中文標題', () => {
+  expect(tools.map((t) => t.name).sort()).toEqual([
+    'taigi_check_text',
+    'taigi_convert',
+    'taigi_lookup',
+    'taigi_search',
+    'taigi_sound_match',
+  ]);
+  for (const t of tools) {
+    expect(t.title).toMatch(/\p{Script=Han}/u);
+    expect(t.annotations).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+  }
+});
+
+test('伺服器的使用說明只提到已經提供的工具', () => {
+  const mentioned = new Set(client.getInstructions()?.match(/taigi_\w+/g));
+  expect(mentioned).toEqual(new Set(tools.map((t) => t.name)));
+  for (const t of tools) {
+    for (const name of t.description?.match(/taigi_\w+/g) ?? []) expect(mentioned).toContain(name);
+  }
+});
+
+describe.each(CALLS)('%s %j', (name, args) => {
+  test('符合輸出結構，有 meta 與出處', async () => {
+    const { isError, data, text } = await call(name, args);
+    expect(isError).toBe(false);
+    const schema = tools.find((t) => t.name === name)?.outputSchema;
+    const checked = await fromJsonSchema(schema as JsonSchemaType)['~standard'].validate(data);
+    expect(checked.issues).toBeUndefined();
+
+    expect(data.meta).toMatchObject({ data_version: 'moe@2026-12-30', notice: NOTICE });
+    expect(typeof data.meta.truncated).toBe('boolean');
+    expect(text).toContain(NOTICE);
+    // biome-ignore lint/suspicious/noExplicitAny: 各工具的欄位不同
+    const segments = (data.segmentation ?? []).flatMap((s: any) => s.candidates);
+    const { results = [], suggestions = [], candidates = [], findings = [] } = data;
+    // biome-ignore lint/suspicious/noExplicitAny: 各工具的欄位不同
+    const proposed = findings.flatMap((f: any) => f.suggestions.flatMap((s: any) => s.entries));
+    for (const entry of [...results, ...suggestions, ...candidates, ...segments, ...proposed]) {
+      const { name: source, license, url } = entry.source;
+      if (entry.is_moe) {
+        expect(entry.source).toEqual({
+          name: '教育部《臺灣台語常用詞辭典》',
+          license: 'CC BY-ND 3.0 TW',
+          url: `https://sutian.moe.edu.tw/zh-hant/su/${entry.id}/`,
+        });
+      } else {
+        expect(EXTENDED).toMatchObject({ [license]: { name: source, url } });
+        expect(entry).toMatchObject({ id: null, type: '擴充詞庫，非教育部用字' });
+        expect(text).toContain('擴充詞庫的內容不屬於教育部');
+      }
+      expect(entry.han).not.toContain('【');
+      expect(text).toContain(`出處：${source}（${license}）${url}`);
+      if (name === 'taigi_check_text') continue;
+      for (const r of entry.readings) {
+        expect(['', '文', '白', '俗']).toContain(r.register);
+        const label = { 文: '〔文讀〕', 白: '〔白讀〕', 俗: '〔俗讀〕' }[r.register as string] ?? '';
+        expect(text).toContain(`${r.tl}${r.note ? `（${r.note}）` : ''}${label}`);
+      }
+      if (entry.mandarin.length > 0) {
+        expect(text).toContain(`對應華語：${entry.mandarin.join('、')}`);
+        if (entry.is_moe) expect(text).toContain(data.meta.mandarin_source.url);
+      }
+      for (const s of entry.senses ?? []) {
+        expect(text).toContain(s.definition);
+        for (const x of s.examples) expect(text).toContain(x.han);
+      }
+    }
+  });
+});
+
+test.skipIf(onWorker)('每次呼叫的讀取列數在預算內（docs/06-architecture.md 第 6 節）', async () => {
+  const runner = new CountingRunner(database);
+  const counted = await connectTo(new SqlDictStore(runner));
+  await counted.call('taigi_convert', { text: 'a', to: 'tl' });
+  const budget: Record<string, number> = {
+    taigi_lookup: 200,
+    taigi_search: 3_000,
+    taigi_sound_match: 200,
+    taigi_check_text: 400,
+  };
+  const heavy: typeof CALLS = ['kau', 'ke', 'thau', 'tsiu', 'si', 'ka', 'káu', '食', '相', '一'].flatMap(
+    (query) => [
+      ['taigi_lookup', { query, limit: 20 }],
+      ['taigi_search', { query, scope: 'headword', limit: 50 }],
+    ],
+  );
+  for (const [name, args] of [...CALLS, ...heavy]) {
+    runner.reset();
+    await counted.call(name, args);
+    expect(runner.rows, JSON.stringify([name, args])).toBeLessThanOrEqual(budget[name] ?? 0);
+  }
+  await counted.close();
+});
+
+test.skipIf(onWorker)('內部錯誤不洩漏細節，紀錄裡也沒有查詢內容', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const broken = await connectTo(
+    new SqlDictStore({
+      batch: async () => {
+        throw new Error('SQLITE_ERROR: no such table: secret_table');
+      },
+    }),
+  );
+  const { isError, text } = await broken.call('taigi_lookup', { query: '毋通' });
+  expect(isError).toBe(true);
+  expect(text).toBe('伺服器發生內部錯誤，請稍後再試。');
+  expect(log.mock.calls.flat().join('\n')).not.toMatch(/毋通|secret_table/);
+  await broken.close();
+  log.mockRestore();
+});

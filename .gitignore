@@ -1,0 +1,16 @@
+# 第三方來源檔：由 scripts/fetch-sources.sh 依 SOURCES.tsv 下載，不進版控
+# 例外：教育部官方檔的快照（網址沒有版本，無法鎖定，所以快照進版控）
+/data/sources/*
+!/data/sources/SOURCES.tsv
+!/data/sources/README.md
+!/data/sources/moe-official/
+
+# 建置產物
+/build/
+/dist/
+node_modules/
+.wrangler/
+.dev.vars
+__pycache__/
+*.pyc
+.DS_Store
