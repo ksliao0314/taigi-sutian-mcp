@@ -138,7 +138,7 @@ npm run data:build
 
 ## 贊助
 
-這個服務免費使用。歡迎[贊助 TaiwanDreamer](https://www.taiwandreamer.com.tw/sponsorship/)，款項用在製作節目內容。
+這個服務免費使用。歡迎[贊助 TaiwanDreamer](https://www.taiwandreamer.com.tw/sponsorship/)。
 
 ## 開發
 
