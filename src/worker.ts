@@ -30,9 +30,10 @@ const MAX_CLIENT_BYTES = 5_000;
 /** 這幾家的公開身分文件一時讀不到時，先用上次的。只限這幾家，任意網址才不能一直寫進資料庫 */
 const KNOWN_CLIENTS = /(^|\.)(claude\.ai|claude\.com|chatgpt\.com|openai\.com)$/;
 
-// 詞表在啟動時載入一次，同一個執行個體的所有請求共用
-const lexicon = new Lexicon(JSON.parse(lexiconText), JSON.parse(pinyinText));
-const extended = new ExtendedLexicon(JSON.parse(extendedText));
+// 詞表到第一次用到時才解析，之後同一個執行個體的所有請求共用。平台限制啟動只能花 1 秒，
+// 而說明頁、登入與 taigi_search 都用不到詞表（docs/09-decisions.md P43）
+let lexicon: Lexicon | undefined;
+let extended: ExtendedLexicon | undefined;
 
 /** 登入時交給程式庫保管、通過憑證檢查後取回的資料 */
 type RequestContext = { props: { account: string } };
@@ -49,20 +50,25 @@ function createService(env: Env) {
   const store = new SqlDictStore(new D1Runner(env.DB));
   const accounts = new Accounts(env.ACCOUNTS);
   const logins = new LoginStore(env.OAUTH_KV, env.ACCOUNTS);
-  const context: ToolContext = {
+  /** 每個請求一份。不用展開語法複製，那會當場把詞表載進來 */
+  const context = (code: string): ToolContext => ({
     store,
-    lexicon,
-    extended,
+    get lexicon() {
+      lexicon ??= new Lexicon(JSON.parse(lexiconText), JSON.parse(pinyinText));
+      return lexicon;
+    },
+    get extended() {
+      extended ??= new ExtendedLexicon(JSON.parse(extendedText));
+      return extended;
+    },
     entryUrlTemplate: env.ENTRY_URL_TEMPLATE ?? DEFAULT_ENTRY_URL,
     record: ({ tool, outcome, error, size }: ToolEvent) => count(env, tool, outcome, error, size),
-  };
-  const mcp = createMcpHandler(
-    ({ authInfo }) => {
-      const code = String(authInfo?.extra?.account);
-      return createServer({ ...context, admit: (points) => admit(env, accounts, code, points) });
-    },
-    { responseMode: 'json', maxRequestBodySize: MAX_BODY_BYTES },
-  );
+    admit: (points) => admit(env, accounts, code, points),
+  });
+  const mcp = createMcpHandler(({ authInfo }) => createServer(context(String(authInfo?.extra?.account))), {
+    responseMode: 'json',
+    maxRequestBodySize: MAX_BODY_BYTES,
+  });
   const provider = new OAuthProvider<Env>({
     apiRoute: '/mcp',
     apiHandler: {

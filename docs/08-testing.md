@@ -133,7 +133,7 @@
 | 運算時間：`taigi_sound_match`，12 個音節的查詢 | 在正式環境量測並記錄；目標是免費方案的限制內 |
 | 運算時間：`taigi_check_text`，300,000 字元、`scan` 模式 | 同上 |
 | 同一段文字不換行，花的時間是有換行的幾倍 | `scan` 模式低於 10 倍、`taigi` 模式低於 3 倍（自動測試） |
-| 啟動時間（載入詞表） | 不超過平台限制 |
+| 啟動時間 | 不超過平台限制（1 秒） |
 
 讀取列數在 `tests/integration/contract.test.ts` 直接斷言，打包大小在 `tests/worker/deploy.test.ts`。運算時間無法在本機準確模擬，以正式環境的實測為準，結果寫進 `09-decisions.md`。
 
