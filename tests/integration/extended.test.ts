@@ -111,7 +111,10 @@ describe('taigi_search', () => {
     const off = await search({ query: '吝嗇', scope: 'mandarin', limit: 50, include_extended: false });
     expect(off.data.extended_total).toBe(0);
     expect(off.data.results.every((r: Any) => r.is_moe && r.snippet_source === null)).toBe(true);
-    expect(on.data.results.slice(0, off.data.total)).toEqual(off.data.results);
+    // 只是少了擴充詞庫指到的詞條，教育部自己的一筆都不會少
+    const ids = (r: { data: Any }) => r.data.results.flatMap((x: Any) => x.id ?? []);
+    expect(ids(on)).toEqual(expect.arrayContaining(ids(off)));
+    expect(ids(on)[0]).toBe(ids(off)[0]);
     expect(off.text).not.toContain('擴充詞庫');
     expect((await search({ query: '吝嗇', include_extended: 'no' })).text).toContain('true 或 false');
   });
@@ -179,7 +182,9 @@ describe('taigi_sound_match', () => {
     expect(one.data.candidates[0].is_moe).toBe(true);
   });
 
-  const golden = readFileSync('tests/golden/sound_match.hanzi.jsonl', 'utf8').trim().split('\n');
+  const golden = ['sound_match', 'sound_match_more'].flatMap((name) =>
+    readFileSync(`tests/golden/${name}.hanzi.jsonl`, 'utf8').trim().split('\n'),
+  );
   const hints = new Map(
     readFileSync('tests/golden/sound_match.hints.jsonl', 'utf8')
       .trim()

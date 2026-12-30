@@ -173,6 +173,23 @@ describe('查無結果不是錯誤', () => {
     for (const s of partial.data.suggestions) expect(s.han).toContain('物館');
   });
 
+  test.each([
+    ['蟑螂', '虼蚻', 'mandarin', '華語詞'],
+    ['嘎逼', '咖啡', 'sound', '發音接近'],
+    ['物館', '博物館', 'headword', '詞目裡包含這幾個字的：'],
+  ])('「%s」建議「%s」，說明是為什麼', async (query, han, reason, label) => {
+    const { data, text } = await lookup(query);
+    expect(data.results).toEqual([]);
+    expect(data.suggestions[0]).toMatchObject({ han, reason });
+    expect(text).toContain(label);
+  });
+
+  test('只有擴充詞庫收的華語詞：同時建議對應的教育部詞條', async () => {
+    const { data } = await lookup('廁所');
+    expect(data.results[0]).toMatchObject({ han: '廁所', is_moe: false });
+    expect(data.suggestions[0]).toMatchObject({ han: '便所', reason: 'mandarin' });
+  });
+
   test('華語詞改用搜尋，借音字改用以音找字', async () => {
     const { isError, text } = await lookup('不好意思');
     expect(isError).toBe(false);

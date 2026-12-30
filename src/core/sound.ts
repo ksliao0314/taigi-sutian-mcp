@@ -5,6 +5,7 @@
 import type { QuerySyllable } from './distance.ts';
 import type { ExtEntry, ExtendedLexicon } from './extended.ts';
 import type { Lexicon, Variant } from './lexicon.ts';
+import { HAS_BOPOMOFO, readBopomofo, readInline, readLoose } from './loose.ts';
 import type { Hit } from './match.ts';
 import { hasHan, searchText } from './text.ts';
 import { hasToneInfo, parseWord, toneless, toTl } from './tl.ts';
@@ -27,45 +28,103 @@ export interface ReadableInput {
   syllables: QuerySyllable[][] | null;
   count: number;
   toned: boolean;
+  /** 裡面有常用來借音的單字（卡、呷、麥） */
+  borrowed: boolean;
   /** 去掉標點與空白的輸入 */
   text: string;
   /** 把輸入理解成什麼音 */
   interpretedAs: string;
 }
-/** mixed：漢字與其他文字混在一起；unreadable：不是漢字也不是台語拼音 */
-export type SoundInput = ReadableInput | { type: 'mixed' } | { type: 'unreadable' };
+/** unreadable：不是漢字、注音，也拼不出台語的音 */
+export type SoundInput = ReadableInput | { type: 'unreadable' };
 
 /** 去掉標點與空白 */
 export function bareText(query: string): string {
   return query.normalize('NFC').replace(/[\p{P}\p{S}\p{Z}\s]+/gu, '');
 }
 
+/** 漢字（\p{Co} 是官方檔用到的造字區）、注音（含聲調符號）、字母各自成段 */
+const PIECE = /[\p{Script=Han}\p{Co}]|[\p{Script=Bopomofo}ˊˇˋ˙˪˫]+|[A-Za-z]+/gu;
+
 export function readSoundInput(lexicon: Lexicon, query: string): SoundInput {
   const text = bareText(query);
-  if (hasHan(text)) {
-    // \p{Co} 是官方檔用到的造字區
-    if (!/^[\p{Script=Han}\p{Co}]+$/u.test(text)) return { type: 'mixed' };
-    const options = [...text].map((char) => lexicon.hanzi.read(char));
+  if (hasHan(text) || HAS_BOPOMOFO.test(text)) return readMixed(lexicon, query, text);
+  const syllables = parseWord(query, { acceptPoj: true });
+  if (syllables && hasToneInfo(query)) {
     return {
-      type: 'hanzi',
-      syllables: options.every((o) => o.length > 0) ? options : null,
-      count: options.length,
-      toned: false,
+      type: 'romanization',
+      borrowed: false,
+      syllables: syllables.map((s) => [{ ...s, penalty: 0 }]),
+      count: syllables.length,
+      toned: true,
       text,
-      interpretedAs: options.map(([first]) => (first ? toneless(first) : '？')).join('-'),
+      interpretedAs: syllables.map(toTl).join('-'),
     };
   }
-  const syllables = parseWord(query, { acceptPoj: true });
-  if (!syllables) return { type: 'unreadable' };
-  const toned = hasToneInfo(query);
+  // 沒有標調的，可能是臺羅，也可能是照英文或漢語拼音隨手拼的。兩種都試，取找得到最接近的詞的那一種
+  const strict = syllables?.map((s) => [{ ...s, tone: null, penalty: 0 }]);
+  const ways = [
+    ...(strict ? [strict] : []),
+    ...(/^[\p{Script=Latin}\p{M}\p{P}\p{Z}\s]+$/u.test(query) ? readLoose(query) : []),
+  ];
+  const best = closest(
+    lexicon,
+    ways.filter((way) => way.length <= MAX_SYLLABLES),
+  );
+  const chosen = best ?? ways[0];
+  if (!chosen) return { type: 'unreadable' };
   return {
     type: 'romanization',
-    syllables: syllables.map((s) => [{ ...s, tone: toned ? s.tone : null, penalty: 0 }]),
-    count: syllables.length,
-    toned,
+    borrowed: false,
+    syllables: chosen,
+    count: chosen.length,
+    toned: false,
     text,
-    interpretedAs: syllables.map(toned ? toTl : toneless).join('-'),
+    interpretedAs: chosen.map(([first]) => (first ? toneless(first) : '？')).join('-'),
   };
+}
+
+/** 漢字，可以夾注音或字母（A賽、ㄍㄧㄥ著） */
+function readMixed(lexicon: Lexicon, query: string, text: string): SoundInput {
+  const pieces = query.normalize('NFC').match(PIECE) ?? [];
+  if (pieces.join('') !== query.normalize('NFC').replace(/(?![ˊˇˋ˙˪˫])[\p{P}\p{S}\p{Z}\s]+/gu, '')) {
+    return { type: 'unreadable' };
+  }
+  const options: QuerySyllable[][] = [];
+  let borrowed = false;
+  for (const piece of pieces) {
+    if (/[A-Za-z]/.test(piece) || /[\p{Script=Bopomofo}ˊˇˋ˙˪˫]/u.test(piece)) {
+      const read = /[A-Za-z]/.test(piece) ? readInline(piece) : readBopomofo(piece);
+      if (!read) return { type: 'unreadable' };
+      options.push(...read);
+    } else {
+      const usual = lexicon.usualReadings(piece);
+      borrowed ||= usual.length > 0;
+      options.push([...lexicon.hanzi.read(piece), ...usual]);
+    }
+  }
+  return {
+    type: 'hanzi',
+    borrowed,
+    syllables: options.every((o) => o.length > 0) ? options : null,
+    count: options.length,
+    toned: false,
+    text,
+    interpretedAs: options.map(([first]) => (first ? toneless(first) : '？')).join('-'),
+  };
+}
+
+/** 幾種讀法之中，找得到最接近的詞的那一種；一樣近時取排在前面的 */
+function closest(lexicon: Lexicon, ways: readonly QuerySyllable[][][]): QuerySyllable[][] | undefined {
+  const { matcher } = lexicon;
+  let best: { way: QuerySyllable[][]; distance: number } | undefined;
+  for (const way of ways) {
+    const [hit] = matcher.match(matcher.prepare(way, false), { limit: 1 });
+    // 比整串的差距，不比平均：不然切得越碎越佔便宜，「zui」會讀成 zu-i（注意），不是 zui（水）
+    const distance = (hit?.distance ?? 1) * way.length;
+    if (!best || distance < best.distance) best = { way, distance };
+  }
+  return best?.way;
 }
 
 export type Confidence = 'high' | 'medium' | 'low';
@@ -115,7 +174,13 @@ export function extendedMatch(
     ({ owner, distance }) =>
       distance <= CLOSE && (terms.length === 0 || terms.some((t) => lexicon.means(owner, t))),
   );
-  if (sure) return [];
+  if (sure) {
+    // 字面就和詞庫收的一樣（睏飽），不是借音：教育部詞表有聲音更像的詞也照列
+    const [owner] =
+      input.type === 'hanzi' && lexicon.byHan(input.text).length === 0 ? extended.byHan(input.text) : [];
+    if (owner === undefined) return [];
+    return [{ entry: extended.entry(owner), via: 'sound', reading: 0, distance: 0, confidence: 'medium' }];
+  }
   const means = (owner: number) => terms.some((t) => extended.means(owner, t));
   const { matcher } = extended;
   return matcher
@@ -209,9 +274,15 @@ export function soundMatch(
 
   const all = [...fromTable, ...sounds.filter((s) => s.owner !== fromTable[0]?.owner)];
   const best = Math.min(...all.map((c) => c.distance));
+  // 有提示、卻沒有一個夠近的候選是那個意思：多半是兩個詞連在一起（「卡緊」是「較＋緊」）
+  const missed = terms.length > 0 && !all.some((c) => c.distance <= SEGMENT_ABOVE && means(c.owner) > 0);
+  const worthCutting =
+    missed ||
+    (input.borrowed && !variant) ||
+    best > (input.count >= SEGMENT_MIN_SYLLABLES ? SEGMENT_ABOVE : CLOSE);
   const cut =
-    segment && input.count >= SEGMENT_MIN_SYLLABLES && best > SEGMENT_ABOVE
-      ? matcher.segment(query, { limit, ...(terms.length > 0 && { bonus: meansPart }) })
+    segment && input.count >= 2 && worthCutting
+      ? matcher.segment(query, { limit, mustSplit: true, ...(terms.length > 0 && { bonus: meansPart }) })
       : null;
   return {
     variant,

@@ -51,6 +51,8 @@ export interface MatchOptions {
   allowLengthDifference?: boolean;
   /** 額外加分，例如意思與提示相符 */
   bonus?: ((owner: number) => number) | undefined;
+  /** 只有 segment 看：一定要切開，不可以整串當成一個詞 */
+  mustSplit?: boolean;
 }
 
 export const MAX_DISTANCE = 0.6;
@@ -207,6 +209,7 @@ export class Matcher {
       const sofar = cost[from] ?? Number.POSITIVE_INFINITY;
       if (sofar === Number.POSITIVE_INFINITY) continue;
       for (let to = from + 1; to <= Math.min(n, from + MAX_CHUNK); to++) {
+        if (options.mustSplit && to - from === n) continue;
         const hits = this.match(query, { ...options, allowLengthDifference: false }, from, to);
         const [first] = hits;
         if (!first) continue;

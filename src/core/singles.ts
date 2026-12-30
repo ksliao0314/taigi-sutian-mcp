@@ -23,6 +23,9 @@ export interface SinglesContext {
   frequency(owner: number): number;
 }
 
+/** 例句裡單獨成詞幾次以上算常用 */
+const COMMON_ALONE = 100;
+
 /** 詞表載入後的統計 */
 export class Singles {
   readonly seen: ReadonlySet<string>;
@@ -38,6 +41,11 @@ export class Singles {
     this.#total = alone.reduce((sum, [, count]) => sum + count, 1);
     this.#chars = chars + 1;
     this.topWord = this.word(maxFrequency);
+  }
+
+  /** 這個字在例句裡常不常單獨成詞：「袂」五百多次，「作」十次 */
+  isCommon(char: string): boolean {
+    return (this.#alone.get(char) ?? 0) >= COMMON_ALONE;
   }
 
   /** 這個字單獨成詞的機率（對數） */
@@ -149,7 +157,8 @@ export class SingleRuns {
     let table = this.#tables.get(char);
     if (table === undefined) {
       const { hanzi, matcher } = this.#context;
-      const [first, ...others] = hanzi.read(char).map((reading) => matcher.table(reading));
+      // 這裡的字多半本來就是正字，不把 ㄣ、ㄥ 讀成 ng：「紅毛城」的「毛城」會變成「眠床」
+      const [first, ...others] = hanzi.read(char, false).map((reading) => matcher.table(reading));
       table = first ? first.map((d, i) => others.reduce((min, o) => Math.min(min, o[i] ?? min), d)) : null;
       if (this.#tables.size >= this.#limits.tables) this.#tables.clear();
       this.#tables.set(char, table);

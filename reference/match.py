@@ -185,6 +185,8 @@ def pinyin_to_q(py: str) -> list[Q]:
     alt = 0.05
     if fin == "eng" and ini in ("b", "p", "m"):  # 唇音後的 eng 聽起來近 ong：碰 peng ↔ phòng
         out.append(Q(_PY_INI_TL[ini], "o", False, "ng", None, alt))
+    if fin in ("eng", "en") and ini != "f":      # 最像成音節的 ng：崩 beng ↔ pn̄g、悶 men ↔ mn̂g、等 deng ↔ tńg
+        out.append(Q(_PY_INI_TL[ini], "ng", False, "", None, alt))
     if glide == "w":            # 我 wo ↔ guá、未 wei ↔ buē、萬 wan ↔ bān
         out.append(Q("g", vowel, False, coda, None, alt))
         out.append(Q("b", vowel[1:] if len(vowel) > 1 and vowel[0] == "u" else vowel, False, coda, None, alt))

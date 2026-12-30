@@ -32,7 +32,7 @@ describe('判斷輸入', () => {
   });
 
   test.each([
-    ['漢字和拼音混在一起', { query: '母thang' }, '分開查'],
+    ['漢字裡夾了數字', { query: '母湯3' }, '不是漢字'],
     ['認不出來的文字', { query: 'hello world' }, '不是漢字'],
     ['超過 12 個漢字', { query: '一二三四五六七八九十一二三' }, '上限 12 個'],
     ['超過 12 個音節', { query: Array(13).fill('li').join(' ') }, '上限 12 個'],
@@ -44,6 +44,27 @@ describe('判斷輸入', () => {
     const { isError, text } = await match(args);
     expect(isError).toBe(true);
     expect(text).toContain(message);
+  });
+
+  test.each([
+    // 不是臺羅的拼法：照英文或漢語拼音的習慣，有沒有空格都可以
+    ['bo ai', '不要', 'romanization', '無愛'],
+    ['za bo', '女人', 'romanization', '查某'],
+    ['zabo', '女人', 'romanization', '查某'],
+    ['zui', '水', 'romanization', '水'],
+    // 注音，或漢字夾注音、夾字母
+    ['ㄏㄨㄚㄏㄧˋ', '高興', 'hanzi', '歡喜'],
+    ['A賽', undefined, 'hanzi', '會使'],
+    // 華語的 ㄣ、ㄥ 也可能是台語的 ng
+    ['崩', '飯', 'hanzi', '飯'],
+  ])('隨手拼的「%s」（%s）：讀得懂，第一個就是', async (query, hint, type, expected) => {
+    const { data } = await match(hint ? { query, hint } : { query });
+    expect(data.input_type).toBe(type);
+    expect(data.candidates[0].han).toBe(expected);
+  });
+
+  test('沒有空格的羅馬字：能讀成一個音節就不切碎', async () => {
+    expect((await match({ query: 'zui' })).data.interpreted_as).toBe('tsui');
   });
 
   test('12 個音節可以查', async () => {
@@ -159,10 +180,11 @@ describe('切成多個詞', () => {
     for (const s of data.segmentation) expect(s.candidates.length).toBeLessThanOrEqual(5);
   });
 
-  test('segment: never 不切；整串就很像、或只有兩個音節也不切', async () => {
+  test('segment: never 不切；整串就很像也不切', async () => {
     expect((await match({ query: '哇謀災', segment: 'never' })).data).not.toHaveProperty('segmentation');
     expect((await match({ query: 'sui tang tang' })).data).not.toHaveProperty('segmentation');
-    expect((await match({ query: '俗拉' })).data).not.toHaveProperty('segmentation');
+    expect((await match({ query: '母湯' })).data).not.toHaveProperty('segmentation');
+    expect((await match({ query: '拍謝', hint: '不好意思' })).data).not.toHaveProperty('segmentation');
   });
 });
 

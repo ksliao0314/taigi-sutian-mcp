@@ -4,7 +4,8 @@
  */
 import type { WordReading } from './annotate.ts';
 import { Borrowed, type BorrowedFile } from './borrowed.ts';
-import { HanziReader, type PinyinFile } from './hanzi.ts';
+import type { QuerySyllable } from './distance.ts';
+import { ALTERNATIVE, HanziReader, type PinyinFile } from './hanzi.ts';
 import { LongestMatch } from './longest.ts';
 import { closeness, phrases } from './mandarin.ts';
 import { Matcher, prior, type Word } from './match.ts';
@@ -186,6 +187,21 @@ export class Lexicon {
     };
     for (const list of index.values()) if (list.length > 1) list.sort((a, b) => order(a) - order(b) || a - b);
     return index;
+  }
+
+  /** 網路上常拿來代替正字的單字，照對照表當成那個正字來讀：呷 → 食、麥 → 莫、黑 → 烏 */
+  usualReadings(char: string): QuerySyllable[] {
+    const variant = this.variants.get(char);
+    const targets = [
+      ...(variant?.targets.map(({ tl }) => ({ tl, type: variant.type })) ?? []),
+      ...(this.borrowed.targets.get(char) ?? []),
+    ];
+    return targets.flatMap(({ tl, type }) => {
+      const syllable = parseSyllable(tl, { acceptPoj: false });
+      if (!syllable) return [];
+      const { initial, vowel, nasal, coda } = syllable;
+      return [{ initial, vowel, nasal, coda, tone: null, penalty: type === 'semantic' ? ALTERNATIVE : 0 }];
+    });
   }
 
   /** 一個字作為單字詞目的全部讀音，文讀與白讀都收 */
