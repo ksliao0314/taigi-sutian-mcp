@@ -212,7 +212,7 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
     }
     sections.push(
       mode === 'scan'
-        ? 'scan 模式只找得到對照表收錄的寫法。讀起來像台語、卻沒有列出來的句子，用 taigi 模式逐詞檢查。'
+        ? 'scan 模式只找得到收錄過的寫法（俗寫對照表與教育部的異用字）。讀起來像台語、卻沒有列出來的句子，用 taigi 模式逐詞檢查。'
         : 'taigi 模式也會漏。讀起來不對、卻沒有列出來的詞，用 taigi_sound_match 單獨查，並在 hint 填意思。',
     );
     sections.push(`這段文字如果是台語歌詞，回答要附上：「${LYRICS_NOTICE}」。`);

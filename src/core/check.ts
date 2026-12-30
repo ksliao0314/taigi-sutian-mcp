@@ -82,8 +82,9 @@ const MAX_SOUND_FRAGMENTS = 50;
 const IS_HEADWORD = '這個寫法本身也是辭典詞目，請看那句的意思';
 const BORROWED_CHAR = '看前後的字，可能是下面這個字的借音或借義，請看那句的意思';
 const BORROWED_WORD = '換掉借音或借義的字就是下面的詞，請看那句的意思';
+const OFFICIAL_VARIANT = '教育部收錄的異用字';
 const CROSSES_WORDS =
-  '這幾個字可能分屬前後兩個華語詞，只是剛好連在一起（如「西安｜怎麼」裡的「安怎」），請讀整句';
+  '這幾個字可能分屬前後兩個詞，只是剛好連在一起（如「西安｜怎麼」裡的「安怎」），請讀整句';
 
 const HAN = /[\p{Script=Han}\p{Co}]/u;
 
@@ -137,7 +138,7 @@ class Checker {
         const length = variant.at(
           chars,
           i,
-          (end) => isSpelling(chars, custom, i, end) && this.#words.crosses(chars, i, end) === crossing,
+          (end) => isSpelling(chars, custom, i, end) && this.#crossesWords(chars, i, end) === crossing,
         );
         if (length > 0) {
           this.#reportVariant(line, i, length, false);
@@ -145,6 +146,31 @@ class Checker {
         }
         i += length || 1;
       }
+    }
+    this.#scanSpelled(line, custom);
+  }
+
+  /** 對照表以外的其他寫法：教育部的異用字「嘴齒」，或換掉一般用字就是詞目的「逗腳手」 */
+  #scanSpelled(line: TextLine, taken: Taken): void {
+    const folded = line.chars.map(searchText);
+    for (let i = 0; i < folded.length; ) {
+      const length = this.#lexicon.scan.spelled.at(
+        folded,
+        i,
+        (end) => taken.free(i, end) && !this.#crossesWords(line.chars, i, end),
+      );
+      const row = this.#lexicon.spelled.get(folded.slice(i, i + length).join(''));
+      if (row) {
+        const owners = row.entryIds.flatMap((id) => this.#lexicon.indexOf(id) ?? []);
+        this.#report(line, i, length, {
+          category: row.type ?? 'han_variant',
+          confidence: row.sure ? 'medium' : 'low',
+          alsoMandarin: false,
+          suggestions: this.#suggest(owners),
+          note: row.type ? BORROWED_WORD : OFFICIAL_VARIANT,
+        });
+      }
+      i += length || 1;
     }
   }
 
@@ -201,13 +227,21 @@ class Checker {
       run.known.push(known);
     };
     for (let i = 0; i < chars.length; ) {
-      if (!custom.free(i) || !(HAN.test(chars[i] ?? '') || borrowed.targets.has(chars[i] ?? ''))) {
+      // 對照表有幾個英文字母開頭的寫法（A賽）
+      const readable =
+        HAN.test(chars[i] ?? '') || borrowed.targets.has(chars[i] ?? '') || variant.at(chars, i) > 0;
+      if (!custom.free(i) || !readable) {
         flush();
         i++;
         continue;
       }
       const known = headword.at(folded, i, allowed(i));
-      const spelling = variant.at(chars, i, (end) => isSpelling(chars, custom, i, end));
+      // 整句都是台語時，拆成兩個詞目就讀得通的不算俗寫：「袂凍霜」是「袂＋凍霜」，不是「袂凍＋霜」
+      const spelling = variant.at(
+        chars,
+        i,
+        (end) => isSpelling(chars, custom, i, end) && !this.#splits(folded, i, end),
+      );
       const official = hanVariant.at(folded, i, (end) => allowed(i)(end) && !this.#crossed(folded, i, end));
       const length = Math.max(known, spelling, official);
       // 華語詞常被單字詞目蓋住（「昨天」的「昨」「天」都是詞目），所以比已認出的詞長就算
@@ -309,6 +343,25 @@ class Checker {
     });
   }
 
+  /** 這幾個字可能分屬前後兩個詞：華語詞（「西安｜怎麼」），或台語詞（「袂｜凍霜」） */
+  #crossesWords(chars: readonly string[], from: number, end: number): boolean {
+    return this.#words.crosses(chars, from, end) || this.#splits(chars.map(searchText), from, end);
+  }
+
+  /**
+   * 前面是詞目，後面另一個詞目跨過結尾，兩邊剛好接得起來。前面只有一個字時，那個字要常單獨使用：
+   * 「袂凍霜」是「袂＋凍霜」；「作伙食飯」不是「作＋伙食」，因為「作」很少單獨用
+   */
+  #splits(folded: readonly string[], from: number, end: number): boolean {
+    const { headword } = this.#lexicon.scan;
+    for (let i = from + 1; i < end; i++) {
+      if (headword.at(folded, from, (stop) => stop === i) === 0) continue;
+      if (i === from + 1 && !this.#lexicon.singles.isCommon(folded[from] ?? '')) continue;
+      if (headword.at(folded, i, (stop) => stop > end) > 0) return true;
+    }
+    return false;
+  }
+
   /** 有詞目從這個範圍中間開始、跨過結尾：「袂凍霜」是「袂＋凍霜」，不是「袂凍＋霜」 */
   #crossed(folded: readonly string[], from: number, end: number): boolean {
     for (let i = from + 1; i < end; i++) {
@@ -352,7 +405,7 @@ class Checker {
   #reportVariant(line: TextLine, at: number, length: number, isHeadword: boolean): void {
     const row = this.#lexicon.variants.get(line.chars.slice(at, at + length).join(''));
     if (!row) return;
-    const crosses = this.#words.crosses(line.chars, at, at + length);
+    const crosses = this.#crossesWords(line.chars, at, at + length);
     const notes = [row.note, isHeadword && IS_HEADWORD, crosses && CROSSES_WORDS].filter(Boolean);
     this.#report(line, at, length, {
       category: row.type,
@@ -377,7 +430,7 @@ class Checker {
       confidence: length > 1 ? 'medium' : 'low',
       alsoMandarin: false,
       suggestions: this.#suggest(owners),
-      note: '教育部收錄的異用字',
+      note: OFFICIAL_VARIANT,
     });
   }
 

@@ -240,7 +240,16 @@ CREATE TABLE mandarin_gloss (
   term          TEXT NOT NULL,
   source_id     TEXT NOT NULL REFERENCES source(id)
 );
-CREATE INDEX mandarin_gloss_term ON mandarin_gloss(term);
+CREATE INDEX mandarin_gloss_entry ON mandarin_gloss(entry_id);
+
+-- 華語詞 → 詞條，供「用華語找台語」。只存查詢鍵，回傳的文字一律取原文
+CREATE TABLE mandarin_term (
+  term_key      TEXT NOT NULL,
+  seq           INTEGER NOT NULL,      -- 同一個華語詞之下的順序，建置時排好
+  entry_id      INTEGER NOT NULL REFERENCES entry(id),
+  kind          TEXT NOT NULL,         -- 'gloss' 對應華語 | 'def' 釋義裡獨立成句的短語 | 'char' 對應華語，但詞條是「單字不成詞者」
+  PRIMARY KEY (term_key, seq)
+);
 
 -- 搜尋索引：二字組倒排表
 CREATE TABLE gram (
@@ -287,13 +296,13 @@ CREATE INDEX ext_mandarin ON ext_entry(mandarin);
 說明：
 
 - **實作的結構在 `scripts/schema.sql`**，比上面多了：
-  - `ord`：詞條的固定排序（詞目類型、常用度、編號），在 `entry` 計算一次，複製到 `reading`、`han_variant`、`mandarin_gloss`、`gram`。查詢依 `ord` 取前幾筆時，只會讀到那幾列。
+  - `ord`：詞條的固定排序（詞目類型、常用度、編號），在 `entry` 計算一次，複製到 `reading`、`han_variant`、`gram`。查詢依 `ord` 取前幾筆時，只會讀到那幾列。
   - `gram.field` 多一種 `exm`（例句的華語翻譯），因為 `mandarin` 範圍要搜它。`han` 與 `gloss` 除了二字組，也存每一個單字，單字查詢才查得到「包含」這個字的詞。
   - `gram_common`：詞條數達 50 的二字組及其詞條數，較長的查詢用它挑最少見的字組當起點。
   - `entry_doc`：每個詞條的完整內容組成一列 JSON，查詞時每筆只讀一列。內容由各表組成，文字相同。
   - `ext_entry` 多了查詢鍵 `han_key`、`mandarin_key` 與對應的索引。
 - **查詢鍵把全形與半形的英數字視為同一字**，欄位同下一項。官方釋義寫「Ｔ字形」「二十四Ｋ金」，使用者多半打半形；注音輸入法則常打出全形的拼音，所以連字號也一起轉換（包括看起來一樣的 U+2010、U+2011，排版軟體和部分 AI 工具會用），其他標點不動。
-- **查詢鍵把「台」與「臺」視為同一字**（`entry.han_key`、`han_variant.han_key`、`mandarin_gloss.term_key`、`gram.gram`）。官方詞目與釋義寫「臺灣」，對應華語寫「台中市」，使用者兩種都會打。只影響比對，回傳的文字仍是原文。
+- **查詢鍵把「台」與「臺」視為同一字**（`entry.han_key`、`han_variant.han_key`、`mandarin_term.term_key`、`gram.gram`）。官方詞目與釋義寫「臺灣」，對應華語寫「台中市」，使用者兩種都會打。只影響比對，回傳的文字仍是原文。
 - **`entry.id` 用官方檔的詞目編號**，與官網網址一致。不要使用舊版資料的編號。
 - **文白註記存在讀音上**（`reading.register`），因為同一個字的文讀與白讀在官方檔裡常是不同的詞條（「九」的 `káu` 是白讀、`kiú` 是文讀，各有編號），也可能並列在同一個詞條裡。
 - **近反義**：官方檔已經給了編號，直接用，不必再用文字對回去。「義項對詞目」那兩張表的來源欄是義項編號，要先查出它屬於哪個詞條。
@@ -306,11 +315,11 @@ CREATE INDEX ext_mandarin ON ext_entry(mandarin);
 |---|---|---|
 | `build/taigi.sqlite` | 上述全部資料表 | 測試、本機執行 |
 | `build/d1/*.sql` | 同樣內容的匯入指令，分批 | 匯入 D1 |
-| `build/lexicon.json` | 詞條編號、詞目、類型排序值、常用度、分類、各讀法（原文、種類、文白註記、音節序號）、對應華語、釋義；音節總表；異用字；俗寫對照表；單字在例句裡單獨成詞的次數（`singles`）；單字對照表與前後字的統計（`borrowed`） | 打包進程式，供以音找字與正字檢查在記憶體內比對（不讀資料庫） |
+| `build/lexicon.json` | 詞條編號、詞目、類型排序值、常用度、分類、各讀法（原文、種類、文白註記、音節序號）、對應華語、釋義；音節總表；異用字；俗寫對照表；單字在例句裡單獨成詞的次數（`singles`）；單字對照表與前後字的統計（`borrowed`）；`scan` 模式也檢查的異用字與單字借音寫法（`spelled`，3,840 個） | 打包進程式，供以音找字與正字檢查在記憶體內比對（不讀資料庫） |
 | `build/hanzi-pinyin.json` | 常用漢字 → 華語拼音（含多音字的前兩個讀音） | 打包進程式，供諧音字比對 |
 | `build/report.json` | 各表筆數、解析失敗清單、對不上的關聯數、對應華語的對應率 | 建置驗證 |
 
-`lexicon.json` 實際大小 4.5 MB，壓縮後 1.5 MB。比最初估計的大，因為多放了分類、對應華語與釋義：`hint`（意思提示）與正字檢查的華語反查要用到，而且這樣兩個工具列出的詞條摘要都不必再讀資料庫。
+`lexicon.json` 實際大小 4.6 MB，壓縮後 1.6 MB。比最初估計的大，因為多放了分類、對應華語與釋義：`hint`（意思提示）與正字檢查的華語反查要用到，而且這樣兩個工具列出的詞條摘要都不必再讀資料庫。
 
 ## 5. 擴充詞庫的過濾規則（M2）
 
@@ -351,7 +360,7 @@ CREATE INDEX ext_mandarin ON ext_entry(mandarin);
 | 欄位 | 說明 |
 |---|---|
 | `variant`、`target`、`target_tl` | 與 `data/variants/seed.csv` 的前三欄相同，審閱通過後可以直接搬過去 |
-| `shared_meaning` | `gloss` 對應華語完全相同（649 列）；`definition` 華語意思出現在教育部釋義裡（144 列）；`none` 沒有相同的意思，多半只是同音（4,374 列）。檔案依這個順序排列，先看前兩種 |
+| `shared_meaning` | `gloss` 對應華語完全相同（643 列）；`definition` 華語意思出現在教育部釋義裡（144 列）；`none` 沒有相同的意思，多半只是同音（4,371 列）。檔案依這個順序排列，先看前兩種 |
 | `variant_mandarin`、`target_mandarin` | 兩邊的對應華語 |
 | `mandarin_hits` | 這個寫法在辭典的華語文字（例句翻譯與釋義）裡出現幾次，用來判斷 `scan_safe` |
 | `variant_is_headword` | `1`：這個寫法本身也是別的教育部詞目，改字的風險較高 |
@@ -363,5 +372,5 @@ CREATE INDEX ext_mandarin ON ext_entry(mandarin);
 
 - 每一列的目標寫法都必須是教育部詞目，且讀音相符。建置程式（`scripts/adapters/variants.ts`）逐列檢查，有任何一列不符就停止、不產出資料，所以持續整合會擋下錯的對照表。檢查項目與 `reference/validate_seed.py` 相同。
 - `scan_safe` 與 `also_mandarin` 兩個欄位決定回報時的信心等級（見 [05-tools.md](05-tools.md)）。
-- `seed.csv` 目前 206 列，都是人工編寫：首批 161 列，後來依真實字幕與歌詞裡漏抓的寫法補了 45 列。其中「可安全掃描且非華語通行寫法」的 103 列，拿辭典裡的 41,205 句華語文字（例句的華語翻譯加義項解說，約 57 萬字）測試，誤中 0 次（字面上有一次：「合作夥伴」的「作夥」，由斷詞降為低信心）；拿 17,907 句正字台語例句測試，誤中 0 次。
-- `singles.csv` 是單字對照表，118 列，給 `taigi` 模式看前後的字判斷用（[05-tools.md](05-tools.md) 第 4 節第 6 層）。同一個字可以有好幾個目標（甲 → 共、佮）。它不進資料庫，只放進 `lexicon.json`。檢查方式與 `seed.csv` 相同。
+- `seed.csv` 目前 480 列，都是人工編寫：首批 161 列，後來依真實字幕、歌詞與日常寫法裡漏抓的補了 319 列。其中「可安全掃描且非華語通行寫法」的 299 列，拿辭典裡的 41,205 句華語文字（例句的華語翻譯加義項解說，約 57 萬字）測試，誤中 0 次（字面上有一次：「合作夥伴」的「作夥」，由斷詞降為低信心）；拿 17,907 句正字台語例句測試，誤中 0 次。
+- `singles.csv` 是單字對照表，143 列，給 `taigi` 模式看前後的字判斷用（[05-tools.md](05-tools.md) 第 4 節第 6 層）。同一個字可以有好幾個目標（甲 → 共、佮）。它不進資料庫，只放進 `lexicon.json`。檢查方式與 `seed.csv` 相同。

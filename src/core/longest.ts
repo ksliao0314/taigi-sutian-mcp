@@ -20,8 +20,9 @@ export class LongestMatch {
   /** 從 at 開始最長的詞有幾個字，沒有時是 0。accept 可以再加條件。 */
   at(chars: readonly string[], at: number, accept?: (end: number) => boolean): number {
     for (const length of this.#lengths.get(chars[at] ?? '') ?? []) {
-      if (at + length > chars.length || accept?.(at + length) === false) continue;
-      if (this.#words.has(chars.slice(at, at + length).join(''))) return length;
+      if (at + length > chars.length || !this.#words.has(chars.slice(at, at + length).join(''))) continue;
+      // 條件（例如斷詞）比查表貴得多，有收錄的才判斷
+      if (accept?.(at + length) !== false) return length;
     }
     return 0;
   }

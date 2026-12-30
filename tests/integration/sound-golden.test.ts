@@ -11,28 +11,74 @@ import { loadLexicon, readBuilt } from '../support/lexicon.ts';
 const lexicon = loadLexicon();
 const { matcher, hanzi } = lexicon;
 
-describe('拼音', () => {
+interface Bank {
+  name: string;
+  file: string;
+  /** 題數：拼音每種寫法、漢字單一詞、漢字多詞 */
+  sizes: { tl: number; single: number; multi: number };
+  /** 拼音：[寫法, 前幾名, 百分比] */
+  tl: [kind: string, k: number, rate: number][];
+  /** 單一詞：[前幾名, 百分比] */
+  single: [k: number, rate: number][];
+  /** 切點正確的百分比；每段前五名都有正解的題數 */
+  multi: { boundaries: number; allInTopFive: number };
+}
+
+const BANKS: Bank[] = [
+  {
+    // 門檻是照這一組訂的，題目固定
+    name: '原題庫',
+    file: 'sound_match',
+    sizes: { tl: 163, single: 105, multi: 33 },
+    tl: [
+      ['exact', 1, 91],
+      ['exact', 5, 98],
+      ['toneless', 5, 97],
+      ['toneless', 10, 99],
+      ['degraded', 10, 95],
+    ],
+    single: [
+      [1, 74],
+      [5, 87],
+    ],
+    multi: { boundaries: 72, allInTopFive: 8 },
+  },
+  {
+    // 後來才加進對照表的列，多半更難猜（黑輪、雞掰）。沒有門檻，記錄基線，只防退步
+    name: '後來加進對照表的列',
+    file: 'sound_match_more',
+    sizes: { tl: 157, single: 123, multi: 88 },
+    tl: [
+      ['exact', 1, 91],
+      ['exact', 5, 99],
+      ['toneless', 5, 96],
+      ['toneless', 10, 99],
+      ['degraded', 10, 98],
+    ],
+    single: [
+      [1, 73],
+      [5, 85],
+    ],
+    multi: { boundaries: 62, allInTopFive: 22 },
+  },
+];
+
+describe.each(BANKS)('$name：拼音', ({ file, sizes, tl }) => {
   const ranks = new Map<string, number[]>();
-  for (const c of readGolden<{ q: string; kind: string; expect: Expected }>('sound_match.tl.jsonl')) {
+  for (const c of readGolden<{ q: string; kind: string; expect: Expected }>(`${file}.tl.jsonl`)) {
     const hits = matcher.match(matcher.prepare(romanized(c.q), false), { limit: 10 });
     ranks.set(c.kind, [...(ranks.get(c.kind) ?? []), rankOf(lexicon, hits, c.expect)]);
   }
 
-  test.each([
-    ['exact', 1, 91],
-    ['exact', 5, 98],
-    ['toneless', 5, 97],
-    ['toneless', 10, 99],
-    ['degraded', 10, 95],
-  ])('%s：前 %i 名 ≥ %i%%', (kind, k, threshold) => {
+  test.each(tl)('%s：前 %i 名 ≥ %i%%', (kind, k, threshold) => {
     const list = ranks.get(kind) ?? [];
-    expect(list).toHaveLength(163);
+    expect(list).toHaveLength(sizes.tl);
     expect(topRate(list, k)).toBeGreaterThanOrEqual(threshold);
   });
 });
 
-describe('漢字（華語諧音）', () => {
-  const cases = readGolden<{ q: string; expect: Expected[] }>('sound_match.hanzi.jsonl').map((c) => ({
+describe.each(BANKS)('$name：漢字（華語諧音）', ({ file, sizes, single, multi }) => {
+  const cases = readGolden<{ q: string; expect: Expected[] }>(`${file}.hanzi.jsonl`).map((c) => ({
     ...c,
     query: matcher.prepare(
       [...c.q].map((char) => hanzi.read(char)),
@@ -40,21 +86,22 @@ describe('漢字（華語諧音）', () => {
     ),
   }));
 
-  test('單一詞：前 1 名 ≥ 74%，前 5 名 ≥ 87%', () => {
+  test('單一詞', () => {
     const ranks = cases.flatMap(({ query, expect: [only, ...rest] }) =>
       only && rest.length === 0 ? [rankOf(lexicon, matcher.match(query, { limit: 10 }), only)] : [],
     );
-    expect(ranks).toHaveLength(105);
-    expect(topRate(ranks, 1)).toBeGreaterThanOrEqual(74);
-    expect(topRate(ranks, 5)).toBeGreaterThanOrEqual(87);
+    expect(ranks).toHaveLength(sizes.single);
+    for (const [k, threshold] of single) {
+      expect(topRate(ranks, k), `前 ${k} 名`).toBeGreaterThanOrEqual(threshold);
+    }
   });
 
-  test('多詞切分：切點正確 ≥ 72%', () => {
-    const multi = cases.filter((c) => c.expect.length > 1);
-    expect(multi).toHaveLength(33);
+  test('多詞切分', () => {
+    const several = cases.filter((c) => c.expect.length > 1);
+    expect(several).toHaveLength(sizes.multi);
     let boundaries = 0;
     let allInTopFive = 0;
-    for (const { query, expect: words } of multi) {
+    for (const { query, expect: words } of several) {
       const chunks = matcher.segment(query, { limit: 5 }) ?? [];
       const correct =
         chunks.length === words.length &&
@@ -63,9 +110,9 @@ describe('漢字（華語諧音）', () => {
       boundaries++;
       if (words.every((w, i) => rankOf(lexicon, chunks[i]?.hits ?? [], w) <= 5)) allInTopFive++;
     }
-    expect((100 * boundaries) / multi.length).toBeGreaterThanOrEqual(72);
-    // 沒有門檻，只記錄：基線 28 題中 8 題（28.6%）
-    expect(allInTopFive).toBeGreaterThanOrEqual(8);
+    expect((100 * boundaries) / several.length).toBeGreaterThanOrEqual(multi.boundaries);
+    // 沒有門檻，只記錄基線
+    expect(allInTopFive).toBeGreaterThanOrEqual(multi.allInTopFive);
   });
 });
 

@@ -4,7 +4,7 @@ import { splitWords } from '../../src/core/annotate.ts';
 import { context, neighbour } from '../../src/core/borrowed.ts';
 import type { ExtendedFile, RawExtended } from '../../src/core/extended.ts';
 import type { PinyinFile } from '../../src/core/hanzi.ts';
-import { Lexicon, type LexiconFile, READING_KINDS } from '../../src/core/lexicon.ts';
+import { Lexicon, type LexiconFile, READING_KINDS, type VariantType } from '../../src/core/lexicon.ts';
 import { LongestMatch } from '../../src/core/longest.ts';
 import { MAX_CHARS, MIN_CHARS, SingleRuns } from '../../src/core/singles.ts';
 import { searchKey, searchText } from '../../src/core/text.ts';
@@ -71,6 +71,7 @@ export function buildLexicon(
       v.note,
       v.targets.map((t) => [t.entryId, t.han, t.tl]),
     ]),
+    spelled: spelledOtherwise(moe, gloss, variants, singles),
     singles: { chars: moe.examples.reduce((sum, { han }) => sum + [...han].length, 0), alone: [], seen: [] },
     borrowed: {
       rows: singles.map(({ char, type, target }) => [char, target.han, type, target.entryId, target.tl]),
@@ -272,16 +273,105 @@ export function buildExtended(extended: readonly [ExtendedSource, ExtendedData][
 
 const MAX_SHARED = 6;
 
-/** 對應華語裡，教育部的台語例句也出現過的詞（兩個字以上、本身不是詞目） */
+/**
+ * 對應華語裡，教育部的台語例句也這樣寫的詞（兩個字以上、本身不是詞目）。
+ * 碰巧由前後兩個詞湊成的不算：「知道」只出現在「著知道理」，「生意」只出現在「發生意外」。
+ */
 function sharedWords(moe: MoeData, gloss: GlossData | null): string[] {
-  const written = new Set<string>();
-  for (const { han } of moe.examples) {
-    const chars = [...searchText(han)];
-    for (let i = 0; i < chars.length; i++) {
-      for (let n = 2; n <= MAX_SHARED; n++) written.add(chars.slice(i, i + n).join(''));
-    }
-  }
   const headwords = new Set([...moe.entries.values()].map((e) => searchKey(e.han)));
   const terms = new Set([...(gloss?.terms.values() ?? [])].flat().map(searchText));
-  return [...terms].filter((term) => written.has(term) && !headwords.has(term)).sort();
+  const headword = new LongestMatch(headwords);
+  const shared = new Set<string>();
+  // 「坎坎坷坷」疊字之前就是「坎坷」，不必換
+  for (const [id, words] of gloss?.terms ?? []) {
+    const han = searchKey(moe.entries.get(id)?.han ?? '');
+    for (const term of words.map(searchText)) {
+      if ([...term].map((char) => char + char).join('') === han) shared.add(term);
+    }
+  }
+  for (const { han } of moe.examples) {
+    const chars = [...searchText(han)];
+    for (const { from } of splitWords(chars, headword, () => true)) {
+      for (let to = from + 2; to <= Math.min(from + MAX_SHARED, chars.length); to++) {
+        const term = chars.slice(from, to).join('');
+        if (!terms.has(term) || headwords.has(term) || shared.has(term)) continue;
+        const inside = Array.from({ length: to - from - 1 }, (_, k) => from + 1 + k);
+        if (inside.every((i) => headword.at(chars, i, (end) => end > to) === 0)) shared.add(term);
+      }
+    }
+  }
+  return [...shared].sort();
+}
+
+/** 換回一般用字的寫法，詞目最長、最短幾個字。兩個字的太容易剛好湊成華語（「總說」「要護」） */
+const DERIVED_CHARS = { min: 3, max: 4 };
+
+/**
+ * 華語句子裡夾的台語詞，還可能寫成什麼樣子：教育部收錄的異用字（「嘴齒」「庄腳」），
+ * 以及把正字換回單字對照表的一般用字（「鬥跤手」→「逗腳手」）。
+ * 辭典自己就這樣寫的不收：例句（「相共」）、例句的華語翻譯與釋義出現過的；對應華語、斷詞當成一個華語詞的也不收。
+ */
+function spelledOtherwise(
+  moe: MoeData,
+  gloss: GlossData | null,
+  variants: readonly VariantRow[],
+  singles: readonly SingleRow[],
+): LexiconFile['spelled'] {
+  const found = new Map<string, { type: VariantType | null; entryIds: number[] }>();
+  const add = (written: string, type: VariantType | null, entryId: number) => {
+    const known = found.get(written);
+    if (!known) found.set(written, { type, entryIds: [entryId] });
+    else if (known.type === type && !known.entryIds.includes(entryId)) known.entryIds.push(entryId);
+  };
+  const entries = [...moe.entries.values()].sort((a, b) => a.ord - b.ord);
+  for (const { id, hanVariants } of entries) {
+    for (const written of hanVariants.map(searchKey)) if ([...written].length > 1) add(written, null, id);
+  }
+  const usual = Map.groupBy(singles, ({ target }) => target.han);
+  for (const { id, han, type } of entries) {
+    const chars = [...searchKey(han)];
+    if (chars.length < DERIVED_CHARS.min || chars.length > DERIVED_CHARS.max) continue;
+    // 臺華共同詞不換：「滿面春風」換成「滿臉春風」還是華語
+    if (type !== '主詞目') continue;
+    let forms: { text: string; type: VariantType | null }[] = [{ text: '', type: null }];
+    for (const char of chars) {
+      forms = forms.flatMap((form) => [
+        { ...form, text: form.text + char },
+        ...(usual.get(char) ?? []).map((row) => ({
+          text: form.text + row.char,
+          type: form.type ?? row.type,
+        })),
+      ]);
+    }
+    for (const form of forms) if (form.type) add(form.text, form.type, id);
+  }
+
+  const headwords = new Set(entries.map((e) => searchKey(e.han)));
+  const known = new Set([
+    ...headwords,
+    ...variants.map((v) => searchText(v.variant)),
+    ...[...(gloss?.terms.values() ?? [])].flat().map(searchText),
+  ]);
+  const official = [
+    ...moe.examples.flatMap((e) => [e.han, e.mandarin ?? '']),
+    ...moe.senses.map((s) => s.definition),
+  ]
+    .map(searchText)
+    .join('\n');
+  const segmenter = new Intl.Segmenter('zh-Hant', { granularity: 'word' });
+  const out: LexiconFile['spelled'] = [];
+  for (const [written, { type, entryIds }] of found) {
+    if (known.has(written) || official.includes(written)) continue;
+    const words = [...segmenter.segment(written)].map(({ segment }) => segment);
+    if (words.length === 1) continue;
+    // 寫法和正字不同的那幾個字本身就是華語詞的一部分：「心裡｜話」多半真的是在說心裡話
+    const targets = entryIds.map((id) => new Set(searchKey(moe.entries.get(id)?.han ?? '')));
+    const isMandarin = targets.every((chars) =>
+      words.some(
+        (word) => [...word].length > 1 && !headwords.has(word) && [...word].some((c) => !chars.has(c)),
+      ),
+    );
+    out.push([written, type, [...written].length > 2 && !isMandarin ? 1 : 0, entryIds]);
+  }
+  return out;
 }

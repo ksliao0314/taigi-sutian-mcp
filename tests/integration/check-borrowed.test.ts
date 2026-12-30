@@ -28,10 +28,10 @@ const isBorrowed = (f: Finding) => f.note?.includes('借音或借義') ?? false;
 describe('單字對照表的檢查', () => {
   const { entries } = loadMoe(readFileSync('data/sources/moe-official/kautian.ods'));
 
-  test('118 列全部對得上教育部詞目與讀音', () => {
+  test('143 列全部對得上教育部詞目與讀音', () => {
     const { singles, problems } = loadSingles(SINGLES, entries);
     expect(problems).toEqual([]);
-    expect(singles).toHaveLength(118);
+    expect(singles).toHaveLength(143);
   });
 
   test.each([
@@ -130,7 +130,7 @@ describe.each([0, 1])('沒看過的正字例句，第 %i 半', (half) => {
   test('原文：每 100 句誤報不到 1 處', () => {
     let reported = 0;
     for (const han of unseen) for (const f of check(han, trained)) if (isBorrowed(f)) reported += f.count;
-    // 基線：67 處與 55 處
+    // 基線：75 處與 58 處
     expect(reported).toBeLessThanOrEqual(unseen.length / 100);
   });
 

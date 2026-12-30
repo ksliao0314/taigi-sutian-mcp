@@ -46,6 +46,13 @@ export type RawVariant = [
   targets: [entryId: number, han: string, tl: string][],
 ];
 
+export interface Spelled {
+  /** null 是教育部收錄的異用字 */
+  type: VariantType | null;
+  sure: boolean;
+  entryIds: readonly number[];
+}
+
 export interface LexiconFile {
   /** 音節總表，完整數字調 */
   syllables: string[];
@@ -62,6 +69,11 @@ export interface LexiconFile {
    * 詞目的查詢鍵、詞目編號、第幾個讀法
    */
   usual: [key: string, entryId: number, reading: number][];
+  /**
+   * 華語裡夾台語時找得出來的其他寫法：教育部的異用字（type 是 null），和把單字對照表的字換回去的寫法。
+   * 一般華語文字會出現的已經去掉；sure 是 0 的只給低信心
+   */
+  spelled: [written: string, type: VariantType | null, sure: 0 | 1, entryIds: number[]][];
   /** 正字檢查用：例句裡單字詞的統計 */
   singles: SinglesFile;
   /** 正字檢查用：單字對照表與前後字的統計 */
@@ -101,11 +113,15 @@ function without(words: ReadonlyMap<string, unknown>, excluded: readonly string[
 export class Lexicon {
   /** 俗寫 → 對照表的一列 */
   readonly variants: ReadonlyMap<string, Variant>;
+  /** 對照表以外、華語裡夾台語時找得出來的寫法 → 詞條編號 */
+  readonly spelled: ReadonlyMap<string, Spelled>;
   readonly syllables: readonly Syllable[];
   /** 整詞比對；命中結果的 owner 就是詞條位置 */
   readonly matcher: Matcher;
   /** 掃描文字用。詞目、異用字、對應華語的比對對象要先經過 searchText，對照表用原文 */
-  readonly scan: Readonly<Record<'headword' | 'hanVariant' | 'mandarin' | 'variant', LongestMatch>>;
+  readonly scan: Readonly<
+    Record<'headword' | 'hanVariant' | 'mandarin' | 'variant' | 'spelled', LongestMatch>
+  >;
   readonly hanzi: HanziReader;
   readonly singles: Singles;
   readonly borrowed: Borrowed;
@@ -162,11 +178,16 @@ export class Lexicon {
       ]),
     );
 
+    this.spelled = new Map(
+      file.spelled.map(([written, type, sure, entryIds]) => [written, { type, sure: sure === 1, entryIds }]),
+    );
+
     this.scan = {
       headword: new LongestMatch(this.#headwords),
       hanVariant: new LongestMatch(this.#hanVariants),
       mandarin: new LongestMatch(without(this.#glosses, file.shared)),
       variant: new LongestMatch(this.variants),
+      spelled: new LongestMatch(this.spelled),
     };
     this.borrowed = new Borrowed(file.borrowed, this.scan.headword);
     this.hanzi = new HanziReader(pinyin, (char) => this.#syllablesOf(char));
