@@ -74,6 +74,7 @@ scripts/
   check-moe.ts       比對教育部官方檔有沒有更新
   report-issue.sh    把排程檢查的結果開成 issue
   check-idle.sh      專案太久沒有更動、排程快要被 GitHub 停用時提醒
+  grade-ai.ts        AI 實測：印出題目、替回答評分
   release.sh         新版上線後發布 GitHub Release
 data/
   sources/           教育部官方檔快照（在版控內）、其他來源的清單（檔案不進版控）
@@ -84,6 +85,7 @@ reference/           Python 參考實作（保留，作為對照）
 tests/
   golden/            題庫
   fixtures/          測試字幕
+  ai/                AI 實測的題目
   unit/ integration/ worker/
 site/                說明頁的樣板、圖示、網站地圖
 .github/workflows/   ci（測試）、monitor（每小時監控）、data-watch（每月比對官方檔）、release（上線後發布版本）
