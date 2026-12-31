@@ -94,37 +94,112 @@ describe('順序', () => {
   });
 });
 
-test('對應華語只是包含這個華語詞、但例句多半用它的詞條，補在最前面', () => {
-  const added = [...learned].flatMap(([term, list]) =>
-    list.filter((t) => t.kind === 'usage').map((t) => `${term}→${han(t.entryId)}`),
-  );
-  // 官方檔更新後這份清單可能會變，變了要逐條看過
-  expect(added.sort()).toEqual(
-    [
-      '不然→無',
-      '全家→規家伙仔',
-      '古→古早',
-      '姑表→姑表',
-      '孩子→囡仔',
-      '小孩→囡仔',
-      '年糕→甜粿',
-      '忙→無閒',
-      '整→規',
-      '沒→無',
-      '灰心→失志',
-      '睡→睏',
-      '竟→煞',
-      '還沒→猶未',
-    ].sort(),
-  );
-  for (const term of ['小孩', '還沒', '睡']) expect(learned.get(term)?.[0]?.kind, term).toBe('usage');
+describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來', () => {
+  const added = () =>
+    [...learned].flatMap(([term, list]) =>
+      list.filter((t) => t.kind === 'usage').map((t) => `${term}→${han(t.entryId)}`),
+    );
+
+  test('全部的清單', () => {
+    // 官方檔更新後這份清單可能會變，變了要逐條看過
+    expect(added().sort()).toEqual(
+      [
+        // 辭典文字裡看得到：對應華語或釋義的短語包含這個華語詞（「給予」的予、「事情」的代誌）
+        '不然→無',
+        '事→代誌',
+        '件→領',
+        '你→恁',
+        '健康→勇健',
+        '全家→規家伙仔',
+        '出面→出頭',
+        '功夫→工夫',
+        '只→干焦',
+        '古→古早',
+        '地上→落塗',
+        '塊→箍',
+        '夠→有夠',
+        '姑表→姑表',
+        '嚇→驚',
+        '孩子→囡仔',
+        '小孩→囡仔',
+        '年糕→甜粿',
+        '年老→食老',
+        '忙→無閒',
+        '怎麼→哪會',
+        '整→規',
+        '每件事→逐項',
+        '沒→無',
+        '油炸→糋',
+        '灰心→失志',
+        '父母→序大人',
+        '睡→睏',
+        '竟→煞',
+        '給→予',
+        '美→媠',
+        '規矩→照起工',
+        '討厭→顧人怨',
+        '賺錢→討趁',
+        '還沒→猶未',
+        '從→自',
+        // 辭典文字裡看不到，只有例句：釋義寫的是別的華語詞（莫的釋義是「不要」）
+        '一下→咧',
+        '別→莫',
+        '卻→煞',
+        '四處→四界',
+        '好吃→好食',
+        '才能→才會',
+        '煮→煮',
+        '稍微→小',
+        '要是→若',
+        '趕緊→緊',
+        '這種→這款',
+      ].sort(),
+    );
+  });
+
+  test.each([
+    ['給', '予'], // 予的對應華語是「予、被、與」，釋義是「給予」
+    ['事', '代誌'],
+    ['別', '莫'],
+    ['卻', '煞'],
+    ['小孩', '囡仔'],
+    ['還沒', '猶未'],
+    ['睡', '睏'],
+  ])('「%s」先列「%s」', (term, expected) => {
+    expect(learned.get(term)?.[0]?.kind).toBe('usage');
+    expect(han(learned.get(term)?.[0]?.entryId)).toBe(expected);
+    expect((plain.get(term) ?? []).map((t) => han(t.entryId))).not.toContain(expected);
+  });
+
+  test.each([
+    ['書', '讀冊'], // 讀冊是「讀書」。「書」的例句多半單用已經連結的冊
+    ['我們', '咱人'], // 咱＋人被當成「咱人」（農曆）這個詞條
+    ['被', '予伊'],
+    ['外殼', '粗糠'], // 釋義「稻穀脫下來的外殼」是在說它是哪一種外殼
+    ['日本', '日'], // 「日本」的例句同時用到日和本，是兩個詞一起說
+    ['情', '代誌'], // 那些例句的「代誌」是「事情」
+    ['話說', '俗語'], // 都是「俗話＋說」
+    ['個人', '這个'], // 都是「這個＋人」
+    ['曉得', '毋知'], // 例句都是「不曉得」
+    ['不舒服', '爽快'],
+    ['睡不著', '睏'],
+  ])('「%s」不補「%s」', (term, other) => {
+    expect((learned.get(term) ?? []).map((t) => han(t.entryId))).not.toContain(other);
+  });
+
+  test('一個華語詞最多補一種寫法', () => {
+    for (const [term, list] of learned) {
+      const written = new Set(list.filter((t) => t.kind === 'usage').map((t) => han(t.entryId)));
+      expect(written.size, term).toBeLessThanOrEqual(1);
+    }
+  });
 });
 
 test('考卷：例句一半統計、另一半考，第一名就是那一句用的詞條的比例', () => {
   const { plain: before, learned: after } = usageExam(source.moe, source.gloss);
   const rate = ([hits, times]: readonly number[]) => (hits ?? 0) / (times ?? 1);
   expect(after[1]).toBeGreaterThan(100_000);
-  // 2026-12-31 量到 41.4% → 50.3%
+  // 2026-12-31 量到 41.4% → 50.7%
   expect(rate(before)).toBeLessThan(0.42);
-  expect(rate(after)).toBeGreaterThanOrEqual(0.5);
+  expect(rate(after)).toBeGreaterThanOrEqual(0.505);
 });

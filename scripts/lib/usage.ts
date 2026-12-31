@@ -3,7 +3,7 @@
  * 「房子」的對應華語有房屋、厝，例句幾乎都用厝，所以先列厝。只數次數，不保存句子。
  */
 import { LongestMatch } from '../../src/core/longest.ts';
-import { searchText } from '../../src/core/text.ts';
+import { searchKey, searchText } from '../../src/core/text.ts';
 import type { ExampleRow, MoeData } from '../adapters/types.ts';
 import { usedEntries } from './lexicon.ts';
 
@@ -12,11 +12,18 @@ export const USAGE = {
   ahead: 2,
   /** 而且至少要有幾句：詞目和這個華語詞寫法相同的（「建議」的建議）一句就夠，其他的要三句 */
   least: { same: 1, other: 3 },
-  /** 對應華語只是包含這個華語詞的詞條（「小孩子」的囡仔 → 小孩），要在幾個例句裡出現才補進來 */
+  /** 辭典文字裡看得到這個華語詞的詞條（「給」→ 釋義是「給予」的予），要在幾個例句裡出現才補進來 */
   times: { word: 3, char: 10 },
-  /** 而且這個華語詞的例句裡，至少這個比例用的是它 */
+  /** 辭典文字裡看不到的（「別」→ 釋義只寫「不要」的莫），要這麼多句 */
+  unbacked: 20,
+  /** 而且這個華語詞還沒有連結解釋得了的例句裡，至少這個比例用的是它 */
   share: 0.5,
+  /** 辭典文字裡看不到的，這個比例還要是它平常出現機會的幾倍 */
+  lift: 10,
 };
+
+/** 否定的字。「不舒服」包含「舒服」，意思卻相反，這種不算辭典文字裡看得到 */
+const NEGATION = /[不沒無非未別莫勿甭免毋袂]/u;
 
 export interface TermUsage {
   /** 詞條 → 幾個例句這樣用 */
@@ -25,8 +32,8 @@ export interface TermUsage {
   added: number[];
 }
 
-/** 華語詞 → 有連結的詞條；gloss 表示這個華語詞就是它的對應華語 */
-export type Links = ReadonlyMap<string, ReadonlyMap<number, { gloss: boolean }>>;
+/** 華語詞 → 有連結的詞條；gloss 表示這個華語詞就是它的對應華語，sense 是出現在第幾個釋義（0 是沒有） */
+export type Links = ReadonlyMap<string, ReadonlyMap<number, { gloss: boolean; sense: number }>>;
 
 /** 一句華語翻譯裡查得到的華語詞，最長的優先 */
 export function mandarinWords(text: string, known: LongestMatch): Set<string> {
@@ -40,30 +47,70 @@ export function mandarinWords(text: string, known: LongestMatch): Set<string> {
   return words;
 }
 
-/** 對應華語包含這個華語詞的詞條：「給予」「小孩子」「疲累」 */
-function widerLinks(links: Links): Map<string, Set<number>> {
-  const wider = new Map<string, Set<number>>();
+/**
+ * 辭典文字裡看得到這個華語詞的詞條：對應華語或釋義的短語包含它（「給予」的予 → 給、「小孩子」的囡仔 → 小孩）。
+ * 多出來的字有否定的不算；前面是「的」的也不算，那是在說它是哪一種
+ * （粗糠的釋義「稻穀脫下來的外殼」不表示粗糠就是外殼）。
+ */
+function backedLinks(links: Links): Map<string, Set<number>> {
+  const backed = new Map<string, Set<number>>();
   for (const [term, entries] of links) {
-    const glossed = [...entries].filter(([, link]) => link.gloss).map(([entryId]) => entryId);
-    if (glossed.length === 0) continue;
+    const stated = [...entries]
+      .filter(([, link]) => link.gloss || link.sense > 0)
+      .map(([entryId]) => entryId);
+    if (stated.length === 0) continue;
     const chars = [...term];
     for (let from = 0; from < chars.length; from++) {
       for (let to = from + 1; to <= chars.length; to++) {
         if (to - from === chars.length) continue;
         const part = chars.slice(from, to).join('');
-        if (!links.has(part)) continue;
-        const known = wider.get(part) ?? new Set<number>();
-        wider.set(part, known);
-        for (const entryId of glossed) known.add(entryId);
+        const rest = chars.slice(0, from).join('') + chars.slice(to).join('');
+        if (!links.has(part) || NEGATION.test(rest) || chars[from - 1] === '的') continue;
+        const known = backed.get(part) ?? new Set<number>();
+        backed.set(part, known);
+        for (const entryId of stated) known.add(entryId);
       }
     }
   }
-  return wider;
+  return backed;
+}
+
+/** 這個詞條的寫法或這個華語詞有沒有否定的字 */
+const negative = (text: string) => NEGATION.test(text);
+
+/** 一句華語翻譯裡查得到的華語詞（最長的優先），連同每一處前後各一個字 */
+function wordsWithNeighbours(chars: readonly string[], known: LongestMatch): Map<string, [string, string][]> {
+  const words = new Map<string, [string, string][]>();
+  for (let at = 0; at < chars.length; ) {
+    const length = known.at(chars, at);
+    if (length > 0) {
+      const word = chars.slice(at, at + length).join('');
+      words.set(word, [...(words.get(word) ?? []), [chars[at - 1] ?? '', chars[at + length] ?? '']]);
+    }
+    at += length || 1;
+  }
+  return words;
+}
+
+/** 最常出現的那一個字，沒有就是空字串 */
+function commonest(chars: readonly string[]): string {
+  const tally = new Map<string, number>();
+  for (const char of chars) if (char !== '') tally.set(char, (tally.get(char) ?? 0) + 1);
+  let best = '';
+  for (const [char, count] of tally) if (count > (tally.get(best) ?? 0)) best = char;
+  return best;
 }
 
 /**
- * 逐句數：這個華語詞的例句裡，每個詞條出現在幾句。
- * 詞條自己名下的例句不算，否則每個詞條都有幾句；對應華語只是包含的詞條，要這一句裡沒有別的連結解釋得了才算。
+ * 逐句數：這個華語詞的例句裡，每個詞條出現在幾句。詞條自己名下的例句不算，否則每個詞條都有幾句。
+ * 還沒有連結的詞條要不要補進來，看「這個華語詞的連結都沒用上」的句子。同一句裡別的華語詞已經連到它的，
+ * 分不出是在說哪一個，兩邊都不算（「一件事情」斷成「件事＋情」，那個「代誌」是「事情」，不是「情」）：
+ * - 辭典文字裡看得到的（backedLinks），剩下的句子過半用它、而且夠多句（USAGE.times）就補；
+ * - 辭典文字裡看不到的（「別」→ 莫，釋義只寫「不要」），句數要多得多（USAGE.unbacked），
+ *   這個華語詞自己裡面的字連得到的也不算（「很多」的濟是「多」），否定要一致，
+ *   而且拿掉最常接在前面或後面的那個字以後仍然成立（「話說」→ 俗語其實是「俗話＋說」）。
+ * 寫法只是某個已經連結的詞條多幾個字的，要比那個詞條更常用才補（見 compound）。
+ * 兩個以上寫法不同的詞條都過半，是要幾個台語詞一起說（「日本」＝日＋本），都不補。
  */
 export function exampleUsage(
   moe: MoeData,
@@ -71,39 +118,110 @@ export function exampleUsage(
   examples: readonly ExampleRow[] = moe.examples,
 ): Map<string, TermUsage> {
   const known = new LongestMatch(links);
-  const wider = widerLinks(links);
+  const backed = backedLinks(links);
+  /** 華語詞 → 詞條 → 幾句；counts 是有連結的，any 是還沒有連結的 */
   const counts = new Map<string, Map<number, number>>();
+  const any = new Map<string, Map<number, number>>();
+  /** 只數這個華語詞的連結都沒用上的句子：inside 是只有它自己裡面的字連得到的，loose 是完全沒有別的華語詞連到的 */
+  const inside = new Map<string, Map<number, number>>();
   const loose = new Map<string, Map<number, number>>();
-  const seen = new Map<string, number>();
+  /** 這些句子裡用到了、卻分不出是不是在說這個華語詞的：rival 是別的華語詞連得到的，taken 是任何一段連得到的 */
+  const rival = new Map<string, Map<number, number>>();
+  const taken = new Map<string, Map<number, number>>();
+  /** 華語詞 → 它的連結都沒用上的每一句：是哪個詞條名下的、用了哪些詞條、這個華語詞前後的字 */
+  const open = new Map<string, { owner: number; used: ReadonlySet<number>; around: [string, string][] }[]>();
+  /** 詞條 → 出現在幾句（不算自己名下的）、名下有幾句 */
+  const heard = new Map<number, number>();
+  const owned = new Map<number, number>();
+  let sentences = 0;
+  const bump = <K>(tally: Map<K, number>, key: K) => tally.set(key, (tally.get(key) ?? 0) + 1);
   const add = (table: Map<string, Map<number, number>>, term: string, entryId: number) => {
     const tally = table.get(term) ?? new Map<number, number>();
     table.set(term, tally);
-    tally.set(entryId, (tally.get(entryId) ?? 0) + 1);
+    bump(tally, entryId);
   };
   for (const [example, used] of usedEntries(moe, examples)) {
-    for (const term of mandarinWords(example.mandarin, known)) {
-      seen.set(term, (seen.get(term) ?? 0) + 1);
+    sentences++;
+    bump(owned, example.entryId);
+    for (const entryId of used) if (entryId !== example.entryId) bump(heard, entryId);
+    const chars = [...searchText(example.mandarin)];
+    /** 這一句裡每一段查得到的華語詞（不只最長的）連到的詞條 */
+    const claimed = new Map<number, string[]>();
+    for (let at = 0; at < chars.length; at++) {
+      for (const length of known.lengths(chars, at)) {
+        const part = chars.slice(at, at + length).join('');
+        for (const entryId of links.get(part)?.keys() ?? []) {
+          claimed.set(entryId, [...(claimed.get(entryId) ?? []), part]);
+        }
+      }
+    }
+    for (const [term, around] of wordsWithNeighbours(chars, known)) {
       const linked = links.get(term);
       let explained = false;
-      for (const entryId of linked?.keys() ?? []) {
-        if (!used.has(entryId)) continue;
+      for (const entryId of used) {
+        if (!linked?.has(entryId)) continue;
         explained = true;
         if (entryId !== example.entryId) add(counts, term, entryId);
       }
-      if (explained) continue;
-      for (const entryId of wider.get(term) ?? []) {
-        if (used.has(entryId) && entryId !== example.entryId && !linked?.has(entryId))
-          add(loose, term, entryId);
+      if (!explained) open.set(term, [...(open.get(term) ?? []), { owner: example.entryId, used, around }]);
+      for (const entryId of used) {
+        if (entryId === example.entryId || linked?.has(entryId)) continue;
+        add(any, term, entryId);
+        if (explained) continue;
+        const by = claimed.get(entryId) ?? [];
+        add(by.every((part) => term.includes(part)) ? inside : rival, term, entryId);
+        add(by.length === 0 ? loose : taken, term, entryId);
       }
     }
   }
 
+  const hanOf = (entryId: number) => searchKey(moe.entries.get(entryId)?.han ?? '');
   const usage = new Map<string, TermUsage>();
-  for (const term of new Set([...counts.keys(), ...loose.keys()])) {
-    const sentences = seen.get(term) ?? 1;
+  for (const term of new Set([...counts.keys(), ...inside.keys()])) {
     const times = [...term].length > 1 ? USAGE.times.word : USAGE.times.char;
-    const enough = [...(loose.get(term) ?? [])]
-      .filter(([, count]) => count >= times && count / sentences >= USAGE.share)
+    /** 這個華語詞的連結都沒用上的句子裡，不在這個詞條名下的 */
+    const others = (entryId: number) => (open.get(term) ?? []).filter(({ owner }) => owner !== entryId);
+    /**
+     * 寫法只是某個已經連結的詞條多幾個字的（讀冊 ⊃ 冊、咱人 ⊃ 咱），例句裡要比那個詞條更常這樣用才補：
+     * 「事」的例句用代誌的遠比單用代的多；「書」的例句多半單用冊，讀冊是「讀書」，不是「書」
+     */
+    const linked = [...(links.get(term)?.keys() ?? [])].map((entryId) => [hanOf(entryId), entryId] as const);
+    const compound = (entryId: number) => {
+      const han = hanOf(entryId);
+      const times = any.get(term)?.get(entryId) ?? 0;
+      return linked.some(
+        ([known, id]) =>
+          known !== '' && han !== known && han.includes(known) && (counts.get(term)?.get(id) ?? 0) >= times,
+      );
+    };
+    const stated = [...(inside.get(term) ?? [])].filter(
+      ([entryId, count]) =>
+        backed.get(term)?.has(entryId) &&
+        count >= times &&
+        count / (others(entryId).length - (rival.get(term)?.get(entryId) ?? 0)) >= USAGE.share &&
+        !compound(entryId),
+    );
+    const unstated = [...(loose.get(term) ?? [])].filter(([entryId, count]) => {
+      if (backed.get(term)?.has(entryId) || count < USAGE.unbacked) return false;
+      const rows = others(entryId);
+      const share = count / (rows.length - (taken.get(term)?.get(entryId) ?? 0));
+      const usual = (heard.get(entryId) ?? 0) / (sentences - (owned.get(entryId) ?? 0));
+      if (share < USAGE.share || share < USAGE.lift * usual) return false;
+      // 「曉得」的例句都是「不曉得」，所以對到「毋知」
+      if (compound(entryId) || negative(term) !== negative(hanOf(entryId))) return false;
+      const using = rows.filter(({ used }) => used.has(entryId));
+      return [0, 1].every((side) => {
+        const usual = commonest(using.flatMap(({ around }) => around.map((pair) => pair[side] ?? '')));
+        if (usual === '') return true;
+        const rest = rows.filter(({ around }) => around.every((pair) => pair[side] !== usual));
+        const still = rest.filter(({ used }) => used.has(entryId)).length;
+        return rest.length >= USAGE.least.other && still / rest.length >= USAGE.share / 2;
+      });
+    });
+    const picked = [...stated, ...unstated];
+    const single = new Set(picked.map(([entryId]) => hanOf(entryId))).size === 1;
+    const enough = (single ? picked : [])
+      .map(([entryId]) => [entryId, any.get(term)?.get(entryId) ?? 0] as const)
       .sort(([, a], [, b]) => b - a);
     const tally = counts.get(term) ?? new Map<number, number>();
     for (const [entryId, count] of enough) tally.set(entryId, count);
