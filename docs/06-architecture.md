@@ -73,6 +73,7 @@ scripts/
   check-live.ts      從外面檢查正式服務：每小時監控、部署後檢查
   check-moe.ts       比對教育部官方檔有沒有更新
   report-issue.sh    把排程檢查的結果開成 issue
+  check-idle.sh      專案太久沒有更動、排程快要被 GitHub 停用時提醒
   release.sh         新版上線後發布 GitHub Release
 data/
   sources/           教育部官方檔快照（在版控內）、其他來源的清單（檔案不進版控）

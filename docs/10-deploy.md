@@ -136,7 +136,7 @@ GitHub 每小時從外面檢查一次正式服務（`.github/workflows/monitor.y
 - 每一項失敗後，隔 20 秒、60 秒各再試一次，還是不行才算故障。
 - 故障時開一則標籤為「線上監控」的 issue，指派給專案擁有者，GitHub 會依個人的通知設定寄信或推播。已經有一則開著就不重複開；恢復後自動關閉。
 - 檢查不登入、不送任何查詢內容，不碰任何使用者的資料。`/healthz` 由伺服器自己用對照表的第一列查一次辭典資料庫，再讀一列帳號資料庫（P50）。所以查得出「服務停了、詞表載不起來、辭典資料庫或帳號資料庫不能用、登入設定壞了」，issue 裡會寫是哪一部分；查不出「某個工具的答案不對」。
-- GitHub 的排程可能延後幾分鐘到幾十分鐘，忙的時候也可能跳過一次。公開專案連續 60 天沒有任何更動，[排程會自動停用](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)，要到 Actions 頁面重新啟用。
+- GitHub 的排程可能延後幾分鐘到幾十分鐘，忙的時候也可能跳過一次。公開專案連續 60 天沒有任何更動，[排程會自動停用](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)，停了不會通知，要到 Actions 頁面重新啟用。所以滿 45 天沒有新的提交時，監控會開一則標籤為「排程提醒」的 issue（`scripts/check-idle.sh`），合併任何一個更新就會重新起算、issue 自動關閉。
 
 收到通知時，先在自己的電腦跑一次：
 
