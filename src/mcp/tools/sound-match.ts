@@ -69,6 +69,7 @@ function formatCandidate(c: Candidate): string {
   return formatBrief(c, [`命中讀音：${reading}　${how}　信心：${CONFIDENCE[c.confidence]}`]);
 }
 
+const UNSURE = '把握不高。知道意思的話，填 hint 再查一次會準很多。';
 const UNHINTED = '沒有填 hint，排序沒有考慮意思，第一個不一定是對的詞：請對照釋義，挑意思與句子相符的。';
 
 export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof output>> = {
@@ -130,7 +131,11 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
       syllables: s.syllables,
       candidates: s.candidates.map(candidate),
     }));
-    const meta = present.meta(result.more);
+    const unsure = candidates.length > 0 && candidates.every((c) => c.confidence === 'low');
+    // 沒看過的寫法只看聲音時，第一名有三成是別的詞（docs/08-testing.md「沒看過的寫法」）。
+    // 有些 AI 工具只看結構化資料，所以提醒也放進 meta.notice
+    const advice = candidates.length === 0 || table_match || hint ? '' : unsure ? UNSURE : UNHINTED;
+    const meta = present.meta(result.more, advice);
 
     const sections: string[] = [`把「${query}」理解成 ${read.interpretedAs}。`];
     if (table_match) {
@@ -152,10 +157,7 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
     if (!table_match && segmentation) {
       sections.push('也可能是多個詞相連。以下是切開的猜測，同音字很多，請依意思挑選：', ...chunks);
     }
-    const unsure = candidates.length > 0 && candidates.every((c) => c.confidence === 'low');
-    if (unsure && !table_match && !hint) sections.push('把握不高。知道意思的話，填 hint 再查一次會準很多。');
-    // 沒看過的寫法只看聲音時，第一名有三成是別的詞（docs/08-testing.md「沒看過的寫法」）
-    else if (candidates.length > 0 && !table_match && !hint) sections.push(UNHINTED);
+    if (advice) sections.push(advice);
     const listed = [...candidates, ...(segmentation ?? []).flatMap((s) => s.candidates)];
     sections.push(formatFooter(meta, listed));
 
