@@ -2,6 +2,8 @@
  * 連續單字的聲音檢查：「蕭想」的「蕭」「想」各自都是詞目，合起來卻是「數想」的借音。
  * 規格：docs/05-tools.md 第 4 節。
  */
+import type { BorrowedTarget } from './borrowed.ts';
+import type { QuerySyllable } from './distance.ts';
 import type { HanziReader } from './hanzi.ts';
 import type { Matcher, Near } from './match.ts';
 
@@ -19,6 +21,10 @@ export interface SinglesContext {
   readonly matcher: Matcher;
   readonly hanzi: HanziReader;
   readonly singles: Singles;
+  /** 單字對照表：嘸 → 毋、無 */
+  readonly borrowed: { readonly targets: ReadonlyMap<string, readonly BorrowedTarget[]> };
+  /** 對照表裡這個字代替的正字怎麼唸 */
+  usualReadings(char: string): QuerySyllable[];
   /** 詞條在例句裡出現幾次 */
   frequency(owner: number): number;
 }
@@ -76,7 +82,11 @@ const MAX_DISTANCE = 0.15;
 /** 距離每多 1 扣幾分 */
 const DISTANCE_WEIGHT = 20;
 /** 「是這個詞」要比「剛好是幾個單字」合理多少倍（對數）才回報 */
-export const MIN_SCORE = 8;
+const MIN_SCORE = 8.05;
+/** 片段裡有辭典查不到的字時，本來就不是正字的寫法，門檻可以低一些 */
+const MIN_SCORE_UNKNOWN = 6;
+/** 「剛好是幾個單字」裡，照單字對照表換成正字的字扣幾分：寫成借音比直接寫正字少見 */
+const BORROWED_COST = 2;
 const MAX_HITS = 3;
 /** 一次最多比對幾個不同的片段 */
 const MAX_FRAGMENTS = 20000;
@@ -103,8 +113,9 @@ export class SingleRuns {
     const found: SoundAlike[] = [];
     for (let from = 0; from < chars.length; from++) {
       for (let to = from + MIN_CHARS; to <= Math.min(chars.length, from + MAX_CHARS); to++) {
-        if (!known.slice(from, to).includes(true)) continue;
-        const best = this.match(chars.slice(from, to), folded.slice(from, to));
+        const inside = known.slice(from, to);
+        if (!inside.includes(true)) continue;
+        const best = this.match(chars.slice(from, to), folded.slice(from, to), !inside.includes(false));
         if (best) found.push({ from, to, ...best });
       }
     }
@@ -116,14 +127,19 @@ export class SingleRuns {
     return kept;
   }
 
-  /** 這幾個字合起來像哪個詞；folded 是經過 searchText 的字 */
-  match(chars: readonly string[], folded: readonly string[]): { score: number; hits: Near[] } | null {
+  /** 這幾個字合起來像哪個詞；folded 是經過 searchText 的字，known 是每個字都是詞目 */
+  match(
+    chars: readonly string[],
+    folded: readonly string[],
+    known: boolean,
+  ): { score: number; hits: Near[] } | null {
     const { singles } = this.#context;
     const key = folded.join('');
     if (singles.seen.has(key)) return null;
-    const apart = folded.reduce((sum, char) => sum + singles.alone(char), 0);
+    const least = known ? MIN_SCORE : MIN_SCORE_UNKNOWN;
+    const apart = folded.reduce((sum, char) => sum + this.#alone(char), 0);
     // 最常用的詞還能扣幾分：扣到 0 的不必比對聲音
-    const spare = singles.topWord - apart - MIN_SCORE;
+    const spare = singles.topWord - apart - least;
     if (spare <= 0) return null;
     let result = this.#fragments.get(key);
     if (result !== undefined) return result;
@@ -131,12 +147,31 @@ export class SingleRuns {
       this.skipped = true;
       return null;
     }
-    result = this.#compare(chars, apart, Math.min(MAX_DISTANCE * chars.length, spare / DISTANCE_WEIGHT));
+    result = this.#compare(
+      chars,
+      apart,
+      Math.min(MAX_DISTANCE * chars.length, spare / DISTANCE_WEIGHT),
+      least,
+    );
     this.#fragments.set(key, result);
     return result;
   }
 
-  #compare(chars: readonly string[], apart: number, limit: number): { score: number; hits: Near[] } | null {
+  /** 這個字單獨成詞的機率；也可能是單字借音，「我ㄟ」是「我＋的」，不是「母的」 */
+  #alone(char: string): number {
+    const { singles, borrowed } = this.#context;
+    return (borrowed.targets.get(char) ?? []).reduce(
+      (best, { han }) => Math.max(best, singles.alone(han) - BORROWED_COST),
+      singles.alone(char),
+    );
+  }
+
+  #compare(
+    chars: readonly string[],
+    apart: number,
+    limit: number,
+    least: number,
+  ): { score: number; hits: Near[] } | null {
     const { singles, matcher } = this.#context;
     const tables = chars.map((char) => this.#table(char)).filter((table) => table !== null);
     if (tables.length < chars.length) return null;
@@ -146,7 +181,7 @@ export class SingleRuns {
     for (const hit of matcher.near(tables, limit + 1e-9)) {
       if (first.some((at, i) => hit.syllables[at] !== hit.syllables[i])) continue;
       const score = singles.word(this.#context.frequency(hit.owner)) - DISTANCE_WEIGHT * hit.distance - apart;
-      if (score > (best.get(hit.owner)?.score ?? MIN_SCORE)) best.set(hit.owner, { score, hit });
+      if (score > (best.get(hit.owner)?.score ?? least)) best.set(hit.owner, { score, hit });
     }
     const ranked = [...best.values()].sort((a, b) => b.score - a.score || a.hit.owner - b.hit.owner);
     const [top] = ranked;
@@ -158,7 +193,8 @@ export class SingleRuns {
     if (table === undefined) {
       const { hanzi, matcher } = this.#context;
       // 這裡的字多半本來就是正字，不把 ㄣ、ㄥ 讀成 ng：「紅毛城」的「毛城」會變成「眠床」
-      const [first, ...others] = hanzi.read(char, false).map((reading) => matcher.table(reading));
+      const readings = [...hanzi.read(char, false), ...this.#context.usualReadings(char)];
+      const [first, ...others] = readings.map((reading) => matcher.table(reading));
       table = first ? first.map((d, i) => others.reduce((min, o) => Math.min(min, o[i] ?? min), d)) : null;
       if (this.#tables.size >= this.#limits.tables) this.#tables.clear();
       this.#tables.set(char, table);

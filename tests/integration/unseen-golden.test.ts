@@ -77,5 +77,5 @@ test('整段檢查：建議正確、有標出來但建議不同、完全沒標',
     if (inside.some((f) => f.found === q && f.suggestions.some((s) => s.han === want))) correct++;
     else if (inside.length > 0) partial++;
   }
-  expect([correct, partial, cases.length - correct - partial]).toEqual([25, 26, 34]);
+  expect([correct, partial, cases.length - correct - partial]).toEqual([30, 20, 35]);
 });

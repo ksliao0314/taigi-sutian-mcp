@@ -121,7 +121,8 @@ export function singleWords(
       for (let to = from + MIN_CHARS; to <= Math.min(chars.length, from + MAX_CHARS); to++) {
         const fragment = chars.slice(from, to);
         const key = fragment.join('');
-        if (lexicon.byHan(key).length === 0 && runs.match(fragment, fragment)) seen.add(key);
+        const known = fragment.every((char) => lexicon.byHan(char).length > 0);
+        if (lexicon.byHan(key).length === 0 && runs.match(fragment, fragment, known)) seen.add(key);
       }
     }
   }
