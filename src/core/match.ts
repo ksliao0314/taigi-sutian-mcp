@@ -105,7 +105,6 @@ export class Matcher {
   readonly #tables = new Map<string, Float64Array>();
   readonly #preference: Preference | null;
 
-  /** words 會走兩遍：先數各有幾個，再填進去 */
   constructor(
     syllables: readonly Syllable[],
     words: Iterable<Word>,
@@ -124,8 +123,19 @@ export class Matcher {
       return index;
     });
 
+    // 先抄成一欄一個陣列，知道各種音節數有幾個之後再分組：不必為每個讀法留一個物件
+    const owners: number[] = [];
+    const readings: number[] = [];
+    const lengths: number[] = [];
+    const sounds: number[] = [];
     const counts = new Map<number, number>();
-    for (const word of words) counts.set(word.syllables.length, (counts.get(word.syllables.length) ?? 0) + 1);
+    for (const { owner, reading, syllables: ids } of words) {
+      owners.push(owner);
+      readings.push(reading);
+      lengths.push(ids.length);
+      for (const id of ids) sounds.push(id);
+      counts.set(ids.length, (counts.get(ids.length) ?? 0) + 1);
+    }
     for (const [length, count] of counts) {
       this.#buckets.set(length, {
         length,
@@ -135,15 +145,17 @@ export class Matcher {
       });
       counts.set(length, 0);
     }
-    for (const { owner, reading, syllables: ids } of words) {
-      const w = counts.get(ids.length) ?? 0;
-      const bucket = this.#buckets.get(ids.length);
-      if (!bucket) continue;
-      bucket.owners[w] = owner;
-      bucket.readings[w] = reading;
-      bucket.syllables.set(ids, w * ids.length);
-      counts.set(ids.length, w + 1);
-    }
+    let at = 0;
+    lengths.forEach((length, i) => {
+      const w = counts.get(length) ?? 0;
+      const bucket = this.#buckets.get(length);
+      if (!bucket) return;
+      bucket.owners[w] = owners[i] ?? 0;
+      bucket.readings[w] = readings[i] ?? 0;
+      for (let k = 0; k < length; k++) bucket.syllables[w * length + k] = sounds[at + k] ?? 0;
+      at += length;
+      counts.set(length, w + 1);
+    });
   }
 
   /** query：每個音節一組可能的讀法。mandarin：是否為華語諧音字。 */

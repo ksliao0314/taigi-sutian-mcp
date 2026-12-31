@@ -25,7 +25,7 @@
   "secrets": { "required": ["GOOGLE_CLIENT_SECRET", "ACCOUNT_KEY"] },
 
   // 詞表與說明頁當成文字打包，第一次用到時才解析
-  "rules": [{ "type": "Text", "globs": ["**/*.json"], "fallthrough": false }],
+  "rules": [{ "type": "Text", "globs": ["**/*.json", "**/*.tsv"], "fallthrough": false }],
 
   "d1_databases": [
     {

@@ -356,6 +356,7 @@ CREATE INDEX ext_mandarin ON ext_entry(mandarin);
 | `build/taigi.sqlite` | 上述全部資料表 | 測試、本機執行 |
 | `build/d1/*.sql` | 同樣內容的匯入指令，分批 | 匯入 D1 |
 | `build/lexicon.json` | 詞條編號、詞目、類型排序值、常用度、分類、各讀法（原文、種類、文白註記、音節序號）、對應華語、釋義；音節總表；異用字；俗寫對照表；單字在例句裡單獨成詞的次數（`singles`）；單字對照表與前後字的統計（`borrowed`）；`scan` 模式也檢查的異用字與單字借音寫法（`spelled`，3,840 個）；對照表裡華語的聲母、韻母各對到台語的哪些音（`sounds`） | 打包進程式，供以音找字與正字檢查在記憶體內比對（不讀資料庫） |
+| `build/extended.tsv` | 擴充詞庫，一行一個詞（格式見 `src/core/extended.ts`） | 打包進程式，供以音找字 |
 | `build/hanzi-pinyin.json` | 常用漢字 → 華語拼音（含多音字的前兩個讀音，第一個帶聲調） | 打包進程式，供諧音字比對 |
 | `build/report.json` | 各表筆數、解析失敗清單、對不上的關聯數、對應華語的對應率 | 建置驗證 |
 

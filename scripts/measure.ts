@@ -65,7 +65,7 @@ async function measure(dir: string): Promise<Report> {
   const read = (name: string) => readFileSync(join(dir, name), 'utf8');
   const lexiconText = read('lexicon.json');
   const pinyinText = read('hanzi-pinyin.json');
-  const extendedText = existsSync(join(dir, 'extended.json')) ? read('extended.json') : null;
+  const extendedText = existsSync(join(dir, 'extended.tsv')) ? read('extended.tsv') : null;
   const files = (await heap()) - before;
 
   // 和雲端的進入點一樣，用到才載入
@@ -78,7 +78,7 @@ async function measure(dir: string): Promise<Report> {
       return lexicon;
     },
     get extended() {
-      if (extendedText !== null) extended ??= new ExtendedLexicon(JSON.parse(extendedText));
+      if (extendedText !== null) extended ??= new ExtendedLexicon(extendedText);
       return extended ?? null;
     },
     entryUrlTemplate: DEFAULT_ENTRY_URL,

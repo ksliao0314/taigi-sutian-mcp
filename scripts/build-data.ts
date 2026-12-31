@@ -1,5 +1,5 @@
 /**
- * 來源檔 → build/taigi.sqlite、build/lexicon.json（記憶體詞表）、build/extended.json（擴充詞庫的詞表）、
+ * 來源檔 → build/taigi.sqlite、build/lexicon.json（記憶體詞表）、build/extended.tsv（擴充詞庫的詞表）、
  * build/hanzi-pinyin.json（漢字的華語拼音）、build/report.json 與 build/site.json（說明頁，另在 build/site/ 放一份方便打開來看）。
  *
  * 環境變數：
@@ -12,6 +12,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { packExtended } from '../src/core/extended.ts';
 import { surveyTerms } from '../src/core/mandarin.ts';
 import { searchKey, searchText } from '../src/core/text.ts';
 import { SERVER_INFO } from '../src/mcp/server.ts';
@@ -344,8 +345,8 @@ export function build({
   const lexicon = buildLexicon(moe, gloss, terms, variants, single.singles, pinyin);
   const lexiconText = JSON.stringify(lexicon);
   writeFileSync(join(options.outDir, 'lexicon.json'), lexiconText);
-  const extraFile = join(options.outDir, 'extended.json');
-  const extraText = options.includeExtended ? JSON.stringify(buildExtended(extended)) : null;
+  const extraFile = join(options.outDir, 'extended.tsv');
+  const extraText = options.includeExtended ? packExtended(buildExtended(extended)) : null;
   const candidateFile = join(options.outDir, 'variant-candidates.csv');
   const candidates = findCandidates(extended, moe, gloss, variants);
   if (extraText) {

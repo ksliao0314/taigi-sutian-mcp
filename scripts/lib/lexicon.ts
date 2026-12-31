@@ -253,7 +253,7 @@ export function usualReadings(moe: MoeData, examples = moe.examples): LexiconFil
 }
 
 /**
- * 擴充詞庫的記憶體詞表 extended.json。與教育部詞條相同的不放；同一來源裡漢字與讀音都相同的併成一筆，
+ * 擴充詞庫的記憶體詞表，寫成 extended.tsv（格式見 src/core/extended.ts）。與教育部詞條相同的不放；同一來源裡漢字與讀音都相同的併成一筆，
  * 兩個來源都有的只留前一個來源的。
  */
 export function buildExtended(extended: readonly [ExtendedSource, ExtendedData][]): ExtendedFile {

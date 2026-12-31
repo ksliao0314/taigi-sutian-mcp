@@ -112,14 +112,13 @@ export interface Variant {
 }
 
 /** 每個讀法一個 */
-function wordsOf(entries: readonly RawEntry[]): Iterable<Word> {
-  return {
-    *[Symbol.iterator]() {
-      for (const [owner, [, , , , , readings]] of entries.entries()) {
-        for (const [reading, [, , , , syllables]] of readings.entries()) yield { owner, reading, syllables };
-      }
-    },
-  };
+function* wordsOf(entries: readonly RawEntry[]): Generator<Word> {
+  for (let owner = 0; owner < entries.length; owner++) {
+    const readings = entries[owner]?.[5] ?? [];
+    for (let reading = 0; reading < readings.length; reading++) {
+      yield { owner, reading, syllables: readings[reading]?.[4] ?? [] };
+    }
+  }
 }
 
 function without(words: ReadonlyMap<string, unknown>, excluded: readonly string[]): Map<string, unknown> {
