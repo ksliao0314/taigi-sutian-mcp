@@ -86,6 +86,8 @@ test('把回答拆成一題一份；回答裡的程式碼區塊與空行照樣�
     answer: '改好了：\n```\n1\n這件事你毋通亂講\n```',
     tools: 'mcp__x__taigi_check_text：1 次',
   });
+  const repeated = parseAnswers('=== A1 ===\n毋通\n=== A1 工具 ===\n無\n=== A1 ===\n（見上）');
+  expect(repeated.get('A1')).toEqual({ answer: '毋通\n（見上）', tools: '無' });
   expect(answers.get('A2')).toEqual({ answer: '沒有要改的', tools: '無' });
 });
 

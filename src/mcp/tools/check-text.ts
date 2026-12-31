@@ -37,7 +37,8 @@ const input = inputObject({
       error: `text 太長，上限 ${MAX_CHARS.toLocaleString('en-US')} 個字元。請分段送。`,
     })
     .meta({
-      description: '純文字，或 SRT、WebVTT 字幕檔的完整內容',
+      description:
+        '要檢查的文字，一句一行。字幕檔只送文字行就好，不必附序號與時間碼：每句字幕寫成一行、順序不變，回傳的行號就是第幾句。整份 SRT、WebVTT 也收',
       minLength: 1,
       maxLength: MAX_CHARS,
     }),
@@ -159,6 +160,7 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
   title: '檢查台語用字',
   description:
     '檢查一段文字或字幕檔裡的台語用字，找出借音字（如「母湯」）與其他非教育部推薦的寫法，列出可能的正字、辭典出處與前後文。只提建議，不會改你的文字，也不會動時間碼。' +
+    '字幕檔只要送文字行（每句一行、順序不變、不要漏），不必附序號與時間碼，可以少送七成的字；回傳的行號就是第幾句。' +
     '文字大部分是華語、偶爾夾台語時用預設的 scan 模式；整段都是台語時用 taigi 模式。\n' +
     '這個工具只比對字面與聲音，不懂句子的意思，要不要改由你判斷。規矩：\n' +
     '1. 每一處都先讀整句再決定，high 也一樣。high 是這串字很少有別的意思；medium 請核對；low 是也可能是一般華語或別的詞。also_mandarin 為 true 表示華語也這樣寫，不管信心是哪一級，那句話是用台語講的才改，整句是華語就列為不確定、讓使用者決定。其他的台語詞夾在華語句子裡也要改，看的是那個詞。\n' +

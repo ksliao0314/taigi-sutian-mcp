@@ -64,7 +64,9 @@ export function parseAnswers(text: string): Map<string, Answer> {
   for (let i = 0; i + 2 < parts.length; i += 3) {
     const id = String(parts[i]);
     const answer = answers.get(id) ?? { answer: '', tools: '' };
-    answer[parts[i + 1] ? 'tools' : 'answer'] = String(parts[i + 2]).trim();
+    const field = parts[i + 1] ? 'tools' : 'answer';
+    // 有時答完又補一段同樣的標題（「見上」），使用者看到的是全部，所以接起來，不讓後面的蓋掉前面的
+    answer[field] = `${answer[field]}\n${String(parts[i + 2]).trim()}`.trim();
     answers.set(id, answer);
   }
   return answers;
