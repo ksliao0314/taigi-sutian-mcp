@@ -29,6 +29,13 @@ export class LongestMatch {
     return 0;
   }
 
+  /** 從 at 開始收錄的每一個詞各有幾個字，由長到短 */
+  *lengths(chars: readonly string[], at: number): Generator<number> {
+    for (const length of this.#lengths.get(chars[at] ?? '') ?? []) {
+      if (at + length <= chars.length && this.#words.has(chars.slice(at, at + length).join(''))) yield length;
+    }
+  }
+
   /** 有沒有兩個字以上的詞以這兩個字開頭 */
   begins(first: string | undefined, second: string | undefined): boolean {
     if (!this.#beginnings) {
