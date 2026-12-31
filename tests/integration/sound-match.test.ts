@@ -169,6 +169,20 @@ describe('意思提示', () => {
     expect((await match({ query: '俗拉', hint: '膽小' })).text).not.toContain(advice);
     expect((await match({ query: '母湯' })).text).not.toContain(advice);
   });
+
+  test('沒有提示時，提醒排序沒有考慮意思', async () => {
+    const reminder = '第一個不一定是對的詞';
+    const plain = await match({ query: '度估' });
+    // 只看聲音排第一的是別的詞
+    expect(plain.data.candidates[0].han).toBe('豬哥');
+    expect(plain.text).toContain(reminder);
+    const hinted = await match({ query: '度估', hint: '打瞌睡' });
+    expect(hinted.data.candidates[0].han).toBe('盹龜');
+    expect(hinted.text).not.toContain(reminder);
+    // 對照表有的寫法不需要提醒；把握不高時已經有另一句
+    expect((await match({ query: '母湯' })).text).not.toContain(reminder);
+    expect((await match({ query: '俗拉' })).text).not.toContain(reminder);
+  });
 });
 
 describe('切成多個詞', () => {
