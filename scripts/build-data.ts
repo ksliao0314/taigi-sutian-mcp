@@ -125,7 +125,6 @@ function writeDatabase(
   const schema = (file: string) => readFileSync(join(ROOT, 'scripts', file), 'utf8');
   db.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA page_size = 4096;');
   db.exec(schema('schema.sql'));
-  if (gloss) db.exec(schema('schema-gloss.sql'));
 
   type Value = string | number | null;
   const inserter = (table: string, columns: number) => {

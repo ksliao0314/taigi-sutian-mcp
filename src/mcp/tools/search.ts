@@ -101,7 +101,6 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         `「${query}」太短，搜尋釋義與例句至少要連續兩個字。只查一個字時，請把 scope 設為 headword（詞目）或 mandarin（華語）。`,
       );
     }
-    const present = await presenter(context);
     const { hits, surveyed, total, extendedTotal, extendedFrom, relaxed } = await context.store.search({
       query,
       scope,
@@ -109,6 +108,8 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       offset,
       includeExtended: include_extended,
     });
+    // 來源資料在搜尋的第一次往返時已經一起讀進來
+    const present = await presenter(context);
     const entries = new Map(
       (await context.store.getEntries(hits.flatMap((h) => h.id ?? []))).map((e) => [e.id, e]),
     );

@@ -118,21 +118,28 @@ export interface SearchResult {
   relaxed: string[];
 }
 
+export interface Meta {
+  dataVersion: string;
+  sources: ReadonlyMap<string, Source>;
+}
+
 /** 每個方法都標明讀取列數的上限，由 tests/integration/store.test.ts 檢查。 */
 export interface DictStore {
   /** 依傳入的編號順序回傳；不存在的編號略過。讀取列數：編號數 × 5 ＋ 對應華語筆數。 */
   getEntries(ids: readonly number[]): Promise<Entry[]>;
-  /** 詞目的查詢鍵完全相同的詞條，依固定排序。讀取列數：limit ＋ 1。 */
-  findByHan(key: string, limit: number): Promise<number[]>;
-  /** 教育部異用字的查詢鍵完全相同的詞條。讀取列數：limit ＋ 1。 */
-  findByHanVariant(key: string, limit: number): Promise<number[]>;
-  /** 任一讀音的鍵完全相同的詞條。讀取列數：前 limit 個詞條在這個鍵下的讀音數。 */
-  findByReading(key: string, tonal: boolean, limit: number): Promise<number[]>;
+  /**
+   * 詞目的查詢鍵完全相同的詞條，依固定排序；一個都沒有時，才列教育部異用字相同的。各至多 limit 個，一次往返。
+   * 讀取列數：詞條數 × 4 ＋ 對應華語筆數 ＋ 幾列收尾。
+   */
+  findByHan(key: string, limit: number): Promise<{ same: Entry[]; variants: Entry[] }>;
+  /** 任一讀音的鍵完全相同的詞條，至多 limit 個，一次往返。讀取列數：同上，詞條數改為讀音數。 */
+  findByReading(by: 'tonal' | 'toneless', key: string, limit: number): Promise<Entry[]>;
   /** 擴充詞庫裡查詢鍵完全相同的詞；建置時沒有納入則一律是空的。讀取列數：至多 61。 */
   findExtended(by: ExtendedKey, key: string): Promise<ExtendedHit[]>;
   /** 華語詞（對應華語或釋義裡的短語）完全相同的詞條；沒有時改用去掉「很」「了」的說法。讀取列數：至多 limit × 7。 */
   findByMandarin(term: string, limit: number): Promise<number[]>;
   /** 讀取列數：至多 3,000。 */
   search(query: SearchQuery): Promise<SearchResult>;
-  meta(): Promise<{ dataVersion: string; sources: ReadonlyMap<string, Source> }>;
+  /** 資料版本與來源。第一次查別的資料時就會一起讀進來，所以排在查詢之後呼叫，不會多一次往返。 */
+  meta(): Promise<Meta>;
 }

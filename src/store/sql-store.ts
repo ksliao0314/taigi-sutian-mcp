@@ -9,6 +9,7 @@ import type {
   ExtendedHit,
   ExtendedKey,
   MatchedIn,
+  Meta,
   SearchHit,
   SearchQuery,
   SearchResult,
@@ -107,6 +108,40 @@ const TEXT_SQL: Record<Field, string> = {
         CROSS JOIN example x ON x.entry_id = j.value WHERE x.mandarin IS NOT NULL`,
 };
 
+/** 挑出詞條的查詢，要有 id 與 ord（排在第幾）兩欄；接著在同一次往返裡讀這些詞條的內容 */
+interface Picking {
+  sql: string;
+  params: readonly SqlValue[];
+}
+const pickIds = (ids: readonly number[]): Picking => ({
+  sql: 'SELECT j.value AS id, j.key AS ord FROM json_each(?1) j',
+  params: [JSON.stringify(ids)],
+});
+const PICK_HAN = 'SELECT id, ord FROM entry WHERE han_key = ?1 ORDER BY ord LIMIT ?2';
+/** 有詞目就這樣寫時不查異用字 */
+const PICK_HAN_VARIANT = `SELECT entry_id AS id, ord FROM han_variant
+  WHERE han_key = ?1 AND NOT EXISTS (SELECT 1 FROM entry WHERE han_key = ?1)
+  GROUP BY ord ORDER BY ord LIMIT ?2`;
+/** 同一個詞條可能有兩個讀音去調後相同，用 GROUP BY 併成一筆 */
+const PICK_READING = {
+  tonal: 'SELECT entry_id AS id, ord FROM reading WHERE key_tonal = ?1 GROUP BY ord ORDER BY ord LIMIT ?2',
+  toneless:
+    'SELECT entry_id AS id, ord FROM reading WHERE key_toneless = ?1 GROUP BY ord ORDER BY ord LIMIT ?2',
+};
+/** 一個挑出詞條的查詢 → 讀內容的兩個查詢 */
+const contentStatements = ({ sql, params }: Picking): Statement[] => [
+  {
+    sql: `SELECT p.ord AS ord, d.data AS data FROM (${sql}) p CROSS JOIN entry_doc d ON d.entry_id = p.id`,
+    params,
+  },
+  {
+    sql: `SELECT m.entry_id AS id, m.term AS text, m.seq AS seq FROM (${sql}) p
+          CROSS JOIN mandarin_gloss m ON m.entry_id = p.id`,
+    params,
+  },
+];
+const SOURCES: Statement = { sql: 'SELECT * FROM source', params: [] };
+
 const normalize = (field: Field, text: string) => (field === 'han' ? searchKey(text) : searchText(text));
 const isPosting = (row: SqlRow): Posting => ({ id: Number(row.id), ord: Number(row.ord) });
 
@@ -137,92 +172,67 @@ interface Ranked {
 
 export class SqlDictStore implements DictStore {
   readonly #runner: SqlRunner;
-  #meta: { dataVersion: string; sources: ReadonlyMap<string, Source> } | undefined;
+  #meta: Meta | undefined;
 
   constructor(runner: SqlRunner) {
     this.#runner = runner;
   }
 
-  async #query(sql: string, ...params: SqlValue[]): Promise<SqlRow[]> {
-    const [rows] = await this.#runner.batch([{ sql, params }]);
-    return rows ?? [];
+  /** 每次讀資料庫都經過這裡。還沒讀過來源資料時，附在第一次往返裡一起讀 */
+  async #batch(statements: readonly Statement[]): Promise<SqlRow[][]> {
+    if (this.#meta) return this.#runner.batch(statements);
+    const results = await this.#runner.batch([...statements, SOURCES]);
+    // 只留住讀到的結果，不留住進行中的查詢：失敗時下次會重試，也不會跨請求等待
+    this.#meta = readMeta(results.pop() ?? []);
+    return results;
   }
 
-  /** 只留住讀到的結果，不留住進行中的查詢：失敗時下次會重試，也不會跨請求等待 */
+  /** 先查別的再呼叫，就不必多一次往返 */
   async meta() {
-    this.#meta ??= await this.#loadMeta();
+    if (!this.#meta) await this.#batch([]);
+    if (!this.#meta) throw new Error('source table is empty');
     return this.#meta;
   }
 
-  async #loadMeta() {
-    const sources = new Map<string, Source>();
-    for (const row of await this.#query('SELECT * FROM source')) {
-      sources.set(String(row.id), {
-        id: String(row.id),
-        name: String(row.name),
-        license: String(row.license),
-        licenseUrl: String(row.license_url),
-        upstream: String(row.upstream),
-        version: String(row.version),
-        isMoe: row.is_moe === 1,
-      });
-    }
-    return { dataVersion: `moe@${sources.get('moe')?.version ?? ''}`, sources };
-  }
-
-  /** 建置時關閉對應華語，就沒有這個來源與資料表 */
-  async #hasGloss(): Promise<boolean> {
-    return (await this.meta()).sources.has('moe-gloss');
+  /** 挑出詞條並讀內容，一次往返。每個查詢各回傳一組，依各自的順序 */
+  async #entries(...picks: Picking[]): Promise<Entry[][]> {
+    const results = await this.#batch(picks.flatMap(contentStatements));
+    return picks.map((_, i) => {
+      const [docs = [], terms = []] = results.slice(2 * i);
+      // 在這裡排序：交給資料庫排的話，D1 會把每一列多算一次
+      const mandarin = groupTexts([...terms].sort((a, b) => Number(a.seq) - Number(b.seq)));
+      return [...docs]
+        .sort((a, b) => Number(a.ord) - Number(b.ord))
+        .map(({ data }) => {
+          const doc = JSON.parse(String(data)) as EntryDoc;
+          return { ...doc, mandarin: mandarin.get(doc.id) ?? [] };
+        });
+    });
   }
 
   async getEntries(ids: readonly number[]): Promise<Entry[]> {
     if (ids.length === 0) return [];
-    const list = JSON.stringify(ids);
-    const [docs = [], terms = []] = await this.#runner.batch([
-      {
-        sql: 'SELECT d.data AS data FROM json_each(?1) j CROSS JOIN entry_doc d ON d.entry_id = j.value',
-        params: [list],
-      },
-      ...((await this.#hasGloss()) ? [{ sql: TEXT_SQL.gloss, params: [list] }] : []),
-    ]);
-    // 在這裡排序：交給資料庫排的話，D1 會把每一列多算一次
-    const mandarin = groupTexts([...terms].sort((a, b) => Number(a.seq) - Number(b.seq)));
-    const entries = new Map<number, Entry>();
-    for (const row of docs) {
-      const doc = JSON.parse(String(row.data)) as EntryDoc;
-      entries.set(doc.id, { ...doc, mandarin: mandarin.get(doc.id) ?? [] });
-    }
-    return ids.flatMap((id) => entries.get(id) ?? []);
+    const [entries = []] = await this.#entries(pickIds(ids));
+    return entries;
   }
 
-  async findByHan(key: string, limit: number): Promise<number[]> {
-    const rows = await this.#query('SELECT id FROM entry WHERE han_key = ? ORDER BY ord LIMIT ?', key, limit);
-    return rows.map((r) => Number(r.id));
-  }
-
-  async findByHanVariant(key: string, limit: number): Promise<number[]> {
-    const rows = await this.#query(
-      'SELECT entry_id AS id FROM han_variant WHERE han_key = ? GROUP BY ord ORDER BY ord LIMIT ?',
-      key,
-      limit,
+  async findByHan(key: string, limit: number) {
+    const params = [key, limit];
+    const [same = [], variants = []] = await this.#entries(
+      { sql: PICK_HAN, params },
+      { sql: PICK_HAN_VARIANT, params },
     );
-    return rows.map((r) => Number(r.id));
+    return { same, variants };
   }
 
-  async findByReading(key: string, tonal: boolean, limit: number): Promise<number[]> {
-    // 同一個詞條可能有兩個讀音去調後相同，用 GROUP BY 併成一筆
-    const column = tonal ? 'key_tonal' : 'key_toneless';
-    const rows = await this.#query(
-      `SELECT entry_id AS id FROM reading WHERE ${column} = ? GROUP BY ord ORDER BY ord LIMIT ?`,
-      key,
-      limit,
-    );
-    return rows.map((r) => Number(r.id));
+  async findByReading(by: 'tonal' | 'toneless', key: string, limit: number): Promise<Entry[]> {
+    const [entries = []] = await this.#entries({ sql: PICK_READING[by], params: [key, limit] });
+    return entries;
   }
 
   async findByMandarin(term: string, limit: number): Promise<number[]> {
     const terms = [searchText(term.trim()), ...simpler(term)];
-    const [found = []] = await this.#runner.batch([termStatement(terms, limit)]);
+    const [found = []] = await this.#batch([termStatement(terms, limit)]);
     const rows = found.map(isTermRow);
     const match = terms.find((t) => rows.some((r) => r.term === t));
     return rows
@@ -232,14 +242,13 @@ export class SqlDictStore implements DictStore {
   }
 
   async findExtended(by: ExtendedKey, key: string): Promise<ExtendedHit[]> {
-    const [rows = []] = await this.#runner.batch([extendedStatement(by, key)]);
+    const [rows = []] = await this.#batch([extendedStatement(by, key)]);
     return groupExtended(rows);
   }
 
   async search(options: SearchQuery): Promise<SearchResult> {
     const { query, scope, limit, offset, includeExtended } = options;
-    const hasGloss = await this.#hasGloss();
-    const fields = FIELDS_OF_SCOPE[scope].filter((f) => hasGloss || f !== 'gloss');
+    const fields = FIELDS_OF_SCOPE[scope];
     const byMandarin = scope === 'mandarin' || scope === 'all';
 
     const trimmed = query.trim();
@@ -288,7 +297,7 @@ export class SqlDictStore implements DictStore {
     // 改用別的說法時，對應華語也找包含那個說法的：「很累」→「累」→ 對應華語是「疲累」的忝
     const wider = relaxed.flatMap((term) => planFields(['gloss'], term));
     const { matches, complete } = await this.#containing(
-      wider.length > 0 && hasGloss ? [...plans.filter(({ field }) => field !== 'gloss'), ...wider] : plans,
+      wider.length > 0 ? [...plans.filter(({ field }) => field !== 'gloss'), ...wider] : plans,
       common,
     );
     for (const [field, postings] of matches) {
@@ -358,7 +367,7 @@ export class SqlDictStore implements DictStore {
           ]
         : []),
     ];
-    const results = statements.length > 0 ? await this.#runner.batch(statements) : [];
+    const results = statements.length > 0 ? await this.#batch(statements) : [];
     const next = () => results.shift() ?? [];
     const terms = wanted.byMandarin ? next().map(isTermRow) : [];
     const surveys = wanted.byMandarin ? groupSurveyed(next()) : new Map<string, SurveyedWord[]>();
@@ -373,7 +382,7 @@ export class SqlDictStore implements DictStore {
   async #byPieces(query: string): Promise<{ terms: string[]; rows: TermRow[] }> {
     const candidates = pieces(query);
     if (candidates.length === 0) return { terms: [], rows: [] };
-    const [found = []] = await this.#runner.batch([termStatement(candidates, PIECE_ROWS)]);
+    const [found = []] = await this.#batch([termStatement(candidates, PIECE_ROWS)]);
     const rows = found.map(isTermRow);
     const terms = split(query, new Set(rows.map((r) => r.term)));
     return {
@@ -398,7 +407,7 @@ export class SqlDictStore implements DictStore {
       const [first = '', second] = [...grams].sort((a, b) => frequency(a) - frequency(b));
       return (second && frequency(first) > 0 ? [first, second] : [first]).map((gram) => ({ field, gram }));
     });
-    const postings = await this.#runner.batch(
+    const postings = await this.#batch(
       lookups.map(({ field, gram }) => ({
         sql: 'SELECT entry_id AS id, ord FROM gram WHERE field = ? AND gram = ? ORDER BY ord LIMIT ?',
         params: [field, gram, POSTING_ROWS],
@@ -439,7 +448,7 @@ export class SqlDictStore implements DictStore {
   /** 各欄位、各詞條的原文 */
   async #texts(wanted: readonly { field: Field; ids: number[] }[]): Promise<Map<number, string[]>[]> {
     if (wanted.length === 0) return [];
-    const results = await this.#runner.batch(
+    const results = await this.#batch(
       wanted.map(({ field, ids }) => ({ sql: TEXT_SQL[field], params: [JSON.stringify(ids)] })),
     );
     return results.map(groupTexts);
@@ -469,6 +478,25 @@ export class SqlDictStore implements DictStore {
       };
     });
   }
+}
+
+function readMeta(rows: readonly SqlRow[]): Meta | undefined {
+  if (rows.length === 0) return undefined;
+  const sources = new Map(
+    rows.map((row): [string, Source] => [
+      String(row.id),
+      {
+        id: String(row.id),
+        name: String(row.name),
+        license: String(row.license),
+        licenseUrl: String(row.license_url),
+        upstream: String(row.upstream),
+        version: String(row.version),
+        isMoe: row.is_moe === 1,
+      },
+    ]),
+  );
+  return { dataVersion: `moe@${sources.get('moe')?.version ?? ''}`, sources };
 }
 
 /** 一個欄位要怎麼找：正規化過的查詢字串，和拿來查索引的字組 */

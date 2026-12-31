@@ -26,10 +26,8 @@ export async function checkHealth(
     const target = variant?.targets[0];
     if (!target) throw new Error('empty lexicon');
     part = 'dictionary';
-    const [{ dataVersion }, [entry]] = await Promise.all([
-      deps.store.meta(),
-      deps.store.getEntries([target.entryId]),
-    ]);
+    const [entry] = await deps.store.getEntries([target.entryId]);
+    const { dataVersion } = await deps.store.meta();
     if (!entry || searchKey(entry.han) !== searchKey(target.han)) throw new Error('data mismatch');
     part = 'accounts';
     await deps.pingAccounts();

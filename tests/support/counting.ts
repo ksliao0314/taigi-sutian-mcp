@@ -15,12 +15,24 @@ export class CountingRunner implements SqlRunner {
   async batch(statements: readonly Statement[]): Promise<SqlRow[][]> {
     this.roundTrips++;
     const results = await this.#inner.batch(statements);
+    /** 挑出詞條再讀內容的查詢（sql-store.ts 的 contentStatements），剛才挑中幾個詞條 */
+    let picked = 0;
     statements.forEach(({ sql, params }, i) => {
       this.statements.add(sql);
+      const found = results[i]?.length ?? 0;
       // 符合的列，加上範圍掃描收尾的一列；以編號清單查詢時，每個編號另計清單本身與收尾各一列
       const lists = sql.split('json_each').length - 1;
-      const ids = lists > 0 ? (JSON.parse(String(params[0])) as unknown[]).length : 0;
-      this.rows += (results[i]?.length ?? 0) + (lists > 0 ? 2 * ids * lists : 1);
+      if (lists > 0) {
+        this.rows += found + 2 * lists * (JSON.parse(String(params[0])) as unknown[]).length;
+      } else if (sql.includes(' entry_doc ')) {
+        picked = found;
+        this.rows += picked + 1 + found;
+      } else if (sql.includes(') p')) {
+        // 每個詞條的對應華語各收尾一次
+        this.rows += picked + 1 + picked + found;
+      } else {
+        this.rows += found + 1;
+      }
     });
     return results;
   }

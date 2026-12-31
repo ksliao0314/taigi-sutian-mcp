@@ -91,14 +91,12 @@ async function byId({ store }: ToolContext, query: string): Promise<Found> {
 async function byHan(context: ToolContext, query: string, limit: number): Promise<Found> {
   const { store } = context;
   const key = searchKey(query);
-  const same = await store.getEntries(await store.findByHan(key, MAX_LIMIT));
+  const { same, variants } = await store.findByHan(key, MAX_LIMIT + 1);
   // 查詢鍵把「台」「臺」視為同一字：寫法真的相同的優先，沒有才用另一種寫法的
   const exact = same.filter((e) => hanKey(e.han) === hanKey(query));
   if (exact.length > 0) return found({ official: exact }, 'exact', limit);
   if (same.length > 0) return found({ official: same }, 'han_variant', limit);
-
-  const ids = await store.findByHanVariant(key, limit + 1);
-  if (ids.length > 0) return found({ official: await store.getEntries(ids) }, 'han_variant', limit);
+  if (variants.length > 0) return found({ official: variants }, 'han_variant', limit);
 
   // 到這裡才取詞表：讀一次 context.lexicon 就會載入整份，直接查得到的詞用不到它
   const variant = context.lexicon.variants.get(bareText(query));
@@ -123,10 +121,8 @@ async function byReading({ store }: ToolContext, query: string, limit: number): 
     ['toneless', keyToneless(syllables)] as const,
   ];
   for (const [by, key] of keys) {
-    const ids = await store.findByReading(key, by === 'tonal', limit + 1);
-    if (ids.length > 0) {
-      return found({ official: await store.getEntries(ids) }, by === 'tonal' ? 'exact' : 'toneless', limit);
-    }
+    const official = await store.findByReading(by, key, limit + 1);
+    if (official.length > 0) return found({ official }, by === 'tonal' ? 'exact' : 'toneless', limit);
   }
   for (const [by, key] of keys) {
     const extended = await store.findExtended(by, key);
@@ -199,7 +195,6 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
   input,
   output,
   async run({ query, detail, limit }, context) {
-    const present = await presenter(context);
     const byNumber = /^\p{Nd}+$/u.test(query);
     const han = hasHan(query);
     const { official, extended, match, more, variant } = byNumber
@@ -207,6 +202,8 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       : han
         ? await byHan(context, query, limit)
         : await byReading(context, query, limit);
+    // 來源資料在上面第一次查詢時已經一起讀進來
+    const present = await presenter(context);
 
     const matched_variant = match === 'han_variant' || match === 'colloquial_spelling' ? query : null;
     const results = [

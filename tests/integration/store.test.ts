@@ -78,7 +78,7 @@ describe('取詞條', () => {
 
 describe('以詞目與讀音找詞條', () => {
   test('依固定排序（類型、常用度、編號）', async () => {
-    const ids = await store.findByReading('kau', false, 50);
+    const ids = (await store.findByReading('toneless', 'kau', 50)).map((e) => e.id);
     const expected = all(
       'SELECT DISTINCT e.id, e.ord FROM reading r JOIN entry e ON e.id = r.entry_id WHERE key_toneless = ? ORDER BY e.ord LIMIT 50',
       'kau',
@@ -86,11 +86,30 @@ describe('以詞目與讀音找詞條', () => {
     expect(ids).toEqual(expected.map((r) => r.id));
   });
 
-  test('異用字', async () => {
-    const [row] = all(
-      'SELECT entry_id, han_key FROM han_variant WHERE han_key NOT IN (SELECT han_key FROM entry) LIMIT 1',
+  test('異用字，只在沒有詞目這樣寫時才列', async () => {
+    const isHeadword = new Set(all('SELECT han_key FROM entry').map((r) => r.han_key));
+    const owners = Map.groupBy(
+      all('SELECT DISTINCT entry_id, han_key, ord FROM han_variant ORDER BY ord'),
+      (r) => String(r.han_key),
     );
-    expect(await store.findByHanVariant(String(row?.han_key), 5)).toContain(row?.entry_id);
+    for (const [key, rows] of [...owners].filter((_, i) => i % 5 === 0)) {
+      const { same, variants } = await store.findByHan(key, 21);
+      expect(same.length > 0, key).toBe(isHeadword.has(key));
+      expect(
+        variants.map((e) => e.id),
+        key,
+      ).toEqual(same.length > 0 ? [] : rows.map((r) => r.entry_id));
+    }
+  });
+
+  test('找詞條與讀內容一次往返，剛啟動時也一樣', async () => {
+    const cold = new SqlDictStore(runner);
+    const { same } = await cold.findByHan('毋通', 21);
+    expect(same.map((e) => [e.han, e.mandarin])).toEqual([['毋通', ['不可', '不要']]]);
+    expect((await cold.meta()).dataVersion).toMatch(/^moe@/);
+    expect(runner.roundTrips).toBe(1);
+    await cold.findByReading('tonal', 'm7-thang1', 6);
+    expect(runner.roundTrips).toBe(2);
   });
 });
 
@@ -204,18 +223,24 @@ describe('讀取列數上限', () => {
       Number(r.entry_id),
     );
     await store.getEntries(ids);
-    // 查詞的預算是 200 列（docs/06-architecture.md 第 6 節），找編號最多用掉 44 列
     expect(runner.rows).toBeLessThanOrEqual(156);
   });
 
   test('以詞目、異用字、讀音查詢', async () => {
     const [worst] = all('SELECT key_toneless AS k FROM reading GROUP BY 1 ORDER BY count(*) DESC LIMIT 1');
-    await store.findByReading(String(worst?.k), false, 21);
-    expect(runner.rows).toBeLessThanOrEqual(43);
-    runner.reset();
-    await store.findByHan('仔', 21);
-    await store.findByHanVariant('仔', 21);
-    expect(runner.rows).toBeLessThanOrEqual(44);
+    await store.findByReading('toneless', String(worst?.k), 21);
+    // 查詞的預算是 200 列（docs/06-architecture.md 第 6 節）
+    expect(runner.rows).toBeLessThanOrEqual(150);
+    let most = 0;
+    for (const { han_key } of all(
+      'SELECT DISTINCT han_key FROM entry UNION SELECT han_key FROM han_variant',
+    )) {
+      runner.reset();
+      await store.findByHan(String(han_key), 21);
+      most = Math.max(most, runner.rows);
+    }
+    console.info(`以漢字查詞讀取最多：${most} 列`);
+    expect(most).toBeLessThanOrEqual(100);
   });
 
   test('搜尋：最常見的字組與它們的組合', async () => {
@@ -251,7 +276,8 @@ describe('讀取列數上限', () => {
         .prepare(`EXPLAIN QUERY PLAN ${sql}`)
         .all()
         .map((r) => String(r.detail));
-      const scans = plan.filter((d) => /^SCAN (?!j\b)/.test(d));
+      // j 是傳進去的編號清單；p 是已經用索引挑出來、至多幾十筆的詞條
+      const scans = plan.filter((d) => /^SCAN (?![jp]\b)/.test(d));
       expect(scans, sql).toEqual([]);
     }
   });

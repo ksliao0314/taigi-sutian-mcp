@@ -257,7 +257,7 @@ test.skipIf(onWorker)('建置時關閉對應華語：華語範圍改搜釋義與
   const outDir = mkdtempSync(join(tmpdir(), 'taigi-'));
   const report = build({ outDir, includeMandarinGloss: false, includeExtended: false });
   expect(report.mandarin_gloss).toBeNull();
-  expect(report.tables).not.toHaveProperty('mandarin_gloss');
+  expect(report.tables.mandarin_gloss).toBe(0);
   const without = await connectTo(openSqliteStore(join(outDir, 'taigi.sqlite')));
   const { data } = await without.call('taigi_search', { query: '懷孕', scope: 'mandarin' });
   const found = data.results.find((r: Result) => r.han === '懷胎');

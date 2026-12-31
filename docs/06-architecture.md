@@ -104,9 +104,8 @@ docs/
 ```ts
 interface DictStore {
   getEntries(ids: number[]): Promise<Entry[]>;                             // 一次查詢，不逐筆
-  findByHan(key: string, limit: number): Promise<number[]>;                // 詞目
-  findByHanVariant(key: string, limit: number): Promise<number[]>;         // 教育部異用字
-  findByReading(key: string, tonal: boolean, limit: number): Promise<number[]>;
+  findByHan(key: string, limit: number): Promise<{ same: Entry[]; variants: Entry[] }>;  // 詞目；沒有時才看教育部異用字
+  findByReading(by: 'tonal' | 'toneless', key: string, limit: number): Promise<Entry[]>;
   findByMandarin(term: string, limit: number): Promise<number[]>;          // 華語詞完全相同，或去掉「很」「了」之後相同
   search(q: SearchQuery): Promise<{ hits: SearchHit[]; total: number | null }>;
   findExtended(q: ExtQuery): Promise<ExtEntry[]>;                           // M2
@@ -116,6 +115,8 @@ interface DictStore {
 
 - 所有查詢使用參數綁定，不拼接字串。
 - `getEntries` 一律取完整詞條：每個詞條讀 `entry_doc` 一列，對應華語（獨立來源）另查一次。要不要只回摘要由工具決定。
+- 找詞條與讀內容寫在同一次往返裡：正式環境的機房離資料庫遠時，一次往返要幾十到一百多毫秒，比查詢本身（不到 1 毫秒）久得多。直接查得到的詞只要一次往返。
+- 來源資料（`meta`）附在第一次查詢裡一起讀，之後留在記憶體。所以工具先查資料，再呼叫 `meta`。
 - 查詢邏輯寫在 `src/store/sql-store.ts`，D1 與 SQLite 檔共用，差別只在執行查詢的 `SqlRunner`。
 
 ## 4. 記憶體詞表

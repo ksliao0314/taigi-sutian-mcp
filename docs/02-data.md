@@ -59,7 +59,7 @@
 
 - 放在獨立的資料表 `mandarin_gloss`，帶自己的 `source_id`，不與辭典本文混在一起。
 - 回傳時標示為「對應華語」，並註明資料來源。
-- 提供建置開關 `INCLUDE_MANDARIN_GLOSS`（預設開）。關掉後整張表不建，`taigi_search` 的華語範圍改為只搜釋義與例句的華語翻譯。
+- 提供建置開關 `INCLUDE_MANDARIN_GLOSS`（預設開）。關掉後這張表是空的，`taigi_search` 的華語範圍改為只搜釋義與例句的華語翻譯。
 - **編號要重新對應**：ChhoeTaigi 用舊版編號，與官方檔的詞目編號不同。以「漢字＋主音讀」對回官方詞條；同字同音的詞條不只一個時（閣：樓房／又、再），再比詞目類型與舊版標的 (替)(文)(白)，否則兩個詞的意思會混在一起。實測 23,838 列有對應華語，對得上 23,746 列（99.6%），涵蓋 23,528 個官方詞條；主詞目 15,558 個裡有 14,465 個有對應華語。對不上的略過並寫進建置報告。
 
 ### 擴充詞庫
@@ -254,7 +254,7 @@ CREATE TABLE relation (
 );
 CREATE INDEX relation_entry ON relation(entry_id);
 
--- 對應華語（獨立來源，可整張不建）
+-- 對應華語（獨立來源，建置時可以不納入，表就是空的）
 CREATE TABLE mandarin_gloss (
   entry_id      INTEGER NOT NULL REFERENCES entry(id),
   term          TEXT NOT NULL,
