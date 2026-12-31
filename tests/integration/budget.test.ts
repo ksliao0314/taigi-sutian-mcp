@@ -34,7 +34,7 @@ test('各種呼叫都做過之後留住的記憶體', () => {
 
 test('只載入用得到的詞表', () => {
   expect(Object.fromEntries(report.calls.map(({ name, loaded }) => [name, loaded.join('、')]))).toEqual({
-    '查詞：漢字，查得到': 'lexicon',
+    '查詞：漢字，查得到': '',
     '查詞：拼音': '',
     '查詞：對照表的寫法': 'lexicon',
     '查詞：擴充詞庫的詞': 'lexicon',

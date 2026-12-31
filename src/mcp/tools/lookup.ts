@@ -88,7 +88,8 @@ async function byId({ store }: ToolContext, query: string): Promise<Found> {
 }
 
 /** 詞目 → 教育部異用字 → 俗寫對照表 → 擴充詞庫，前一層有結果就不往下 */
-async function byHan({ store, lexicon }: ToolContext, query: string, limit: number): Promise<Found> {
+async function byHan(context: ToolContext, query: string, limit: number): Promise<Found> {
+  const { store } = context;
   const key = searchKey(query);
   const same = await store.getEntries(await store.findByHan(key, MAX_LIMIT));
   // 查詢鍵把「台」「臺」視為同一字：寫法真的相同的優先，沒有才用另一種寫法的
@@ -99,7 +100,8 @@ async function byHan({ store, lexicon }: ToolContext, query: string, limit: numb
   const ids = await store.findByHanVariant(key, limit + 1);
   if (ids.length > 0) return found({ official: await store.getEntries(ids) }, 'han_variant', limit);
 
-  const variant = lexicon.variants.get(bareText(query));
+  // 到這裡才取詞表：讀一次 context.lexicon 就會載入整份，直接查得到的詞用不到它
+  const variant = context.lexicon.variants.get(bareText(query));
   if (variant) {
     // 正字由好幾個詞組成時（金拍謝 → 真＋歹勢），每個詞都要列，不受 limit 限制
     const official = await store.getEntries(variant.targets.map((t) => t.entryId));
