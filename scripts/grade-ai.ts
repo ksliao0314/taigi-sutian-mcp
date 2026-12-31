@@ -14,6 +14,8 @@ export interface Task {
   prompt: string;
   /** 答案裡都要出現；一項是陣列時，其中一個出現就算 */
   must: (string | string[])[];
+  /** 長的字幕用：回答裡要有一行同時寫著這個句數和這個寫法，才知道 AI 指的是對的那一句 */
+  must_lines?: [cue: number, word: string][];
   /** 答案裡不可以出現 */
   must_not: string[];
   note: string;
@@ -62,7 +64,9 @@ export function parseAnswers(text: string): Map<string, Answer> {
   for (let i = 0; i + 2 < parts.length; i += 3) {
     const id = String(parts[i]);
     const answer = answers.get(id) ?? { answer: '', tools: '' };
-    answer[parts[i + 1] ? 'tools' : 'answer'] = String(parts[i + 2]).trim();
+    const field = parts[i + 1] ? 'tools' : 'answer';
+    // 有時答完又補一段同樣的標題（「見上」），使用者看到的是全部，所以接起來，不讓後面的蓋掉前面的
+    answer[field] = `${answer[field]}\n${String(parts[i + 2]).trim()}`.trim();
     answers.set(id, answer);
   }
   return answers;
@@ -77,9 +81,24 @@ export function grade(task: Task, answer: Answer | undefined) {
   const missing = task.must
     .filter((item) => ![item].flat().some(has))
     .map((item) => [item].flat().join('／'));
+  const lines = text.split('\n');
+  const wanted = task.must_lines ?? [];
+  const elsewhere = wanted.filter(([cue, word]) => {
+    const number = new RegExp(`(?<!\\d)${cue}(?!\\d)`);
+    return !lines.some((line) => number.test(line) && line.includes(fold(word)));
+  });
+  missing.push(...elsewhere.map(([cue, word]) => `第 ${cue} 句 ${word}`));
   const forbidden = task.must_not.filter(has);
   const tools = [...new Set((answer?.tools ?? '').match(TOOL) ?? [])];
-  return { answered: text !== '', missing, forbidden, tools, ok: missing.length + forbidden.length === 0 };
+  return {
+    answered: text !== '',
+    missing,
+    forbidden,
+    tools,
+    ok: missing.length + forbidden.length === 0,
+    /** 要改的句子找到幾處 */
+    found: wanted.length - elsewhere.length,
+  };
 }
 
 function main(args: string[]): number {

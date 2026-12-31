@@ -172,7 +172,7 @@ describe.each([0, 1])('沒看過的正字例句，第 %i 半', (half) => {
       }
     }
     expect(total).toBeGreaterThan(6000);
-    // 基線：93.5% 與 95.0%
+    // 基線：92.8% 與 93.7%
     expect(found / total).toBeGreaterThanOrEqual(0.92);
   });
 });

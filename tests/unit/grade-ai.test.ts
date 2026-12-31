@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { grade, parseAnswers, prompts, type Task } from '../../scripts/grade-ai.ts';
+import { parseText } from '../../src/core/subtitle.ts';
 
 const tasks = JSON.parse(readFileSync('tests/ai/tasks.json', 'utf8')) as Task[];
 const task = (more: Partial<Task>): Task => ({
@@ -14,18 +15,38 @@ const task = (more: Partial<Task>): Task => ({
   ...more,
 });
 
-test('題目：編號不重複，每一題都有要核對的內容，六組各四題', () => {
+test('題目：編號不重複，每一題都有要核對的內容，八組各四題，另一組是兩份字幕檔', () => {
   expect(new Set(tasks.map((t) => t.id)).size).toBe(tasks.length);
   for (const t of tasks) {
     expect(t.prompt.trim(), t.id).not.toBe('');
-    expect(t.must.length, t.id).toBeGreaterThan(0);
+    expect(t.must.length + (t.must_lines?.length ?? 0), t.id).toBeGreaterThan(0);
     expect(
       t.must.flat().every((word) => word.trim() !== ''),
       t.id,
     ).toBe(true);
   }
   const sizes = [...Map.groupBy(tasks, (t) => t.group).values()].map((list) => list.length);
-  expect(sizes).toEqual([4, 4, 4, 4, 4, 4]);
+  expect(sizes).toEqual([4, 4, 4, 4, 4, 4, 4, 4, 2]);
+});
+
+test('字幕檔的題目：要改的那一句真的還沒改', () => {
+  for (const { id, prompt, must_lines = [] } of tasks) {
+    const cues = new Map(parseText(prompt, 'srt').lines.map(({ cue, chars }) => [cue, chars.join('')]));
+    for (const [cue, word] of must_lines) {
+      expect(cues.get(cue), `${id} 第 ${cue} 句`).toBeTruthy();
+      expect(prompt, id).not.toContain(word);
+    }
+  }
+});
+
+test('要指對是第幾句：同一行裡有句數，也有正字', () => {
+  const t = task({ must_lines: [[9, '歹勢']] });
+  const ok = (answer: string) => grade(t, { answer, tools: '' }).ok;
+  expect(ok('| 9 | 拍謝 | 歹勢 |')).toBe(true);
+  expect(ok('第9句：拍謝 → 歹勢')).toBe(true);
+  expect(ok('第 19 句：拍謝 → 歹勢')).toBe(false);
+  expect(ok('第 9 句\n拍謝 → 歹勢')).toBe(false);
+  expect(grade(t, undefined)).toMatchObject({ ok: false, found: 0, missing: ['第 9 句 歹勢'] });
 });
 
 test('每一組一份題目：不透露答案，說明回答的格式', () => {
@@ -65,6 +86,8 @@ test('把回答拆成一題一份；回答裡的程式碼區塊與空行照樣�
     answer: '改好了：\n```\n1\n這件事你毋通亂講\n```',
     tools: 'mcp__x__taigi_check_text：1 次',
   });
+  const repeated = parseAnswers('=== A1 ===\n毋通\n=== A1 工具 ===\n無\n=== A1 ===\n（見上）');
+  expect(repeated.get('A1')).toEqual({ answer: '毋通\n（見上）', tools: '無' });
   expect(answers.get('A2')).toEqual({ answer: '沒有要改的', tools: '無' });
 });
 

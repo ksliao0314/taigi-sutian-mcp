@@ -4,7 +4,7 @@
  */
 import { OAuthError, OAuthProvider } from '@cloudflare/workers-oauth-provider';
 import { createMcpHandler } from '@modelcontextprotocol/server';
-import extendedText from '#data/extended.json';
+import extendedText from '#data/extended.tsv';
 import pinyinText from '#data/hanzi-pinyin.json';
 import lexiconText from '#data/lexicon.json';
 import siteText from '#data/site.json';
@@ -66,11 +66,11 @@ function createService(env: Env) {
       return loadLexicon();
     },
     get extended() {
-      extended ??= new ExtendedLexicon(JSON.parse(extendedText));
+      extended ??= new ExtendedLexicon(extendedText);
       return extended;
     },
     entryUrlTemplate: env.ENTRY_URL_TEMPLATE ?? DEFAULT_ENTRY_URL,
-    record: ({ tool, outcome, error, size }: ToolEvent) => count(env, tool, outcome, error, size),
+    record: ({ tool, outcome, error, size, time }: ToolEvent) => count(env, tool, outcome, error, size, time),
     admit: (points) => admit(env, accounts, code, points),
   });
   const mcp = createMcpHandler(({ authInfo }) => createServer(context(String(authInfo?.extra?.account))), {

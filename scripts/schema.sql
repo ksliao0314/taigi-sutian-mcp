@@ -81,6 +81,15 @@ CREATE TABLE relation (
 );
 CREATE INDEX relation_entry ON relation(entry_id);
 
+-- 對應華語：獨立來源。INCLUDE_MANDARIN_GLOSS 關閉時是空的，查詢就不必先問有沒有這張表。
+CREATE TABLE mandarin_gloss (
+  entry_id      INTEGER NOT NULL REFERENCES entry(id),
+  seq           INTEGER NOT NULL,
+  term          TEXT NOT NULL,
+  source_id     TEXT NOT NULL REFERENCES source(id)
+);
+CREATE INDEX mandarin_gloss_entry ON mandarin_gloss(entry_id);
+
 -- 每個詞條的完整內容（JSON，結構見 src/store/types.ts 的 EntryDoc）。
 -- 由上面各表組成，文字相同；查詞條時每筆只讀一列。
 CREATE TABLE entry_doc (
@@ -124,6 +133,19 @@ CREATE TABLE dialect_term (
   entry_id      INTEGER NOT NULL REFERENCES entry(id),
   term          TEXT NOT NULL,
   PRIMARY KEY (entry_id, term)
+) WITHOUT ROWID;
+
+-- 「詞彙比較」工作表裡，一個華語詞的每一種說法，含不是詞目的；漢字與羅馬字照原文。
+-- 同一個華語詞的各種說法，越多腔調這樣說的 seq 越小
+CREATE TABLE dialect_word (
+  term_key      TEXT NOT NULL,
+  seq           INTEGER NOT NULL,
+  term          TEXT NOT NULL,
+  han           TEXT NOT NULL,
+  tl            TEXT NOT NULL,    -- 最多腔調用的讀音
+  dialects      INTEGER NOT NULL, -- 十個腔調裡有幾個這樣說
+  is_headword   INTEGER NOT NULL,
+  PRIMARY KEY (term_key, seq)
 ) WITHOUT ROWID;
 
 -- 擴充詞庫：非教育部用字。每列一個讀音；readings 是同一筆資料的全部讀音（JSON 字串陣列）。

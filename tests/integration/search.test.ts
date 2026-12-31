@@ -87,11 +87,39 @@ describe('用華語找台語', () => {
     ['看醫生', '看醫生', '看醫生'], // 對應華語沒有這個詞
     ['清明節', '清明', '清明節'],
     ['么子', '屘囝', '么兒、么子'], // 表裡一格寫了兩個說法
-    ['兩百八', '兩百八', undefined], // 不是詞目，不列
   ])('「詞彙比較」也查得到：%s', async (query, han, snippet) => {
     const { data } = await search(query, { scope: 'mandarin' });
-    if (snippet === undefined) expect(data.meta.notice).not.toContain('辭典調查過');
-    else expect(data.results[0]).toMatchObject({ han, matched_in: 'mandarin', snippet });
+    expect(data.results[0]).toMatchObject({ han, matched_in: 'mandarin', snippet });
+  });
+
+  test.each([
+    // 最多腔調用的說法不是詞目：附羅馬字並標明
+    ['曬太陽', '：曝日頭（pha̍k-ji̍t-thâu，不是詞目） 9 個、曝日 1 個。'],
+    ['打雷', '：霆雷（tân-luî，不是詞目） 8 個、霆雷公 4 個。'],
+    // 每一種說法都不是詞目
+    ['辣椒醬', '辭典調查過十個腔調怎麼說「辣椒醬」：'],
+    // 假名對到用羅馬字當詞目的詞條；寫法就是羅馬字時不重複
+    ['啤酒', '：麥仔酒 10 個、bì-lù 9 個、'],
+    ['玩偶', 'o-lín-gió（不是詞目） 4 個'],
+    // 只差在附註的分開說；太多種時只列前幾種
+    ['去世', '「去世」：死去 9 個'],
+    ['去世', '，另外還有 7 種說法。'],
+  ])('十個腔調的每一種說法都說，不是詞目的標明：%s %s', async (query, sentence) => {
+    const { data, text } = await search(query, { scope: 'mandarin', limit: 1 });
+    expect(data.meta.notice).toContain(sentence);
+    expect(text).toContain(sentence);
+  });
+
+  test('十個腔調怎麼說：翻頁不重複說，改用別的說法找時說的是那個說法', async () => {
+    expect((await search('聊天', { offset: 5 })).data.meta.notice).not.toContain('辭典調查過');
+    expect((await search('生病了')).data.meta.notice).toContain('怎麼說「生病」');
+    expect((await search('聊天', { scope: 'headword' })).data.meta.notice).not.toContain('辭典調查過');
+  });
+
+  test('調查過、但沒有詞條的華語詞：不當成借音字', async () => {
+    const { data } = await search('兩百八十', { scope: 'mandarin' });
+    expect(data.meta.notice).toContain('怎麼說「兩百八十」');
+    expect(data.meta.notice).not.toContain('借音字');
   });
 
   test('「詞彙比較」的漢字和詞目相同、讀音不同時，不當成同一個詞', async () => {
@@ -229,7 +257,7 @@ test.skipIf(onWorker)('建置時關閉對應華語：華語範圍改搜釋義與
   const outDir = mkdtempSync(join(tmpdir(), 'taigi-'));
   const report = build({ outDir, includeMandarinGloss: false, includeExtended: false });
   expect(report.mandarin_gloss).toBeNull();
-  expect(report.tables).not.toHaveProperty('mandarin_gloss');
+  expect(report.tables.mandarin_gloss).toBe(0);
   const without = await connectTo(openSqliteStore(join(outDir, 'taigi.sqlite')));
   const { data } = await without.call('taigi_search', { query: '懷孕', scope: 'mandarin' });
   const found = data.results.find((r: Result) => r.han === '懷胎');

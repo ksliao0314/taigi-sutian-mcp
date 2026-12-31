@@ -172,6 +172,7 @@ export function loadMoe(ods: Uint8Array): MoeData {
     examples,
     relations,
     dialectTerms: dialects.terms,
+    dialectSpoken: dialects.words,
     dialectWords: dialects.counts,
     registerMarks,
     sheetCounts: Object.fromEntries([...sheets].map(([name, rows]) => [name, rows.length])),

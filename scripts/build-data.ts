@@ -1,5 +1,5 @@
 /**
- * 來源檔 → build/taigi.sqlite、build/lexicon.json（記憶體詞表）、build/extended.json（擴充詞庫的詞表）、
+ * 來源檔 → build/taigi.sqlite、build/lexicon.json（記憶體詞表）、build/extended.tsv（擴充詞庫的詞表）、
  * build/hanzi-pinyin.json（漢字的華語拼音）、build/report.json 與 build/site.json（說明頁，另在 build/site/ 放一份方便打開來看）。
  *
  * 環境變數：
@@ -12,6 +12,8 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { packExtended } from '../src/core/extended.ts';
+import { surveyTerms } from '../src/core/mandarin.ts';
 import { searchKey, searchText } from '../src/core/text.ts';
 import { SERVER_INFO } from '../src/mcp/server.ts';
 import { type GlossData, loadMandarinGloss } from './adapters/chhoetaigi-moe.ts';
@@ -124,7 +126,6 @@ function writeDatabase(
   const schema = (file: string) => readFileSync(join(ROOT, 'scripts', file), 'utf8');
   db.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA page_size = 4096;');
   db.exec(schema('schema.sql'));
-  if (gloss) db.exec(schema('schema-gloss.sql'));
 
   type Value = string | number | null;
   const inserter = (table: string, columns: number) => {
@@ -227,6 +228,18 @@ function writeDatabase(
   }
   const dialect = inserter('dialect_term', 2);
   for (const t of moe.dialectTerms) dialect(t.entryId, t.term);
+  const spoken = inserter('dialect_word', 7);
+  const byTerm = Map.groupBy(
+    moe.dialectSpoken.flatMap((w) => surveyTerms(w.term).map((key) => ({ key, ...w }))),
+    ({ key }) => key,
+  );
+  for (const [key, words] of byTerm) {
+    words
+      .sort((a, b) => b.dialects - a.dialects)
+      .forEach((w, i) => {
+        spoken(key, i + 1, w.term, w.han, w.tl, w.dialects, Number(w.isHeadword));
+      });
+  }
   const mandarin = inserter('mandarin_term', 5);
   for (const t of terms) mandarin(t.key, t.seq, t.entryId, t.kind, t.dialects);
   const spelling = inserter('variant', 7);
@@ -332,8 +345,8 @@ export function build({
   const lexicon = buildLexicon(moe, gloss, terms, variants, single.singles, pinyin);
   const lexiconText = JSON.stringify(lexicon);
   writeFileSync(join(options.outDir, 'lexicon.json'), lexiconText);
-  const extraFile = join(options.outDir, 'extended.json');
-  const extraText = options.includeExtended ? JSON.stringify(buildExtended(extended)) : null;
+  const extraFile = join(options.outDir, 'extended.tsv');
+  const extraText = options.includeExtended ? packExtended(buildExtended(extended)) : null;
   const candidateFile = join(options.outDir, 'variant-candidates.csv');
   const candidates = findCandidates(extended, moe, gloss, variants);
   if (extraText) {

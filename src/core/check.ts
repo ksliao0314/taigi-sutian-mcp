@@ -7,7 +7,7 @@ import type { Lexicon, Variant, VariantType } from './lexicon.ts';
 import { LongestMatch } from './longest.ts';
 import type { Register } from './reading.ts';
 import { WordBoundaries } from './segment.ts';
-import { MIN_SCORE, SingleRuns } from './singles.ts';
+import { SingleRuns } from './singles.ts';
 import type { Confidence } from './sound.ts';
 import { columnOf, type ParsedText, type TextLine } from './subtitle.ts';
 import { searchText, stripHanMarks } from './text.ts';
@@ -302,14 +302,11 @@ class Checker {
     const to = from + known.length;
     const borrowed = this.#lexicon.borrowed.read(written, from, to);
     const rest = known.map((k) => !k);
-    for (const { from: start, to: end, hits, score } of this.#singles.find(
+    for (const { from: start, to: end, hits } of this.#singles.find(
       line.chars.slice(from, to),
       folded.slice(from, to),
       known,
     )) {
-      // 同一個片段也能解釋成單字借音時，要比那個解釋合理得多才算
-      const apart = borrowed.slice(start, end).reduce((sum, reading) => sum + (reading?.score ?? 0), 0);
-      if (score - apart <= MIN_SCORE) continue;
       borrowed.fill(null, start, end);
       rest.fill(false, start, end);
       this.#report(line, from + start, end - start, {
@@ -317,7 +314,9 @@ class Checker {
         confidence: 'low',
         alsoMandarin: false,
         suggestions: hits.map((hit) => this.#suggestSound(hit)),
-        note: '每個字辭典都有，但合起來的發音像下面的詞，請看那句的意思',
+        note: known.slice(start, end).includes(false)
+          ? '這幾個字合起來的發音像下面的詞，請看那句的意思'
+          : '每個字辭典都有，但合起來的發音像下面的詞，請看那句的意思',
       });
     }
     borrowed.forEach((reading, i) => {

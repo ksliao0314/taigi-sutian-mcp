@@ -3,7 +3,13 @@ import { checkText, type Suggestion } from '../../core/check.ts';
 import { parseText } from '../../core/subtitle.ts';
 import { formatFooter, formatReading, formatSource } from '../format.ts';
 import { presenter } from '../present.ts';
-import { entryBriefSchema, entryMetaSchema, LYRICS_NOTICE, LYRICS_REMINDER } from '../schemas.ts';
+import {
+  BORROWED_SOUND,
+  entryBriefSchema,
+  entryMetaSchema,
+  LYRICS_NOTICE,
+  LYRICS_REMINDER,
+} from '../schemas.ts';
 import { choice, inputObject, integer, type ToolDefinition } from '../tool.ts';
 
 const MAX_CHARS = 300_000;
@@ -31,7 +37,8 @@ const input = inputObject({
       error: `text 太長，上限 ${MAX_CHARS.toLocaleString('en-US')} 個字元。請分段送。`,
     })
     .meta({
-      description: '純文字，或 SRT、WebVTT 字幕檔的完整內容',
+      description:
+        '要檢查的文字，一句一行。字幕檔只送文字行就好，不必附序號與時間碼：每句字幕寫成一行、順序不變，回傳的行號就是第幾句。整份 SRT、WebVTT 也收',
       minLength: 1,
       maxLength: MAX_CHARS,
     }),
@@ -118,6 +125,15 @@ const GROUPS: { title: string; has: (f: FindingOutput) => boolean }[] = [
   { title: '信心低，請看上下文判斷要不要改', has: (f) => f.confidence === 'low' },
 ];
 
+/** 提醒裡最多點名幾個寫法 */
+const MAX_SHARED = 5;
+/** 俗寫對照表的三種分類 */
+const SPELLINGS: ReadonlySet<string> = new Set(['homophone', 'semantic', 'variant']);
+const SCAN_MISSES =
+  '沒列出來不代表沒有：scan 模式只找得到收錄過的寫法。讀起來不像華語的詞，請逐個用 taigi_sound_match 查，並在 hint 填意思；整句都是台語的，用 taigi 模式再查一次。只換借音字，原本是華語的字詞不要翻成台語。';
+const TAIGI_MISSES =
+  '沒列出來不代表沒有：taigi 模式也會漏。讀起來不對的詞，用 taigi_sound_match 單獨查，並在 hint 填意思。';
+
 function formatSuggestion({ han, parts }: Suggestion): string {
   const reading = parts.map(({ tl, register }) => formatReading({ tl, register, note: null })).join(' ');
   return reading ? `${han}（${reading}）` : han;
@@ -144,6 +160,7 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
   title: '檢查台語用字',
   description:
     '檢查一段文字或字幕檔裡的台語用字，找出借音字（如「母湯」）與其他非教育部推薦的寫法，列出可能的正字、辭典出處與前後文。只提建議，不會改你的文字，也不會動時間碼。' +
+    '字幕檔只要送文字行（每句一行、順序不變、不要漏），不必附序號與時間碼，可以少送七成的字；回傳的行號就是第幾句。' +
     '文字大部分是華語、偶爾夾台語時用預設的 scan 模式；整段都是台語時用 taigi 模式。\n' +
     '這個工具只比對字面與聲音，不懂句子的意思，要不要改由你判斷。規矩：\n' +
     '1. 每一處都先讀整句再決定，high 也一樣。high 是這串字很少有別的意思；medium 請核對；low 是也可能是一般華語或別的詞。also_mandarin 為 true 表示華語也這樣寫，不管信心是哪一級，那句話是用台語講的才改，整句是華語就列為不確定、讓使用者決定。其他的台語詞夾在華語句子裡也要改，看的是那個詞。\n' +
@@ -199,7 +216,39 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
       omitted > 0
         ? `還有 ${omitted} 種寫法沒有列出，用同一段文字把 offset 設為 ${next} 可以接著看；文字很長時，分段檢查比較省。`
         : '';
-    const meta = present.meta(omitted > 0 || soundSkipped, more + LYRICS_REMINDER);
+    // 整段都是台語時，華語或辭典也有的俗寫（金價）多半還是借音。單字要看前後的字，備註已經說了；
+    // 華語詞與聲音猜測不是俗寫，不算
+    const shared = findings.flatMap(({ found, category, also_mandarin }) =>
+      mode === 'taigi' &&
+      SPELLINGS.has(category) &&
+      [...found].length > 1 &&
+      (also_mandarin || lexicon.byHan(found).length > 0)
+        ? [found]
+        : [],
+    );
+    const named = [...new Set(shared)];
+    // 下一步該怎麼做。有些 AI 工具只看結構化資料，所以每一句都同時放進 meta.notice
+    const advice = [
+      ...(more ? [more] : []),
+      ...(soundSkipped ? ['辭典查不到的片段太多，後面的沒有逐一推測發音相近的詞。請分段檢查。'] : []),
+      ...(belowMinimum > 0
+        ? [`另有 ${belowMinimum} 處信心較低，沒有列出。把 min_confidence 設為 low 可以看到。`]
+        : []),
+      ...(findings.length > 0
+        ? [
+            '以上只比對了字面與聲音。請讀過每一處的整句再決定要不要改，信心高的也一樣；改了哪些、哪些拿不準沒改，都要告訴使用者。',
+          ]
+        : []),
+      ...(findings.some((f) => f.category === 'homophone') ? [BORROWED_SOUND] : []),
+      ...(named.length > 0
+        ? [
+            `「${named.slice(0, MAX_SHARED).join('」「')}」${named.length > MAX_SHARED ? '等寫法' : ''}在華語或辭典裡也有，但整段既然是台語，把建議的詞代進句子，意思相符就改，不要只因為有這個詞就保留。`,
+          ]
+        : []),
+      mode === 'scan' ? SCAN_MISSES : TAIGI_MISSES,
+      LYRICS_REMINDER,
+    ];
+    const meta = present.meta(omitted > 0 || soundSkipped, advice.join(''));
 
     const size = parsed.format === 'plain' ? `${stats.lines} 行` : `${stats.cues} 句`;
     const sections = [
@@ -218,24 +267,7 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
       );
       if (group.length > 0) sections.push(`【${title}】`, ...group);
     }
-    if (more) sections.push(more);
-    if (soundSkipped) {
-      sections.push('辭典查不到的片段太多，後面的沒有逐一推測發音相近的詞。請分段檢查。');
-    }
-    if (belowMinimum > 0) {
-      sections.push(`另有 ${belowMinimum} 處信心較低，沒有列出。把 min_confidence 設為 low 可以看到。`);
-    }
-    if (findings.length > 0) {
-      sections.push(
-        '以上只比對了字面與聲音。請讀過每一處的整句再決定要不要改（標題寫「很可能」的也一樣），修改前與使用者確認。',
-      );
-    }
-    sections.push(
-      mode === 'scan'
-        ? 'scan 模式只找得到收錄過的寫法（俗寫對照表與教育部的異用字）。讀起來像台語、卻沒有列出來的句子，用 taigi 模式逐詞檢查。'
-        : 'taigi 模式也會漏。讀起來不對、卻沒有列出來的詞，用 taigi_sound_match 單獨查，並在 hint 填意思。',
-    );
-    sections.push(LYRICS_REMINDER);
+    sections.push(...advice);
     sections.push(formatFooter(meta, []));
 
     return {

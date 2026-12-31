@@ -4,7 +4,7 @@
 
 ```
 來源檔（CSV/JSON）──建置──▶ 正規化資料庫（SQLite 檔 ／ D1）
-                     └────▶ 記憶體詞表 lexicon.json、extended.json（打包進程式）
+                     └────▶ 記憶體詞表 lexicon.json、extended.tsv（打包進程式）
 
 AI 工具 ──MCP（Streamable HTTP，無狀態）──▶ Cloudflare Worker
                                             ├─ 工具層（五個工具）
@@ -31,6 +31,7 @@ src/
     distance.ts      音節距離、代價表
     hanzi.ts         漢字 → 可能的台語讀法
     match.ts         整詞比對、切分（對應 reference/match.py）
+    likeness.ts      借音的規律，只影響候選的順序（對應 reference/match.py）
     sound.ts         以音找字：對照表、教育部詞表、擴充詞庫依序查
     extended.ts      記憶體裡的擴充詞庫
     annotate.ts      漢字標音
@@ -72,6 +73,8 @@ scripts/
   check-deploy.ts    部署前檢查設定有沒有填好
   check-live.ts      從外面檢查正式服務：每小時監控、部署後檢查
   check-moe.ts       比對教育部官方檔有沒有更新
+  measure.ts         量尺：每種呼叫第一次花多久、載入什麼、留住多少記憶體
+  live-stats.ts      讀 Cloudflare 的統計：正式服務花多久、佔多少記憶體
   report-issue.sh    把排程檢查的結果開成 issue
   check-idle.sh      專案太久沒有更動、排程快要被 GitHub 停用時提醒
   grade-ai.ts        AI 實測：印出題目、替回答評分
@@ -101,9 +104,8 @@ docs/
 ```ts
 interface DictStore {
   getEntries(ids: number[]): Promise<Entry[]>;                             // 一次查詢，不逐筆
-  findByHan(key: string, limit: number): Promise<number[]>;                // 詞目
-  findByHanVariant(key: string, limit: number): Promise<number[]>;         // 教育部異用字
-  findByReading(key: string, tonal: boolean, limit: number): Promise<number[]>;
+  findByHan(key: string, limit: number): Promise<{ same: Entry[]; variants: Entry[] }>;  // 詞目；沒有時才看教育部異用字
+  findByReading(by: 'tonal' | 'toneless', key: string, limit: number): Promise<Entry[]>;
   findByMandarin(term: string, limit: number): Promise<number[]>;          // 華語詞完全相同，或去掉「很」「了」之後相同
   search(q: SearchQuery): Promise<{ hits: SearchHit[]; total: number | null }>;
   findExtended(q: ExtQuery): Promise<ExtEntry[]>;                           // M2
@@ -113,6 +115,8 @@ interface DictStore {
 
 - 所有查詢使用參數綁定，不拼接字串。
 - `getEntries` 一律取完整詞條：每個詞條讀 `entry_doc` 一列，對應華語（獨立來源）另查一次。要不要只回摘要由工具決定。
+- 找詞條與讀內容寫在同一次往返裡：正式環境的機房離資料庫遠時，一次往返要幾十到一百多毫秒，比查詢本身（不到 1 毫秒）久得多。直接查得到的詞只要一次往返。
+- 來源資料（`meta`）附在第一次查詢裡一起讀，之後留在記憶體。所以工具先查資料，再呼叫 `meta`。
 - 查詢邏輯寫在 `src/store/sql-store.ts`，D1 與 SQLite 檔共用，差別只在執行查詢的 `SqlRunner`。
 
 ## 4. 記憶體詞表
@@ -127,17 +131,17 @@ interface DictStore {
 - 單字借音檢查用的統計（`borrowed`）：單字對照表；表裡用到的字單獨成詞時，前後各接什麼字、各幾次；例句就這樣寫、規則卻會誤報的地方。
 - `scan` 模式也檢查的異用字與單字借音寫法（`spelled`）：華語文字與例句裡會出現的，建置時已經去掉。
 
-載入時建立的索引：詞目、異用字、對應華語 → 詞條；讀法依音節數分組，供整詞比對。
+索引：詞目、異用字、對應華語 → 詞條；讀法依音節數分組，供整詞比對。每一種都等第一次用到才建（`src/core/lexicon.ts`），標音不會去建以音找字的，反過來也是。
 
 大小：只放教育部資料時 4.6 MB，壓縮後 1.6 MB（實測）。含對應華語與釋義，是為了意思提示與正字檢查的華語反查，也讓這兩個工具列出候選時不必讀資料庫。
 
 華語斷詞用 JavaScript 執行環境內建的 `Intl.Segmenter`（背後是 ICU 的詞典），不佔打包大小，也不必載入詞庫。已在 Workers 的本機執行環境（workerd，2026-12-27 版）實測可用，2,882 句的斷詞結果與 Node 完全相同。執行環境沒有這項功能時，程式當作沒有跨詞，不會出錯。
 
-擴充詞庫另外放在 `build/extended.json`，只供以音找字使用：52,886 個詞（與教育部詞條相同的不放；漢字與讀音都相同的併成一筆），3.5 MB，壓縮後 1.2 MB。和教育部詞表分開，不會影響教育部候選的排序；`INCLUDE_EXTENDED=0` 時沒有這個檔。
+擴充詞庫另外放在 `build/extended.tsv`，只供以音找字使用：52,886 個詞（與教育部詞條相同的不放；漢字與讀音都相同的併成一筆），2.6 MB。和教育部詞表分開，不會影響教育部候選的排序；`INCLUDE_EXTENDED=0` 時沒有這個檔。一行一個詞（格式見 `src/core/extended.ts`），載入時只記每一行的位置與讀音，用到哪個詞才讀那一行；解析成物件的話要多佔 24 MB。
 
-載入時間與佔用的記憶體（在開發容器的 Node 量測）：教育部詞表約 0.16 秒、37 MB，擴充詞庫約 0.07 秒、25 MB。Workers 每個執行個體的記憶體上限是 128 MB、啟動時間上限 1 秒；在本機的 Workers 執行環境量到約 57 MB、0.33 秒，那時還是在啟動時載入（[09-decisions.md](09-decisions.md) 的 M3 紀錄）。
+載入時間與佔用的記憶體（`npm run measure`，開發容器，2026-12-31）：第一次標音約 0.07 秒、第一次以音找字約 0.15 秒；詞表 23 到 38 MB，看用到哪些索引，擴充詞庫約 1.5 MB；加上三個資料檔的文字 10 MB，各種呼叫都做過之後一共約 79 MB（Node；含協定與資料庫程式）。改之前是 0.19 秒、0.33 秒、116 MB，那時正式環境的兩份詞表都載入之後是 72 到 79 MB（`npm run stats`）。Workers 每個執行個體的記憶體上限是 128 MB。
 
-另一個打包檔 `build/hanzi-pinyin.json`：漢字 → 華語拼音，建置時由華語拼音套件產生，涵蓋 CJK 基本區。
+另一個打包檔 `build/hanzi-pinyin.json`：漢字 → 華語拼音（第一個讀音帶聲調），建置時由華語拼音套件產生，涵蓋 CJK 基本區。
 
 ## 5. 執行環境
 
@@ -219,7 +223,7 @@ M3 的本機量測顯示，長查詢與正字檢查超過 10 毫秒（數字見 
 ## 7. 隱私與紀錄
 
 - **不記錄內容。** 查詢字串、送來檢查的文字、回傳內容都不寫入任何紀錄。錯誤紀錄只記錯誤類型與工具名稱。
-- **匿名次數**：每個工具被呼叫幾次、成功或失敗、內部錯誤的類型、輸入長度的區間，以及登入成功或失敗。回應時間不自己記：Workers 執行期間時鐘是停住的，量不到；看平台後台的彙整數字。不記 IP、不記使用者代理字串的完整內容。
+- **匿名次數**：每個工具被呼叫幾次、成功或失敗、內部錯誤的類型、輸入長度的區間、花的時間的區間，以及登入成功或失敗。Workers 的時鐘只在等外部回應時前進，每次呼叫開頭送出的用量紀錄幾乎都最後才回來，所以量得到整次呼叫；最後一次等待之後的運算不會算進去。不記 IP、不記使用者代理字串的完整內容。
 - **帳號用量**：每個帳號每天的次數與點數，不含用了哪個工具。和匿名次數是分開的兩份，無法互相對照（[11-accounts.md](11-accounts.md) 第 3 節）。
 - 平台的請求紀錄（含來源 IP 與標頭）全部關閉（`wrangler.jsonc` 的 `observability`）。
 - `/privacy` 要把以上寫清楚；改了保存的資料，就要一起改。

@@ -30,8 +30,6 @@ export interface BorrowedTarget {
 export interface Reading {
   /** 最合理的在前 */
   targets: BorrowedTarget[];
-  /** 最合理的那一個比照原字合理多少倍（對數） */
-  score: number;
 }
 
 const HAN = /[\p{Script=Han}\p{Co}]/u;
@@ -123,7 +121,7 @@ export class Borrowed {
       // 例句裡從來沒有單獨用過的字（惦、嘸）不必再比，一律回報
       if (score <= MIN_SCORE && this.#around.has(hanOf(options[0] ?? ''))) return null;
       const likely = ranked.filter((r, k) => k === 0 || r.score > MIN_OTHER).slice(0, MAX_TARGETS);
-      return { targets: likely.map(({ target }) => target), score };
+      return { targets: likely.map(({ target }) => target) };
     });
   }
 

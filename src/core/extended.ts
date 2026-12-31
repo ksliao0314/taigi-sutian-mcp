@@ -36,57 +36,138 @@ export function extendedReadings(tls: readonly string[]): Reading[] {
   return tls.map((tl, i) => ({ tl, kind: i === 0 ? 'main' : 'alt', register: '', note: null }));
 }
 
+/**
+ * build/extended.tsv 的格式。第一行是音節總表與來源代號（JSON），之後一行一個詞，欄位以 Tab 分開：
+ * 各讀法的音節序號（音節以空白、讀法以 / 分開）、來源、漢字、查詢鍵（和漢字相同時留空）、
+ * 拼音（以 / 分開）、對應華語（一欄一個）。
+ * 五萬多個詞解析成物件要 24 MB，所以載入時只記每一行的位置，要用到哪個詞才讀那一行。
+ */
+export function packExtended({ syllables, sources, entries }: ExtendedFile): string {
+  const lines = entries.map(([source, han, readings, mandarin]) => {
+    const key = searchKey(han);
+    const tls = readings.map(([tl]) => tl);
+    const broken = [han, ...tls, ...mandarin].find((text) => /[\t\n]/.test(text));
+    if (broken !== undefined || tls.some((tl) => tl.includes('/'))) {
+      throw new Error(`extended lexicon: text contains a separator: ${han}`);
+    }
+    return [
+      readings.map(([, ids]) => ids.join(' ')).join('/'),
+      source,
+      han,
+      key === han ? '' : key,
+      tls.join('/'),
+      ...mandarin,
+    ].join('\t');
+  });
+  return `${[JSON.stringify({ syllables, sources }), ...lines].join('\n')}\n`;
+}
+
+const SPACE = 32;
+const SLASH = 47;
+const ZERO = 48;
+
+/** 每一行開頭的音節序號。逐字讀，不切成字串；lines 最後多一個，是全文的結尾 */
+function* wordsOf(text: string, lines: readonly number[]): Generator<Word> {
+  for (let owner = 0; owner < lines.length - 1; owner++) {
+    let reading = 0;
+    let syllables: number[] = [];
+    let number = 0;
+    for (let i = lines[owner] ?? 0; ; i++) {
+      const code = text.charCodeAt(i);
+      if (code >= ZERO) {
+        number = number * 10 + code - ZERO;
+        continue;
+      }
+      syllables.push(number);
+      number = 0;
+      if (code === SPACE) continue;
+      yield { owner, reading, syllables };
+      if (code !== SLASH) break;
+      reading++;
+      syllables = [];
+    }
+  }
+}
+
 export class ExtendedLexicon {
   readonly matcher: Matcher;
-  readonly #file: ExtendedFile;
-  /** 詞目的查詢鍵 → 詞的位置。十幾萬個詞，用到才建，不拖慢啟動 */
-  #byHan: Map<string, number[]> | null = null;
+  readonly #text: string;
+  readonly #sources: readonly string[];
+  /** 每個詞那一行的開頭；最後多一個，是全文的結尾 */
+  readonly #lines: Uint32Array;
 
-  constructor(file: ExtendedFile) {
-    this.#file = file;
-    const syllables = file.syllables.map((text): Syllable => {
-      const syllable = parseSyllable(text, { acceptPoj: false });
-      if (!syllable) throw new Error(`extended lexicon: invalid syllable ${text}`);
+  /** text：packExtended 的輸出 */
+  constructor(text: string) {
+    this.#text = text;
+    const start = text.indexOf('\n') + 1;
+    const { syllables, sources } = JSON.parse(text.slice(0, start)) as Omit<ExtendedFile, 'entries'>;
+    this.#sources = sources;
+    const lines: number[] = [];
+    for (let at = start; at < text.length; at = text.indexOf('\n', at) + 1) lines.push(at);
+    lines.push(text.length);
+    this.#lines = Uint32Array.from(lines);
+
+    const table = syllables.map((written): Syllable => {
+      const syllable = parseSyllable(written, { acceptPoj: false });
+      if (!syllable) throw new Error(`extended lexicon: invalid syllable ${written}`);
       return syllable;
     });
-    const words = file.entries.flatMap(([, , readings], owner) =>
-      readings.map(([, ids], reading): Word => ({ owner, reading, syllables: ids })),
-    );
-    this.matcher = new Matcher(syllables, words, new Float64Array(file.entries.length));
+    this.matcher = new Matcher(table, wordsOf(text, lines), new Float64Array(this.size));
   }
 
-  byHan(text: string): readonly number[] {
-    if (!this.#byHan) {
-      this.#byHan = new Map();
-      for (const [owner, [, han]] of this.#file.entries.entries()) {
-        const key = searchKey(han);
-        const owners = this.#byHan.get(key);
-        if (owners) owners.push(owner);
-        else this.#byHan.set(key, [owner]);
-      }
+  /** 詞目的查詢鍵相同的詞。偶爾才查一次，直接在全文裡找，不另外建表 */
+  byHan(han: string): number[] {
+    const key = searchKey(han);
+    const owners: number[] = [];
+    if (key === '') return owners;
+    const pattern = `${key}\t`;
+    for (let at = this.#text.indexOf(pattern); at >= 0; at = this.#text.indexOf(pattern, at + 1)) {
+      const owner = this.#ownerAt(at);
+      // 命中的也可能是對應華語，或較長的詞的後半
+      if (owner >= 0 && owners.at(-1) !== owner && searchKey(this.entry(owner).han) === key)
+        owners.push(owner);
     }
-    return this.#byHan.get(searchKey(text)) ?? [];
+    return owners;
+  }
+
+  /** 全文的這個位置在第幾個詞那一行；第一行是 -1 */
+  #ownerAt(at: number): number {
+    let low = 0;
+    let high = this.size;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((this.#lines[middle] ?? 0) <= at) low = middle + 1;
+      else high = middle;
+    }
+    return low - 1;
   }
 
   get size(): number {
-    return this.#file.entries.length;
+    return this.#lines.length - 1;
+  }
+
+  #fields(owner: number): string[] {
+    const start = this.#lines[owner];
+    const end = this.#lines[owner + 1];
+    if (start === undefined || end === undefined) throw new Error('extended lexicon: no such entry');
+    return this.#text.slice(start, end - 1).split('\t');
   }
 
   entry(owner: number): ExtEntry {
-    const raw = this.#file.entries[owner];
-    if (!raw) throw new Error('extended lexicon: no such entry');
-    const [source, han, readings, mandarin] = raw;
+    const [, source, han = '', , tls = '', ...mandarin] = this.#fields(owner);
     return {
       id: null,
       han,
-      readings: extendedReadings(readings.map(([tl]) => tl)),
+      readings: extendedReadings(tls.split('/')),
       mandarin,
-      sourceId: this.#file.sources[source] ?? '',
+      sourceId: this.#sources[Number(source)] ?? '',
     };
   }
 
   /** 對應華語是否包含這串字。hint 必須先經過 searchText。 */
   means(owner: number, hint: string): boolean {
-    return (this.#file.entries[owner]?.[3] ?? []).some((term) => searchText(term).includes(hint));
+    return this.#fields(owner)
+      .slice(5)
+      .some((term) => searchText(term).includes(hint));
   }
 }

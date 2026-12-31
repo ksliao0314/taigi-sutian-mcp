@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, inject, test } from 'vitest';
-import { searchText } from '../../src/core/text.ts';
+import { halfWidth, hanKey, searchKey, searchText } from '../../src/core/text.ts';
 import { keyTonal } from '../../src/core/tl.ts';
 import type { EntryDoc } from '../../src/store/types.ts';
 import { loadLexicon, readBuilt } from '../support/lexicon.ts';
@@ -82,4 +82,22 @@ describe('查詢', () => {
     expect(lexicon.means(owner, searchText('勸說'))).toBe(true);
     expect(lexicon.means(owner, searchText('蘋果'))).toBe(false);
   });
+});
+
+test('查詢鍵：只有一般漢字的走捷徑，結果和完整的步驟相同', () => {
+  const texts = [
+    'SELECT han FROM entry',
+    'SELECT han FROM han_variant',
+    'SELECT term FROM mandarin_gloss',
+    'SELECT han FROM ext_entry',
+    'SELECT mandarin FROM ext_entry WHERE mandarin IS NOT NULL',
+  ].flatMap((sql) =>
+    db
+      .prepare(sql)
+      .all()
+      .map((row) => String(Object.values(row)[0])),
+  );
+  const fold = (text: string) => halfWidth(text).replaceAll('台', '臺');
+  expect(texts.filter((t) => searchKey(t) !== hanKey(fold(t)))).toEqual([]);
+  expect(texts.filter((t) => searchText(t) !== fold(t.normalize('NFC')).toLowerCase())).toEqual([]);
 });

@@ -131,6 +131,8 @@ npm run data:build
 
 感謝教育部、[ChhoeTaigi 找台語](https://github.com/ChhoeTaigi/ChhoeTaigiDatabase)、iTaigi 與台華線頂的編者，把這些資料開放出來。
 
+正字檢查與漢字標音在正確台語文字上的表現，是用教育部閩南語語音語料庫（TAT_MOE）的文字檔量測的，該檔由國家教育研究院提供。本專案不含語料內容，只記錄量到的數字（[docs/08-testing.md](docs/08-testing.md) 第 7 節）。感謝教育部。
+
 ## 回報問題與參與
 
 - **查錯、漏抓，或想補充借音寫法**：[開一個議題](https://github.com/ksliao0314/taigi-sutian-mcp/issues/new/choose)，或寄信到說明頁上的信箱。議題是公開的，請不要貼整份字幕或個人資料。
@@ -171,4 +173,5 @@ npm test
 | 為什麼這樣決定、測過什麼 | [09-decisions.md](docs/09-decisions.md) |
 | 部署到 Cloudflare | [10-deploy.md](docs/10-deploy.md) |
 | 登入、用量上限、保存哪些資料 | [11-accounts.md](docs/11-accounts.md) |
+| 怎麼持續改進而不靠人逐項判斷 | [12-optimization.md](docs/12-optimization.md) |
 | 給 AI 開發代理的規則 | [CLAUDE.md](CLAUDE.md) |

@@ -19,12 +19,12 @@ for (const file of files) {
 }
 const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
 // 建置時可以不納入擴充詞庫，沒有這個檔不是錯誤
-const extended = beside('extended.json');
+const extended = beside('extended.tsv');
 
 const context = {
   store: openSqliteStore(database),
   lexicon: new Lexicon(read(beside('lexicon.json')), read(beside('hanzi-pinyin.json'))),
-  extended: existsSync(extended) ? new ExtendedLexicon(read(extended)) : null,
+  extended: existsSync(extended) ? new ExtendedLexicon(readFileSync(extended, 'utf8')) : null,
   entryUrlTemplate: process.env.ENTRY_URL_TEMPLATE ?? DEFAULT_ENTRY_URL,
 };
 serveStdio(() => createServer(context));

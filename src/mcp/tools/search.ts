@@ -1,10 +1,19 @@
 import * as z from 'zod/v4';
-import { hasBigram, stripHanMarks } from '../../core/text.ts';
-import type { SearchHit } from '../../store/types.ts';
+import { hasBigram, hasHan, stripHanMarks } from '../../core/text.ts';
+import type { SurveyedWord } from '../../store/types.ts';
 import { formatBrief, formatFooter } from '../format.ts';
 import { presenter } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, sourceSchema } from '../schemas.ts';
-import { choice, InputError, inputObject, integer, queryString, type ToolDefinition } from '../tool.ts';
+import { isLikely, soundsLike } from '../sounds-like.ts';
+import {
+  choice,
+  InputError,
+  inputObject,
+  integer,
+  queryString,
+  type ToolContext,
+  type ToolDefinition,
+} from '../tool.ts';
 
 const input = inputObject({
   query: queryString(50, '搜尋字串', '缺少 query。請輸入要搜尋的字詞，例如「不好意思」。'),
@@ -40,19 +49,41 @@ const output = z.object({
 
 const MATCHED_IN_LABEL = { mandarin: '華語', headword: '詞目', definition: '釋義', example: '例句' } as const;
 
+/** 「詞彙比較」的說法，一個華語詞最多列幾種 */
+const MAX_SURVEYED = 6;
+
 /**
- * 這一頁裡，官方「詞彙比較」調查過的說法各有幾個腔調用。同一個華語詞常有好幾個台語詞，這是選哪一個的依據。
- * 查詢拆成幾個詞來找的時候不說，那時每個詞的情形不同。
+ * 官方「詞彙比較」調查過的華語詞，十個腔調各怎麼說。同一個華語詞常有好幾個台語詞，這是選哪一個的依據。
+ * 不是詞目的說法查不到詞條，所以標明並附上羅馬字。
  */
-function dialectSpread(hits: readonly SearchHit[], hanOf: (id: number) => string | undefined): string {
-  const surveyed = hits.flatMap(({ id, dialects }) => {
-    const han = id === null ? undefined : hanOf(id);
-    return dialects && han ? [{ han: stripHanMarks(han), ...dialects }] : [];
-  });
-  const [first] = surveyed;
-  if (!first || surveyed.some(({ term }) => term !== first.term)) return '';
-  const words = surveyed.map(({ han, count }) => `${han} ${count} 個`).join('、');
-  return `辭典調查過十個腔調怎麼說「${first.term}」：${words}。`;
+function dialectSpread(surveyed: readonly SurveyedWord[]): string {
+  const word = ({ han, tl, dialects, isHeadword }: SurveyedWord) => {
+    const written = stripHanMarks(han);
+    const note = isHeadword ? '' : `（${written === tl ? '' : `${tl}，`}不是詞目）`;
+    return `${written}${note} ${dialects} 個`;
+  };
+  // 表裡有的華語詞只差在附註，分開說：父親(敘述)、父親(面稱)
+  return [...Map.groupBy(surveyed, ({ term }) => term)]
+    .map(([term, words]) => {
+      const rest = words.length - MAX_SURVEYED;
+      const listed = words.slice(0, MAX_SURVEYED).map(word).join('、');
+      return `辭典調查過十個腔調怎麼說「${term}」：${listed}${rest > 0 ? `，另外還有 ${rest} 種說法` : ''}。`;
+    })
+    .join('');
+}
+
+/** 查不到時的下一步。查的常是照聲音寫的借音字，這時照字面猜意思會換成不相干的詞 */
+function notFound(query: string, context: ToolContext): string[] {
+  const shorter = '可以換一個較短或較常見的說法再搜尋';
+  if (!hasHan(query)) return [`${shorter}；已知拼音時請用 taigi_lookup。`];
+  const words = soundsLike(context, query, isLikely).map((e) => `${stripHanMarks(e.han)}（編號 ${e.id}）`);
+  return [
+    `「${query}」如果是照聲音寫的借音字（如「母湯」），請用 taigi_sound_match 查，知道意思就填 hint；不要照字面猜意思，也不要自己換一個詞。`,
+    ...(words.length > 0
+      ? [`發音接近的詞目有${words.join('、')}，這只看聲音，對的不一定在裡面，請用 taigi_lookup 核對意思。`]
+      : []),
+    `如果是華語詞，${shorter}。`,
+  ];
 }
 
 export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof output>> = {
@@ -70,14 +101,15 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         `「${query}」太短，搜尋釋義與例句至少要連續兩個字。只查一個字時，請把 scope 設為 headword（詞目）或 mandarin（華語）。`,
       );
     }
-    const present = await presenter(context);
-    const { hits, total, extendedTotal, extendedFrom, relaxed } = await context.store.search({
+    const { hits, surveyed, total, extendedTotal, extendedFrom, relaxed } = await context.store.search({
       query,
       scope,
       limit,
       offset,
       includeExtended: include_extended,
     });
+    // 來源資料在搜尋的第一次往返時已經一起讀進來
+    const present = await presenter(context);
     const entries = new Map(
       (await context.store.getEntries(hits.flatMap((h) => h.id ?? []))).map((e) => [e.id, e]),
     );
@@ -90,8 +122,19 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     const truncated = total === null || offset + results.length < total;
     const words = relaxed.map((t) => `「${t}」`).join('、');
     const instead = words && `沒有「${query}」這個詞，改用${words}找。請確認意思，需要時自己組合。`;
-    const spread = dialectSpread(hits, (id) => entries.get(id)?.han);
-    const meta = present.meta(truncated, results.length > 0 ? instead + spread : '');
+    const spread = offset === 0 ? dialectSpread(surveyed) : '';
+    const next: string[] = [];
+    if (results.length === 0) {
+      if (!total && !spread) next.push(...notFound(query, context));
+    } else {
+      if (extendedTotal > 0) {
+        const reached = extendedFrom < offset + results.length;
+        const where = reached ? '排在最後' : `排在最後，把 offset 設為 ${extendedFrom} 可看`;
+        next.push(`其中 ${extendedTotal} 筆出自擴充詞庫，不是教育部用字，${where}。`);
+      }
+      if (truncated) next.push(`還有更多結果，把 offset 設為 ${offset + results.length} 可看下一頁。`);
+    }
+    const meta = present.meta(truncated, (results.length > 0 ? instead : '') + spread + next.join(''));
 
     const sections: string[] = [];
     if (results.length === 0) {
@@ -100,7 +143,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
           ? `「${query}」共 ${total} 筆，offset ${offset} 之後沒有結果。`
           : `找不到含「${query}」的詞條。`,
       );
-      if (!total) sections.push('可以換一個較短或較常見的說法再搜尋；已知拼音時請用 taigi_lookup。');
+      if (spread) sections.push(spread);
     } else {
       const count = total === null ? '筆數很多，沒有全部核對' : `共 ${total} 筆`;
       if (instead) sections.push(instead);
@@ -114,13 +157,8 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
           return formatBrief(e, [`命中${MATCHED_IN_LABEL[e.matched_in]}：${e.snippet}${credit}`]);
         }),
       );
-      if (extendedTotal > 0) {
-        const reached = extendedFrom < offset + results.length;
-        const where = reached ? '排在最後' : `排在最後，把 offset 設為 ${extendedFrom} 可看`;
-        sections.push(`其中 ${extendedTotal} 筆出自擴充詞庫，不是教育部用字，${where}。`);
-      }
-      if (truncated) sections.push(`還有更多結果，把 offset 設為 ${offset + results.length} 可看下一頁。`);
     }
+    sections.push(...next);
     sections.push(formatFooter(meta, results));
     return {
       structured: { results, total, extended_total: extendedTotal, meta },

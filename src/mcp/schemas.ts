@@ -5,6 +5,10 @@ export const NOTICE = '非官方服務。辭典內容著作權屬教育部，依
 
 /** 回答台語歌詞時一定要附的警語（docs/05-tools.md 第 0 節） */
 export const LYRICS_NOTICE = '歌詞表記方式雜亂，須以實際發音為準，本回答僅供參考';
+/** AI 常拿借音字的台語讀音去比，覺得差很多就不改 */
+export const BORROWED_SOUND =
+  '借音字多半是用華語的發音記台語的音：「拍謝」用華語唸，聲音像台語的 pháinn-sè（歹勢）。不要拿這幾個字的台語讀音去比。';
+
 export const LYRICS_REMINDER = `這段文字如果是台語歌詞，回答要附上：「${LYRICS_NOTICE}」。`;
 
 export const sourceSchema = z

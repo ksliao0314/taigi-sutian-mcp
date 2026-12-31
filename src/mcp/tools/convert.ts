@@ -96,7 +96,11 @@ export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof o
     const converted = convert(text, to, { explicitTone14: explicit_tone_1_4 });
     const unparsed = converted.unparsed.slice(0, MAX_UNPARSED);
     const truncated = unparsed.length < converted.unparsed.length;
-    const notice = annotate_han ? LYRICS_REMINDER + NOTICE : NOTICE;
+    const unannotated =
+      !annotate_han && /\p{Script=Han}/u.test(text)
+        ? '漢字沒有標音，原樣保留。要幫台語漢字標音，請把 annotate_han 設為 true。'
+        : '';
+    const notice = (annotate_han ? LYRICS_REMINDER : unannotated) + NOTICE;
     const meta = { data_version: present.dataVersion, notice, truncated };
     const sections: string[] = [];
     // 只有漢字時，轉寫的結果就是原文，不必再印一次
@@ -105,9 +109,7 @@ export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof o
       sections.push(`無法解析、原樣保留：${unparsed.join('、')}${truncated ? '（其餘未列出）' : ''}`);
     }
     if (!annotate_han) {
-      if (/\p{Script=Han}/u.test(text)) {
-        sections.push('漢字沒有標音，原樣保留。要幫台語漢字標音，請把 annotate_han 設為 true。');
-      }
+      if (unannotated) sections.push(unannotated);
       sections.push(`出處：依教育部臺灣台語羅馬字拼音方案與白話字的對應規則計算，不是辭典內容。\n${NOTICE}`);
       return { structured: { text: converted.text, unparsed, meta }, text: sections.join('\n\n') };
     }

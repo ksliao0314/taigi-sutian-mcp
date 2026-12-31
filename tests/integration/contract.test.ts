@@ -57,6 +57,104 @@ const CALLS: [string, Record<string, unknown>][] = [
   ['taigi_convert', { text: '人未食', to: 'tl', annotate_han: true }],
 ];
 
+/** 給 AI 的下一步，會走到的各種情形。第三欄是一定要出現的一句 */
+const GUIDED: [string, Record<string, unknown>, string][] = [
+  [
+    'taigi_search',
+    { query: '度估' },
+    '「度估」如果是照聲音寫的借音字（如「母湯」），請用 taigi_sound_match 查',
+  ],
+  ['taigi_search', { query: '度估', scope: 'mandarin' }, '盹龜（編號 5296）'],
+  ['taigi_search', { query: '度估', scope: 'mandarin' }, '可以換一個較短或較常見的說法再搜尋'],
+  ['taigi_search', { query: 'abcxyz' }, '已知拼音時請用 taigi_lookup'],
+  ['taigi_search', { query: '臺灣', limit: 5 }, '把 offset 設為 5 可看下一頁'],
+  [
+    'taigi_lookup',
+    { query: '度估' },
+    '挑意思與句子相符的；都不合就用 taigi_sound_match 查，並在 hint 填意思',
+  ],
+  ['taigi_lookup', { query: '拔辣' }, '如果是照聲音寫的借音字（如「母湯」），請用 taigi_sound_match 查'],
+  ['taigi_lookup', { query: 'm thang tsia' }, '查不到這個拼音'],
+  ['taigi_lookup', { query: 'ke', limit: 2 }, '可以把 limit 調大'],
+  ['taigi_lookup', { query: 'ke', limit: 2 }, '請依釋義確認是哪一個詞'],
+  ['taigi_sound_match', { query: '度估' }, '第一個不一定是對的詞'],
+  ['taigi_sound_match', { query: '俗拉' }, '填 hint 再查一次'],
+  ['taigi_sound_match', { query: '哇謀災' }, '也可能是多個詞相連'],
+  ['taigi_sound_match', { query: '㐂湯' }, '可以改用拼音再查一次'],
+  ['taigi_check_text', { text: '他上課一直度估' }, '沒列出來不代表沒有'],
+  ['taigi_check_text', { text: '他上課一直度估' }, '只換借音字，原本是華語的字詞不要翻成台語'],
+  [
+    'taigi_check_text',
+    { text: '這碗麵金價好吃' },
+    '另有 1 處信心較低，沒有列出。把 min_confidence 設為 low 可以看到',
+  ],
+  ['taigi_check_text', { text: '母湯，拍謝', max_findings: 1 }, '把 offset 設為 1 可以接著看'],
+  ['taigi_check_text', { text: '母湯' }, '哪些拿不準沒改，都要告訴使用者'],
+  ['taigi_check_text', { text: '母湯' }, '不要拿這幾個字的台語讀音去比'],
+  [
+    'taigi_check_text',
+    { text: '這領衫金價媠', mode: 'taigi' },
+    '「金價」在華語或辭典裡也有，但整段既然是台語',
+  ],
+  ['taigi_check_text', { text: '伊講度估', mode: 'taigi' }, 'taigi 模式也會漏'],
+  ['taigi_check_text', { text: '阮佇遮等你', mode: 'taigi' }, LYRICS_NOTICE],
+  ['taigi_convert', { text: '我 guá', to: 'poj' }, '請把 annotate_han 設為 true'],
+  ['taigi_convert', { text: '阮佇遮等你', to: 'tl', annotate_han: true }, LYRICS_NOTICE],
+];
+
+/** 只在文字版的句子，另外由哪個欄位或說明帶到 */
+const COVERED = [
+  /^漢字標音（/, // words 的 alternatives
+  /^各詞的詞條：/, // words 的 homographs
+  /^「對應華語」不在官方現行檔內/, // meta.mandarin_source
+  /^教育部辭典沒有收/, // is_moe
+  /^【.+】$/, // confidence 與 also_mandarin
+];
+
+describe('給 AI 的下一步：文字版與結構化資料都看得到', () => {
+  // 有些 AI 工具只把結構化資料交給 AI，有些只給文字（docs/12-optimization.md 第 7 節）
+  test.each(GUIDED)('%s %j：%s', async (name, args, sentence) => {
+    const { data, text } = await call(name, args);
+    expect(text).toContain(sentence);
+    expect(data.meta.notice).toContain(sentence);
+  });
+
+  test.each([...CALLS, ...GUIDED.map(([name, args]) => [name, args] as const)])(
+    '%s %j：文字版的每一句建議，meta.notice 都有',
+    async (name, args) => {
+      const { data, text } = await call(name, args);
+      const advice = text
+        .split('\n\n')
+        // 結尾的授權聲明，以及帶著出處的詞條與檢查結果，不是建議
+        .filter((part) => !part.includes(NOTICE) && !part.includes('出處：') && !part.includes('　前後文：'))
+        .filter((part) => /請|taigi_\w+|可以|設為|不要/.test(part) && !COVERED.some((c) => c.test(part)));
+      for (const part of advice) expect(data.meta.notice).toContain(part);
+    },
+  );
+
+  test('整段是台語的提醒：scan 模式、華語詞都不說', async () => {
+    for (const args of [
+      { text: '這領衫金價媠', min_confidence: 'low' },
+      { text: '伊昨天有來', mode: 'taigi' },
+    ]) {
+      const { data } = await call('taigi_check_text', args);
+      expect(data.findings.length).toBeGreaterThan(0);
+      expect(data.meta.notice).not.toContain('在華語或辭典裡也有');
+    }
+  });
+
+  test('有查到、沒有更多的時候不囉唆', async () => {
+    for (const [name, args] of [
+      ['taigi_lookup', { query: '毋通' }],
+      ['taigi_search', { query: '吝嗇', scope: 'mandarin', limit: 50 }],
+      ['taigi_sound_match', { query: '母湯' }],
+      ['taigi_convert', { text: 'Guá m̄-thang khì', to: 'poj' }],
+    ] as const) {
+      expect((await call(name, args)).data.meta.notice).not.toMatch(/taigi_|借音字/);
+    }
+  });
+});
+
 test('台語歌詞的警語：使用說明、檢查與標音的說明和輸出都有', async () => {
   expect(LYRICS_NOTICE).toBe('歌詞表記方式雜亂，須以實際發音為準，本回答僅供參考');
   expect(client.getInstructions()).toContain(LYRICS_NOTICE);
@@ -175,6 +273,14 @@ describe.each(CALLS)('%s %j', (name, args) => {
       }
     }
   });
+});
+
+test('工具清單固定不變：不宣告會通知，硬要訂閱的連線也立刻結束', async () => {
+  expect(client.getServerCapabilities()?.tools).toEqual({ listChanged: false });
+  // 開著等通知的連線，每一條會佔住三到五分鐘
+  const subscription = await client.listen({ toolsListChanged: true });
+  expect(subscription.honoredFilter).toEqual({});
+  expect(await subscription.closed).toBe('graceful');
 });
 
 test.skipIf(onWorker)('每次呼叫的讀取列數在預算內（docs/06-architecture.md 第 6 節）', async () => {

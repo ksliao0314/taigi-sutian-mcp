@@ -41,11 +41,11 @@ describe('以音找字', () => {
   };
 
   test('單一詞，沒有提示：前 1、5、10 名', () => {
-    expect(rates(false)).toEqual([68, 91, 95]);
+    expect(rates(false)).toEqual([72, 97, 98]);
   });
 
   test('單一詞，有提示：前 1、5、10 名', () => {
-    expect(rates(true)).toEqual([90, 97, 97]);
+    expect(rates(true)).toEqual([90, 100, 100]);
   });
 
   test('多詞：切對幾題、每個詞都在前 5 名的幾題', () => {
@@ -77,5 +77,5 @@ test('整段檢查：建議正確、有標出來但建議不同、完全沒標',
     if (inside.some((f) => f.found === q && f.suggestions.some((s) => s.han === want))) correct++;
     else if (inside.length > 0) partial++;
   }
-  expect([correct, partial, cases.length - correct - partial]).toEqual([25, 26, 34]);
+  expect([correct, partial, cases.length - correct - partial]).toEqual([30, 20, 35]);
 });

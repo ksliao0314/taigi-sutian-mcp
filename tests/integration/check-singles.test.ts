@@ -22,7 +22,7 @@ const check = (text: string, { using = lexicon }: { using?: Lexicon } = {}): Fin
   checkText(using, parseText(text, 'plain'), { mode: 'taigi', minConfidence: 'low', customTerms: [] })
     .findings;
 const suggests = (f: Finding | undefined, han: string) => f?.suggestions.some((s) => s.han === han) ?? false;
-const isAlike = (f: Finding) => f.category === 'sound_guess' && f.note?.startsWith('每個字辭典都有');
+const isAlike = (f: Finding) => f.category === 'sound_guess' && f.note?.includes('合起來的發音像下面的詞');
 
 describe('幾個單字合起來像另一個詞', () => {
   test.each([
@@ -35,6 +35,15 @@ describe('幾個單字合起來像另一個詞', () => {
     expect(finding).toMatchObject({ category: 'sound_guess', confidence: 'low', count: 1 });
     expect(suggests(finding, target)).toBe(true);
     expect(finding?.suggestions.length).toBeLessThanOrEqual(3);
+  });
+
+  test('有單字借音的片段，也用那個正字的讀音：整個詞一起列，不只換一個字', () => {
+    for (const text of ['伊講嘸災', '我嘛嘸災']) {
+      const [finding, ...others] = check(text);
+      expect(others).toEqual([]);
+      expect(finding).toMatchObject({ found: '嘸災', category: 'sound_guess', confidence: 'low' });
+      expect(finding?.suggestions[0]?.han).toBe('毋知');
+    }
   });
 
   test('疊字只會對到疊字', () => {
@@ -74,8 +83,8 @@ describe('幾個單字合起來像另一個詞', () => {
         (f) => f.found === variant && suggests(f, target?.han ?? ''),
       ),
     );
-    // 沒有門檻，只記錄基線：289 個裡找到 117 個，其中 89 個是這條規則找到的，其餘 28 個含有辭典沒有的字
-    expect([rows.length, hits.length, hits.filter(isAlike).length]).toEqual([289, 117, 89]);
+    // 沒有門檻，只記錄基線：289 個裡找到 117 個，其中 90 個是這條規則找到的，其餘 27 個含有辭典沒有的字
+    expect([rows.length, hits.length, hits.filter(isAlike).length]).toEqual([289, 117, 90]);
   });
 
   test('沒看過的正字例句：每 100 句誤報約 1 處', () => {

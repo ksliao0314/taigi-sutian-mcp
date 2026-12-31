@@ -39,9 +39,12 @@ export interface ToolEvent {
   error: string;
   /** 輸入長度的區間；參數不合規定時不計 */
   size: string;
+  /** 花的時間（毫秒）落在哪個區間；參數不合規定、超過上限的不計 */
+  time: string;
 }
 
 const SIZE_BANDS = [10, 100, 1_000, 10_000, 100_000];
+const TIME_BANDS = [10, 30, 100, 300, 1_000, 3_000];
 
 /** 送來的文字有多長。最長的欄位就是文字本身，其餘是選項 */
 function textLength(input: unknown): number {
@@ -49,10 +52,10 @@ function textLength(input: unknown): number {
   return Math.max(0, ...texts.map((text) => text.length));
 }
 
-/** 輸入文字的總長度落在哪個區間 */
-function sizeBand(length: number): string {
-  const band = SIZE_BANDS.find((max) => length <= max);
-  return band ? `<=${band}` : `>${SIZE_BANDS.at(-1)}`;
+/** 數字落在哪個區間 */
+function band(value: number, limits: readonly number[]): string {
+  const limit = limits.find((max) => value <= max);
+  return limit === undefined ? `>${limits.at(-1)}` : `<=${limit}`;
 }
 
 export interface ToolResult<Output> {
@@ -169,10 +172,12 @@ export function registerTool<Input, Output extends Record<string, unknown>>(
       },
     },
     async (checked) => {
+      // Workers 的時鐘只在等外部回應時前進。記用量的那次寫入幾乎都最後才回來，所以量得到整次呼叫花多久
+      const start = Date.now();
       const length = checked.ok ? textLength(checked.data) : 0;
-      const size = checked.ok ? sizeBand(length) : '';
+      const size = checked.ok ? band(length, SIZE_BANDS) : '';
       const limited = ({ reason, message }: Refusal) => {
-        context.record?.({ tool: tool.name, outcome: 'limited', error: reason, size });
+        context.record?.({ tool: tool.name, outcome: 'limited', error: reason, size, time: '' });
         return failure(message);
       };
       const admission = await context.admit?.(1 + Math.floor(length / CHARS_PER_POINT));
@@ -182,7 +187,8 @@ export function registerTool<Input, Output extends Record<string, unknown>>(
         admission?.confirmed,
       ]);
       if (refusal) return limited(refusal);
-      context.record?.({ tool: tool.name, outcome, error, size });
+      const time = checked.ok ? band(Date.now() - start, TIME_BANDS) : '';
+      context.record?.({ tool: tool.name, outcome, error, size, time });
       return reply;
     },
   );

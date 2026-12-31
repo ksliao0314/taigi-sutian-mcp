@@ -44,13 +44,14 @@ describe('華語拼音 → 近似的台語讀法', () => {
 
 describe('一個字的候選讀法', () => {
   const zhen = { initial: 't', vowel: 'i', nasal: false, coda: 'n', tone: 7, neutral: false } as const;
-  const reader = new HanziReader([{ zhen: '陣', le: '了' }, { liao: '了' }], (c) =>
+  const reader = new HanziReader([{ zhen4: '陣', le: '了' }, { liao: '了' }], (c) =>
     c === '陣' ? [zhen] : [],
   );
 
   test('同時收華語借音與這個字本身的台語讀音，都不計聲調', () => {
+    const heard = { char: '陣', tone: 4 };
     expect(reader.read('陣')).toEqual([
-      { initial: 'ts', vowel: 'u', nasal: false, coda: 'n', tone: null, penalty: 0 },
+      { initial: 'ts', vowel: 'u', nasal: false, coda: 'n', tone: null, penalty: 0, heard },
       { initial: 'ts', vowel: 'ng', nasal: false, coda: '', tone: null, penalty: 0.05 },
       { initial: 't', vowel: 'i', nasal: false, coda: 'n', tone: null, penalty: 0 },
     ]);

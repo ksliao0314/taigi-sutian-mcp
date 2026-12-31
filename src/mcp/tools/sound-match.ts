@@ -8,7 +8,7 @@ import {
 } from '../../core/sound.ts';
 import { formatBrief, formatFooter, formatReading } from '../format.ts';
 import { presenter } from '../present.ts';
-import { entryBriefSchema, entryMetaSchema } from '../schemas.ts';
+import { BORROWED_SOUND, entryBriefSchema, entryMetaSchema } from '../schemas.ts';
 import { choice, InputError, inputObject, integer, queryString, type ToolDefinition } from '../tool.ts';
 
 /** 12 個音節最長的拼音寫法也不會超過這個長度 */
@@ -78,6 +78,7 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
   description:
     '只知道發音、不知道怎麼寫的時候用。輸入借音字（如「母湯」「拍謝」）、注音，或大概的拼音（如 m thang，不用標調，隨手拼的 za bo 也可以），回傳發音相近的台語詞，依相近程度排序。' +
     '一次查一個詞效果最好；長句請先自己分成詞再逐一查。知道意思的話請填 hint，會準很多。' +
+    BORROWED_SOUND +
     '回傳的是候選，請依上下文挑選。每個候選都標明命中的讀音是文讀還是白讀。',
   input,
   output,
@@ -132,10 +133,13 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
       candidates: s.candidates.map(candidate),
     }));
     const unsure = candidates.length > 0 && candidates.every((c) => c.confidence === 'low');
-    // 沒看過的寫法只看聲音時，第一名有三成是別的詞（docs/08-testing.md「沒看過的寫法」）。
+    // 沒看過的寫法只看聲音時，第一名將近三成是別的詞（docs/08-testing.md「沒看過的寫法」）。
     // 有些 AI 工具只看結構化資料，所以提醒也放進 meta.notice
     const advice = candidates.length === 0 || table_match || hint ? '' : unsure ? UNSURE : UNHINTED;
-    const meta = present.meta(result.more, advice);
+    const unread = read.syllables ? '' : '有的字查不到讀音，沒有做聲音比對。可以改用拼音再查一次。';
+    const several =
+      !table_match && segmentation ? '也可能是多個詞相連。切開的猜測，同音字很多，請依意思挑選。' : '';
+    const meta = present.meta(result.more, unread + several + advice);
 
     const sections: string[] = [`把「${query}」理解成 ${read.interpretedAs}。`];
     if (table_match) {
@@ -144,7 +148,7 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
         `俗寫對照表：「${read.text}」的正字是「${table_match.han}」（${table_match.tl}）。${note}`,
       );
     }
-    if (!read.syllables) sections.push('有的字查不到讀音，沒有做聲音比對。可以改用拼音再查一次。');
+    if (unread) sections.push(unread);
     const chunks = (segmentation ?? []).flatMap((s, i) => [
       `第 ${i + 1} 段（${s.syllables} 個音節）：`,
       ...s.candidates.map(formatCandidate),
@@ -154,9 +158,7 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
       const label = segmentation ? '把整串當成一個詞的候選（信心低，僅供參考）：' : '候選，越前面越可能：';
       sections.push(label, ...candidates.map(formatCandidate));
     } else if (!table_match) sections.push('找不到發音相近的詞。');
-    if (!table_match && segmentation) {
-      sections.push('也可能是多個詞相連。以下是切開的猜測，同音字很多，請依意思挑選：', ...chunks);
-    }
+    if (several) sections.push(several, ...chunks);
     if (advice) sections.push(advice);
     const listed = [...candidates, ...(segmentation ?? []).flatMap((s) => s.candidates)];
     sections.push(formatFooter(meta, listed));

@@ -25,13 +25,13 @@
   "secrets": { "required": ["GOOGLE_CLIENT_SECRET", "ACCOUNT_KEY"] },
 
   // 詞表與說明頁當成文字打包，第一次用到時才解析
-  "rules": [{ "type": "Text", "globs": ["**/*.json"], "fallthrough": false }],
+  "rules": [{ "type": "Text", "globs": ["**/*.json", "**/*.tsv"], "fallthrough": false }],
 
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "taigi-sutian-20261231",
-      "database_id": "2b26a532-afd3-4a12-98e5-bae4b18558cf"
+      "database_name": "taigi-sutian-20261231-2",
+      "database_id": "bc10cc9d-340b-400b-aae6-535328d23e68"
     },
     // 帳號、用量與登入中的狀態。和辭典分開，更新辭典時不會動到
     {

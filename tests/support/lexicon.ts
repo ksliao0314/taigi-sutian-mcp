@@ -14,5 +14,5 @@ export function loadLexicon(): Lexicon {
 }
 
 export function loadExtended(): ExtendedLexicon {
-  return new ExtendedLexicon(readBuilt('extended.json'));
+  return new ExtendedLexicon(readFileSync(join(dirname(inject('database')), 'extended.tsv'), 'utf8'));
 }

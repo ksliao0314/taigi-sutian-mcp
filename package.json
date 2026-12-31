@@ -1,6 +1,6 @@
 {
   "name": "taigi-sutian-mcp",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "查詢與核對台語正字的 MCP 伺服器，資料以教育部《臺灣台語常用詞辭典》為準。非官方服務。",
   "private": true,
   "type": "module",
@@ -19,8 +19,13 @@
     "data:build": "node --disable-warning=ExperimentalWarning scripts/build-data.ts",
     "data:d1": "node --disable-warning=ExperimentalWarning scripts/export-d1.ts",
     "data:check": "node --disable-warning=ExperimentalWarning scripts/check-d1.ts",
+    "test:ai": "node --disable-warning=ExperimentalWarning scripts/test-ai.ts",
+    "score": "node --disable-warning=ExperimentalWarning scripts/scorecard.ts",
+    "exam": "node --disable-warning=ExperimentalWarning scripts/corpus-exam.ts",
+    "measure": "node --expose-gc --disable-warning=ExperimentalWarning scripts/measure.ts",
+    "stats": "node scripts/live-stats.ts",
     "stdio": "node --disable-warning=ExperimentalWarning src/stdio.ts",
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --infer-origin-from-routes=false",
     "predeploy": "node --disable-warning=ExperimentalWarning scripts/check-deploy.ts",
     "deploy": "wrangler deploy",
     "postdeploy": "node scripts/check-live.ts --deployed"
