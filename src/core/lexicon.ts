@@ -6,12 +6,13 @@ import type { WordReading } from './annotate.ts';
 import { Borrowed, type BorrowedFile } from './borrowed.ts';
 import type { QuerySyllable } from './distance.ts';
 import { ALTERNATIVE, HanziReader, type PinyinFile } from './hanzi.ts';
+import { Likeness, type SoundsFile } from './likeness.ts';
 import { LongestMatch } from './longest.ts';
 import { COMMON_DIALECTS, closeness, phrases } from './mandarin.ts';
 import { Matcher, prior, type Word } from './match.ts';
 import type { Reading, ReadingKind, Register } from './reading.ts';
 import { Singles, type SinglesFile } from './singles.ts';
-import { searchKey, searchText } from './text.ts';
+import { searchKey, searchText, stripHanMarks } from './text.ts';
 import { keyTonal, parseSyllable, parseWord, type Syllable } from './tl.ts';
 
 export const READING_KINDS = ['main', 'alt', 'colloquial', 'contracted'] as const satisfies ReadingKind[];
@@ -76,6 +77,8 @@ export interface LexiconFile {
    * 一般華語文字會出現的已經去掉；sure 是 0 的只給低信心
    */
   spelled: [written: string, type: VariantType | null, sure: 0 | 1, entryIds: number[]][];
+  /** 以音找字用：對照表裡華語的音實際對到台語的哪些音 */
+  sounds: SoundsFile;
   /** 正字檢查用：例句裡單字詞的統計 */
   singles: SinglesFile;
   /** 正字檢查用：單字對照表與前後字的統計 */
@@ -157,7 +160,10 @@ export class Lexicon {
       });
     });
     const priors = Float64Array.from(file.entries, ([, , type, freq]) => prior(freq, type));
-    this.matcher = new Matcher(this.syllables, words, priors);
+    this.matcher = new Matcher(this.syllables, words, priors, {
+      likeness: new Likeness(file.sounds, this.syllables),
+      han: (owner) => stripHanMarks(file.entries[owner]?.[1] ?? ''),
+    });
     const maxFrequency = file.entries.reduce(
       (max, [, han, , freq]) => (han.length > 1 ? Math.max(max, freq) : max),
       0,

@@ -41,11 +41,11 @@ describe('以音找字', () => {
   };
 
   test('單一詞，沒有提示：前 1、5、10 名', () => {
-    expect(rates(false)).toEqual([68, 91, 95]);
+    expect(rates(false)).toEqual([72, 97, 98]);
   });
 
   test('單一詞，有提示：前 1、5、10 名', () => {
-    expect(rates(true)).toEqual([90, 97, 97]);
+    expect(rates(true)).toEqual([90, 100, 100]);
   });
 
   test('多詞：切對幾題、每個詞都在前 5 名的幾題', () => {

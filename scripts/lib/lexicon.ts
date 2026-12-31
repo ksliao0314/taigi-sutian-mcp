@@ -3,8 +3,9 @@
 import { splitWords } from '../../src/core/annotate.ts';
 import { context, neighbour } from '../../src/core/borrowed.ts';
 import type { ExtendedFile, RawExtended } from '../../src/core/extended.ts';
-import type { PinyinFile } from '../../src/core/hanzi.ts';
+import { HanziReader, type PinyinFile } from '../../src/core/hanzi.ts';
 import { Lexicon, type LexiconFile, READING_KINDS, type VariantType } from '../../src/core/lexicon.ts';
+import { queryRime, type SoundsFile, wordRime } from '../../src/core/likeness.ts';
 import { LongestMatch } from '../../src/core/longest.ts';
 import { MAX_CHARS, MIN_CHARS, SingleRuns } from '../../src/core/singles.ts';
 import { searchKey, searchText } from '../../src/core/text.ts';
@@ -76,6 +77,7 @@ export function buildLexicon(
       v.note,
       v.targets.map((t) => [t.entryId, t.han, t.tl]),
     ]),
+    sounds: soundCounts(variants, pinyin),
     spelled: spelledOtherwise(moe, gloss, variants, singles),
     singles: { chars: moe.examples.reduce((sum, { han }) => sum + [...han].length, 0), alone: [], seen: [] },
     borrowed: {
@@ -307,6 +309,32 @@ function sharedWords(moe: MoeData, gloss: GlossData | null): string[] {
     }
   }
   return [...shared].sort();
+}
+
+/** 對照表裡，華語的聲母、韻母各對到台語的哪些聲母、韻母幾次。每個字只看第一個華語讀音 */
+function soundCounts(variants: readonly VariantRow[], pinyin: PinyinFile): SoundsFile {
+  const reader = new HanziReader(pinyin, () => []);
+  const initials: Record<string, Record<string, number>> = {};
+  const rimes: Record<string, Record<string, number>> = {};
+  const add = (table: Record<string, Record<string, number>>, from: string, to: string) => {
+    table[from] ??= {};
+    const row = table[from];
+    row[to] = (row[to] ?? 0) + 1;
+  };
+  for (const { variant, type, targets } of variants) {
+    const chars = [...variant];
+    const spoken = targets.flatMap(({ tl }) => parseWord(tl, { acceptPoj: false }) ?? []);
+    // 借義的不是借音；字數和音節數不同的對不起來
+    if (type === 'semantic' || spoken.length !== chars.length) continue;
+    chars.forEach((char, i) => {
+      const [read] = reader.read(char);
+      const syllable = spoken[i];
+      if (!read || !syllable) return;
+      add(initials, read.initial, syllable.initial);
+      add(rimes, queryRime(read), wordRime(syllable));
+    });
+  }
+  return { initials, rimes };
 }
 
 /** 換回一般用字的寫法，詞目最長、最短幾個字。兩個字的太容易剛好湊成華語（「總說」「要護」） */

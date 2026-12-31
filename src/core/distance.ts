@@ -13,6 +13,8 @@ export interface QuerySyllable {
   readonly tone: Tone | null;
   /** 備選讀法的小加價 */
   readonly penalty: number;
+  /** 照華語唸這個字的讀法才有，每個字只放在第一個讀法：哪個字、華語的聲調（輕聲是 0） */
+  readonly heard?: { readonly char: string; readonly tone: number };
 }
 
 type CostTable = ReadonlyMap<string, ReadonlyMap<string, number>>;

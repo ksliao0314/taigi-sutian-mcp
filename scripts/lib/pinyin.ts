@@ -13,12 +13,14 @@ export function buildPinyinTable(): PinyinFile {
   for (let code = FIRST; code <= LAST; code++) {
     const char = String.fromCodePoint(code);
     const readings = pinyin(char, { multiple: true, toneType: 'none', type: 'array', v: true });
+    const [toned = ''] = pinyin(char, { multiple: true, toneType: 'num', type: 'array', v: true });
     readings
       .filter((r) => /^[a-zê]+$/.test(r))
       .slice(0, READINGS)
       .forEach((r, i) => {
         const group = groups[i];
-        if (group) group[r] = (group[r] ?? '') + char;
+        const key = i === 0 ? r + toned.slice(-1) : r;
+        if (group) group[key] = (group[key] ?? '') + char;
       });
   }
   return groups;

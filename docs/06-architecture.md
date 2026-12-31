@@ -31,6 +31,7 @@ src/
     distance.ts      音節距離、代價表
     hanzi.ts         漢字 → 可能的台語讀法
     match.ts         整詞比對、切分（對應 reference/match.py）
+    likeness.ts      借音的規律，只影響候選的順序（對應 reference/match.py）
     sound.ts         以音找字：對照表、教育部詞表、擴充詞庫依序查
     extended.ts      記憶體裡的擴充詞庫
     annotate.ts      漢字標音
@@ -137,7 +138,7 @@ interface DictStore {
 
 載入時間與佔用的記憶體（在開發容器的 Node 量測）：教育部詞表約 0.16 秒、37 MB，擴充詞庫約 0.07 秒、25 MB。Workers 每個執行個體的記憶體上限是 128 MB、啟動時間上限 1 秒；在本機的 Workers 執行環境量到約 57 MB、0.33 秒，那時還是在啟動時載入（[09-decisions.md](09-decisions.md) 的 M3 紀錄）。
 
-另一個打包檔 `build/hanzi-pinyin.json`：漢字 → 華語拼音，建置時由華語拼音套件產生，涵蓋 CJK 基本區。
+另一個打包檔 `build/hanzi-pinyin.json`：漢字 → 華語拼音（第一個讀音帶聲調），建置時由華語拼音套件產生，涵蓋 CJK 基本區。
 
 ## 5. 執行環境
 

@@ -3,6 +3,7 @@
  * 規格：docs/04-matching.md 第 4、5 節；行為與 reference/match.py 一致。
  */
 import { baseDistance, type QuerySyllable, toneDistance } from './distance.ts';
+import { type Likeness, OTHER_LENGTH, SAME_CHAR } from './likeness.ts';
 import { type Syllable, toneless } from './tl.ts';
 
 /** 一個詞的一個讀法 */
@@ -42,6 +43,8 @@ interface Bucket {
   syllables: Uint16Array;
   /** 第一個音節 → 以它開頭的讀法；第一次用到 near 時才建 */
   byFirst?: ReadonlyMap<number, readonly number[]>;
+  /** 每個音節是哪個字；第一次比對借音字時才建 */
+  chars?: Uint32Array;
 }
 
 export interface MatchOptions {
@@ -51,6 +54,8 @@ export interface MatchOptions {
   allowLengthDifference?: boolean;
   /** 額外加分，例如意思與提示相符 */
   bonus?: ((owner: number) => number) | undefined;
+  /** 是否看借音的規律（likeness.ts）。切分時不看：切得越碎，單字越容易剛好合乎規律 */
+  useLikeness?: boolean;
   /** 只有 segment 看：一定要切開，不可以整串當成一個詞 */
   mustSplit?: boolean;
 }
@@ -70,7 +75,23 @@ export function prior(freq: number, rank: number): number {
 /** 查詢的每個音節與音節總表的距離，先算好供整詞比對查表 */
 export interface PreparedQuery {
   /** 該位置對上詞中的音節、對上詞尾的音節 */
-  positions: { inner: Float64Array; final: Float64Array }[];
+  positions: Position[];
+}
+
+interface Tables {
+  inner: Float64Array;
+  final: Float64Array;
+}
+interface Position extends Tables {
+  /** 照華語唸的字，和它有多合乎借音的規律；拼音、注音沒有 */
+  heard: ({ char: string } & Tables) | null;
+}
+
+/** 借音字的規律，和每個詞的漢字；只影響順序 */
+export interface Preference {
+  likeness: Likeness;
+  /** 詞的漢字，沒有註記 */
+  han(owner: number): string;
 }
 
 export class Matcher {
@@ -82,8 +103,15 @@ export class Matcher {
   readonly #tonelessForms: Syllable[] = [];
   /** table() 的快取 */
   readonly #tables = new Map<string, Float64Array>();
+  readonly #preference: Preference | null;
 
-  constructor(syllables: readonly Syllable[], words: Iterable<Word>, priors: Float64Array) {
+  constructor(
+    syllables: readonly Syllable[],
+    words: Iterable<Word>,
+    priors: Float64Array,
+    preference: Preference | null = null,
+  ) {
+    this.#preference = preference;
     this.#syllables = syllables;
     this.#priors = priors;
 
@@ -125,28 +153,43 @@ export class Matcher {
           return best;
         });
       const final = table(true);
-      return { final, inner: options.some((q) => q.tone !== null) ? table(false) : final };
+      const [first] = options;
+      const heard =
+        first?.heard && this.#preference
+          ? { char: first.heard.char, ...this.#preference.likeness.tables(first, first.heard.tone) }
+          : null;
+      return { heard, final, inner: options.some((q) => q.tone !== null) ? table(false) : final };
     });
     return { positions };
   }
 
   /** 把 [from, to) 的音節當成一個詞去比對。 */
   match(query: PreparedQuery, options: MatchOptions, from = 0, to = query.positions.length): Hit[] {
-    const { limit, maxDistance = MAX_DISTANCE, allowLengthDifference = true, bonus } = options;
+    const {
+      limit,
+      maxDistance = MAX_DISTANCE,
+      allowLengthDifference = true,
+      useLikeness = true,
+      bonus,
+    } = options;
     const best = new Map<number, Hit>();
     const positions = query.positions.slice(from, to);
     const n = positions.length;
+    const preference = useLikeness && positions.some((p) => p.heard) ? this.#preference : null;
     const lengths = allowLengthDifference && n >= 2 ? [n, n - 1, n + 1] : [n];
     for (const length of lengths) {
       const bucket = this.#buckets.get(length);
       if (!bucket) continue;
       const total = length === n ? sameLength(positions, bucket) : aligned(positions, bucket);
       const divisor = Math.max(n, length);
+      const usual = preference && length === n ? usualness(positions, bucket, preference.han) : null;
       for (let w = 0; w < total.length; w++) {
         const distance = (total[w] ?? 0) / divisor;
         if (distance > maxDistance) continue;
         const owner = bucket.owners[w] ?? 0;
-        const score = distance + (this.#priors[owner] ?? 0) - (bonus?.(owner) ?? 0);
+        let score = distance + (this.#priors[owner] ?? 0) - (bonus?.(owner) ?? 0);
+        if (usual) score -= (usual[w] ?? 0) / n;
+        else if (preference) score += OTHER_LENGTH;
         const earlier = best.get(owner);
         if (!earlier || score < earlier.score) {
           best.set(owner, { owner, reading: bucket.readings[w] ?? 0, distance, score });
@@ -210,7 +253,12 @@ export class Matcher {
       if (sofar === Number.POSITIVE_INFINITY) continue;
       for (let to = from + 1; to <= Math.min(n, from + MAX_CHUNK); to++) {
         if (options.mustSplit && to - from === n) continue;
-        const hits = this.match(query, { ...options, allowLengthDifference: false }, from, to);
+        const hits = this.match(
+          query,
+          { ...options, allowLengthDifference: false, useLikeness: false },
+          from,
+          to,
+        );
         const [first] = hits;
         if (!first) continue;
         const total = sofar + first.score * (to - from) + CHUNK_PENALTY;
@@ -242,13 +290,46 @@ function groupByFirst({ length, owners, syllables }: Bucket): Map<number, number
   return groups;
 }
 
-type Positions = PreparedQuery['positions'];
+/** 每個讀法的各個位置是哪個字；字數和音節數不同時是 0 */
+function charCodes({ length, owners }: Bucket, han: (owner: number) => string): Uint32Array {
+  const codes = new Uint32Array(owners.length * length);
+  owners.forEach((owner, w) => {
+    const chars = [...han(owner)];
+    if (chars.length !== length) return;
+    chars.forEach((char, i) => {
+      codes[w * length + i] = char.codePointAt(0) ?? 0;
+    });
+  });
+  return codes;
+}
 
-/** 音節數相同：逐音節距離相加 */
-function sameLength(positions: Positions, { length, owners, syllables }: Bucket): Float64Array {
+/** 音節數相同的每個讀法有多合乎借音的規律：各位置查表相加，同一個字再加分 */
+function usualness(positions: readonly Position[], bucket: Bucket, han: Preference['han']): Float64Array {
+  const total = sameLength(
+    positions.map((p) => p.heard),
+    bucket,
+  );
+  bucket.chars ??= charCodes(bucket, han);
+  const { length, chars } = bucket;
+  positions.forEach(({ heard }, i) => {
+    if (!heard) return;
+    const code = heard.char.codePointAt(0);
+    for (let w = 0, at = i; w < total.length; w++, at += length) {
+      if (chars[at] === code) total[w] = (total[w] ?? 0) + SAME_CHAR;
+    }
+  });
+  return total;
+}
+
+/** 音節數相同：逐音節查表相加；沒有表的位置不算 */
+function sameLength(
+  positions: readonly (Tables | null)[],
+  { length, owners, syllables }: Bucket,
+): Float64Array {
   const total = new Float64Array(owners.length);
-  positions.forEach(({ inner, final }, i) => {
-    const table = i === length - 1 ? final : inner;
+  positions.forEach((tables, i) => {
+    if (!tables) return;
+    const table = i === length - 1 ? tables.final : tables.inner;
     for (let w = 0, at = i; w < total.length; w++, at += length) {
       total[w] = (total[w] ?? 0) + (table[syllables[at] ?? 0] ?? 0);
     }
@@ -257,7 +338,7 @@ function sameLength(positions: Positions, { length, owners, syllables }: Bucket)
 }
 
 /** 音節數不同：編輯距離，插入或刪除一個音節的代價是 1 */
-function aligned(positions: Positions, { length, owners, syllables }: Bucket): Float64Array {
+function aligned(positions: readonly Tables[], { length, owners, syllables }: Bucket): Float64Array {
   const total = new Float64Array(owners.length);
   let previous = new Float64Array(length + 1);
   let current = new Float64Array(length + 1);

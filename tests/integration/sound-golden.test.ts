@@ -56,8 +56,8 @@ const BANKS: Bank[] = [
       ['degraded', 10, 98],
     ],
     single: [
-      [1, 73],
-      [5, 85],
+      [1, 77],
+      [5, 86],
     ],
     multi: { boundaries: 62, allInTopFive: 22 },
   },

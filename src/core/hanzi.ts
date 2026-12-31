@@ -168,20 +168,25 @@ export function pinyinToTaigi(pinyin: string, syllabicNg = true): QuerySyllable[
   return out;
 }
 
-/** build/hanzi-pinyin.json：依序是第一個、第二個讀音；拼音 → 讀這個音的字 */
+/** build/hanzi-pinyin.json：依序是第一個、第二個讀音；拼音 → 讀這個音的字。第一個讀音的拼音後面有聲調（tang1） */
 export type PinyinFile = readonly Readonly<Record<string, string>>[];
 
 export class HanziReader {
   /** 字 → 華語拼音，多音字取前兩個 */
   readonly #pinyin = new Map<string, string[]>();
+  /** 字 → 第一個讀音的聲調 */
+  readonly #tones = new Map<string, number>();
   readonly #taigi: (char: string) => readonly Syllable[];
 
   /** taigi：這個字在辭典裡作為單字詞目的全部讀音 */
   constructor(file: PinyinFile, taigi: (char: string) => readonly Syllable[]) {
     this.#taigi = taigi;
     for (const group of file) {
-      for (const [pinyin, chars] of Object.entries(group)) {
+      for (const [key, chars] of Object.entries(group)) {
+        const pinyin = key.replace(/\d$/, '');
+        const tone = Number(key.slice(pinyin.length));
         for (const char of chars) {
+          if (!this.#tones.has(char)) this.#tones.set(char, tone);
           const known = this.#pinyin.get(char);
           if (known) known.push(pinyin);
           else this.#pinyin.set(char, [pinyin]);
@@ -209,6 +214,11 @@ export class HanziReader {
     for (const { initial, vowel, nasal, coda } of this.#taigi(char)) {
       add({ initial, vowel, nasal, coda, tone: null, penalty: 0 });
     }
-    return [...out.values()];
+    const readings = [...out.values()];
+    const [first] = readings;
+    const tone = this.#tones.get(char);
+    // 有華語讀音時，第一個讀法就是照華語唸的
+    if (first && tone !== undefined) readings[0] = { ...first, heard: { char, tone } };
+    return readings;
   }
 }
