@@ -70,7 +70,7 @@ function createService(env: Env) {
       return extended;
     },
     entryUrlTemplate: env.ENTRY_URL_TEMPLATE ?? DEFAULT_ENTRY_URL,
-    record: ({ tool, outcome, error, size }: ToolEvent) => count(env, tool, outcome, error, size),
+    record: ({ tool, outcome, error, size, time }: ToolEvent) => count(env, tool, outcome, error, size, time),
     admit: (points) => admit(env, accounts, code, points),
   });
   const mcp = createMcpHandler(({ authInfo }) => createServer(context(String(authInfo?.extra?.account))), {

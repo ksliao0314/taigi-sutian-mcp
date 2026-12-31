@@ -289,8 +289,8 @@ npm run stats -- 1   # 最近 1 天
 
 ## 看匿名次數
 
-次數存在 Workers Analytics Engine 的 `taigi_sutian_counts`，保留三個月。登入的結果是 `login`，第二欄是 `ok`、`declined`（使用者取消）、`google`（Google 沒有確認）、`too_many`（這個帳號登入太多次）等。每個執行個體每分鐘最多記 200 筆，被灌量時的數字會偏低。`npm run stats` 的第三張表就是這些次數。要自己下條件時，用一個只有「Account Analytics：Read」權限的 API 權杖：
+次數存在 Workers Analytics Engine 的 `taigi_sutian_counts`，保留三個月。登入的結果是 `login`，第二欄是 `ok`、`declined`（使用者取消）、`google`（Google 沒有確認）、`too_many`（這個帳號登入太多次）等。每個執行個體每分鐘最多記 200 筆，被灌量時的數字會偏低。工具的第五欄是花的時間（毫秒）的區間，從 0.3.0 開始記，之前的是空的；看得出哪個工具慢，平台的統計分不出工具。`npm run stats` 的第三張表就是這些次數。要自己下條件時，用一個只有「Account Analytics：Read」權限的 API 權杖：
 
 ```bash
-curl "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/analytics_engine/sql" -H "Authorization: Bearer $API_TOKEN" -d "SELECT blob1 AS tool, blob2 AS outcome, blob3 AS error, blob4 AS size, SUM(_sample_interval) AS calls FROM taigi_sutian_counts WHERE timestamp > NOW() - INTERVAL '30' DAY GROUP BY tool, outcome, error, size ORDER BY calls DESC"
+curl "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/analytics_engine/sql" -H "Authorization: Bearer $API_TOKEN" -d "SELECT blob1 AS tool, blob2 AS outcome, blob3 AS error, blob4 AS size, blob5 AS time, SUM(_sample_interval) AS calls FROM taigi_sutian_counts WHERE timestamp > NOW() - INTERVAL '30' DAY GROUP BY tool, outcome, error, size, time ORDER BY calls DESC"
 ```
