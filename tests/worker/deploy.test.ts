@@ -37,8 +37,8 @@ test('缺了建置產物或設定，部署會停下來；都有才放行', () =>
   const missing = check('00000000-0000-0000-0000-000000000000');
   expect(missing.status).toBe(1);
   expect(missing.stderr).toMatch(/data:build[\s\S]*database_id/);
-  mkdirSync(join(dir, 'build/site'), { recursive: true });
-  writeFileSync(join(dir, 'build/site/index.html'), '');
+  mkdirSync(join(dir, 'build'));
+  writeFileSync(join(dir, 'build/site.json'), '');
   expect(check('00000000-0000-0000-0000-000000000000').status).toBe(1);
   expect(check('12345678-0000-0000-0000-000000000000', '0'.repeat(32)).status).toBe(1);
   expect(check('12345678-0000-0000-0000-000000000000', undefined, '').status).toBe(1);

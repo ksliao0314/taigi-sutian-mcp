@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 
 const problems: string[] = [];
-if (!existsSync('build/site/index.html')) problems.push('沒有建置產物。請先執行 npm run data:build。');
+if (!existsSync('build/site.json')) problems.push('沒有建置產物。請先執行 npm run data:build。');
 const config = readFileSync('wrangler.jsonc', 'utf8');
 if (/"0{8}-?(0{4}-?){3}0{12}"/.test(config)) {
   problems.push('wrangler.jsonc 還有 database_id 或 KV 的 id 沒有填。');

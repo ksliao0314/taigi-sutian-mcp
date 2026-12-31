@@ -24,11 +24,8 @@
   },
   "secrets": { "required": ["GOOGLE_CLIENT_SECRET", "ACCOUNT_KEY"] },
 
-  // 詞表當成文字打包，啟動時解析一次
+  // 詞表與說明頁當成文字打包，第一次用到時才解析
   "rules": [{ "type": "Text", "globs": ["**/*.json"], "fallthrough": false }],
-
-  // 說明頁是靜態檔。先經過程式，舊網址才能轉址
-  "assets": { "directory": "build/site", "binding": "ASSETS", "run_worker_first": true },
 
   "d1_databases": [
     {

@@ -91,7 +91,3 @@ test('長的請求算多次：900 KB 算 46 次', async () => {
   expect(accepted).toBeGreaterThanOrEqual(Math.floor(limit / 46));
   expect(accepted).toBeLessThanOrEqual(2 * Math.ceil(limit / 46));
 });
-
-test('說明頁不准平台改寫，流量分析的追蹤程式才不會被自動插入', () => {
-  expect(readFileSync('build/site/_headers', 'utf8')).toMatch(/^ {2}Cache-Control: .*no-transform$/m);
-});

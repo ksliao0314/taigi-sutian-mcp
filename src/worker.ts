@@ -7,6 +7,7 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import extendedText from '#data/extended.json';
 import pinyinText from '#data/hanzi-pinyin.json';
 import lexiconText from '#data/lexicon.json';
+import siteText from '#data/site.json';
 import { account, finishAccountLogin, isAccountLogin } from './account/account-page.ts';
 import { Accounts } from './account/accounts.ts';
 import { CALLBACK_PATH } from './account/google.ts';
@@ -19,6 +20,7 @@ import { count, type Env } from './env.ts';
 import { allowed, FailingSources, MAX_BODY_BYTES, sourceOf } from './limits.ts';
 import { createServer, DEFAULT_ENTRY_URL, SERVER_INFO } from './mcp/server.ts';
 import type { Admission, ToolContext, ToolEvent } from './mcp/tool.ts';
+import { type PageFile, servePage } from './pages.ts';
 import { D1Runner } from './store/d1.ts';
 import { SqlDictStore } from './store/sql-store.ts';
 
@@ -34,6 +36,7 @@ const KNOWN_CLIENTS = /(^|\.)(claude\.ai|claude\.com|chatgpt\.com|openai\.com)$/
 // 而說明頁、登入與 taigi_search 都用不到詞表（docs/09-decisions.md P43）
 let lexicon: Lexicon | undefined;
 let extended: ExtendedLexicon | undefined;
+let site: Record<string, PageFile> | undefined;
 
 /** 登入時交給程式庫保管、通過憑證檢查後取回的資料 */
 type RequestContext = { props: { account: string } };
@@ -185,9 +188,8 @@ async function page(request: Request, env: Env): Promise<Response> {
   } catch (error) {
     return loginError(error, env);
   }
-  const file = await env.ASSETS.fetch(request);
-  if (file.status !== 404) return file;
-  return plain(404, '找不到這個網址。MCP 端點是 /mcp，使用說明在首頁 /。');
+  site ??= JSON.parse(siteText) as Record<string, PageFile>;
+  return servePage(site, request) ?? plain(404, '找不到這個網址。MCP 端點是 /mcp，使用說明在首頁 /。');
 }
 
 async function health(env: Env): Promise<Response> {

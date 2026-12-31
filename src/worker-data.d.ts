@@ -11,3 +11,7 @@ declare module '#data/extended.json' {
   const text: string;
   export default text;
 }
+declare module '#data/site.json' {
+  const text: string;
+  export default text;
+}
