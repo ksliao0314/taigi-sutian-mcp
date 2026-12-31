@@ -19,6 +19,7 @@
     "data:build": "node --disable-warning=ExperimentalWarning scripts/build-data.ts",
     "data:d1": "node --disable-warning=ExperimentalWarning scripts/export-d1.ts",
     "data:check": "node --disable-warning=ExperimentalWarning scripts/check-d1.ts",
+    "test:ai": "node --disable-warning=ExperimentalWarning scripts/test-ai.ts",
     "score": "node --disable-warning=ExperimentalWarning scripts/scorecard.ts",
     "stdio": "node --disable-warning=ExperimentalWarning src/stdio.ts",
     "dev": "wrangler dev",

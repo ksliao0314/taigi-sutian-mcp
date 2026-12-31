@@ -14,7 +14,7 @@ const task = (more: Partial<Task>): Task => ({
   ...more,
 });
 
-test('題目：編號不重複，每一題都有要核對的內容，六組各四題', () => {
+test('題目：編號不重複，每一題都有要核對的內容，八組各四題', () => {
   expect(new Set(tasks.map((t) => t.id)).size).toBe(tasks.length);
   for (const t of tasks) {
     expect(t.prompt.trim(), t.id).not.toBe('');
@@ -25,7 +25,7 @@ test('題目：編號不重複，每一題都有要核對的內容，六組各�
     ).toBe(true);
   }
   const sizes = [...Map.groupBy(tasks, (t) => t.group).values()].map((list) => list.length);
-  expect(sizes).toEqual([4, 4, 4, 4, 4, 4]);
+  expect(sizes).toEqual([4, 4, 4, 4, 4, 4, 4, 4]);
 });
 
 test('每一組一份題目：不透露答案，說明回答的格式', () => {
