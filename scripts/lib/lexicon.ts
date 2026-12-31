@@ -4,7 +4,7 @@ import { splitWords } from '../../src/core/annotate.ts';
 import { context, neighbour } from '../../src/core/borrowed.ts';
 import type { ExtendedFile, RawExtended } from '../../src/core/extended.ts';
 import { HanziReader, type PinyinFile } from '../../src/core/hanzi.ts';
-import { Lexicon, type LexiconFile, READING_KINDS, type VariantType } from '../../src/core/lexicon.ts';
+import { EDGE, Lexicon, type LexiconFile, READING_KINDS, type VariantType } from '../../src/core/lexicon.ts';
 import { queryRime, type SoundsFile, wordRime } from '../../src/core/likeness.ts';
 import { LongestMatch } from '../../src/core/longest.ts';
 import { MAX_CHARS, MIN_CHARS, SingleRuns } from '../../src/core/singles.ts';
@@ -12,7 +12,7 @@ import { searchKey, searchText } from '../../src/core/text.ts';
 import { keyTonal, parseWord } from '../../src/core/tl.ts';
 import type { GlossData } from '../adapters/chhoetaigi-moe.ts';
 import type { ExtendedData, ExtendedSource } from '../adapters/extended.ts';
-import type { MoeData } from '../adapters/types.ts';
+import type { ExampleRow, MoeData } from '../adapters/types.ts';
 import { TYPE_RANK } from '../adapters/types.ts';
 import type { SingleRow, VariantRow } from '../adapters/variants.ts';
 import type { MandarinTerm } from './terms.ts';
@@ -63,6 +63,7 @@ export function buildLexicon(
   const file: LexiconFile = {
     shared: sharedWords(moe, gloss),
     usual: usualReadings(moe),
+    nearby: nearbyReadings(moe),
     survey: terms
       .filter((t) => t.kind === 'gloss' && t.dialects > 0)
       .map((t) => [t.key, t.entryId, t.dialects]),
@@ -208,48 +209,124 @@ export function borrowedChars(
   return { ...borrowed, seen: { chars: [...seen.chars].sort(), words: [...seen.words].sort() } };
 }
 
-/**
- * 每個詞目在例句裡最常用的讀音；最常用的就是第一個讀音時不列。例句的漢字與拼音逐音節對齊，對不齊的句子不用。
- * examples 可以只給一部分，供驗證時留下沒看過的句子。
- */
-export function usualReadings(moe: MoeData, examples = moe.examples): LexiconFile['usual'] {
-  const readings = new Map<string, { entryId: number; index: number; key: string }[]>();
+interface Choice {
+  tl: string;
+  entryId: number;
+  /** 詞條的第幾個讀法 */
+  index: number;
+  key: string;
+}
+
+/** 例句裡的一個詞，和它在這一句裡實際唸的讀音 */
+interface Heard {
+  key: string;
+  /** 前後的字 */
+  before: string;
+  after: string;
+  /** 這個寫法的所有讀法，和這一句用的是第幾個 */
+  choices: readonly Choice[];
+  chosen: number;
+}
+
+/** 例句的漢字與拼音逐音節對齊，對不齊的句子不用；讀音不在詞條裡的詞略過 */
+function* heardWords(moe: MoeData, examples: readonly ExampleRow[]): Generator<Heard> {
+  const readings = new Map<string, Choice[]>();
   for (const { id, han, readings: list } of [...moe.entries.values()].sort((a, b) => a.ord - b.ord)) {
     if (list.length === 0) continue;
     const key = searchKey(han);
     const all = readings.get(key) ?? [];
-    all.push(...list.map((r, index) => ({ entryId: id, index, key: r.keyTonal })));
+    all.push(...list.map((r, index) => ({ tl: r.tl, entryId: id, index, key: r.keyTonal })));
     readings.set(key, all);
   }
   const headwords = new LongestMatch(readings);
-  const counts = new Map<string, number[]>();
   for (const { han, tl } of examples) {
     const spoken = tl
       .split(/[\s\p{P}]+/u)
       .filter(Boolean)
       .map((t) => keyTonal(parseWord(t, { acceptPoj: false }) ?? []));
-    const words = splitWords([...han], headwords, () => true).map(({ key }) => ({
+    const chars = [...han].map(searchText);
+    const words = splitWords(chars, headwords, () => true).map(({ from, to, key }) => ({
+      from,
+      to,
       key: key ?? '',
       size: (readings.get(key ?? '')?.[0]?.key ?? '').split('-').length,
     }));
     if (words.reduce((sum, w) => sum + w.size, 0) !== spoken.length) continue;
     let at = 0;
-    for (const { key, size } of words) {
+    for (const { from, to, key, size } of words) {
       const heard = spoken.slice(at, at + size).join('-');
       at += size;
-      const list = readings.get(key) ?? [];
-      const index = list.findIndex((r) => r.key === heard);
-      if (index < 0) continue;
-      const count = counts.get(key) ?? list.map(() => 0);
-      count[index] = (count[index] ?? 0) + 1;
-      counts.set(key, count);
+      const choices = readings.get(key) ?? [];
+      const chosen = choices.findIndex((r) => r.key === heard);
+      if (chosen < 0) continue;
+      yield { key, before: neighbour(chars, from - 1), after: neighbour(chars, to), choices, chosen };
     }
   }
-  return [...counts].flatMap(([key, count]): LexiconFile['usual'] => {
+}
+
+/**
+ * 每個詞目在例句裡最常用的讀音；最常用的就是第一個讀音時不列。
+ * examples 可以只給一部分，供驗證時留下沒看過的句子。
+ */
+export function usualReadings(moe: MoeData, examples = moe.examples): LexiconFile['usual'] {
+  const counts = new Map<string, { choices: readonly Choice[]; count: number[] }>();
+  for (const { key, choices, chosen } of heardWords(moe, examples)) {
+    const known = counts.get(key) ?? { choices, count: choices.map(() => 0) };
+    known.count[chosen] = (known.count[chosen] ?? 0) + 1;
+    counts.set(key, known);
+  }
+  return [...counts].flatMap(([key, { choices, count }]): LexiconFile['usual'] => {
     const best = count.indexOf(Math.max(...count));
-    const reading = readings.get(key)?.[best];
+    const reading = choices[best];
     return best > 0 && reading ? [[key, reading.entryId, reading.index]] : [];
   });
+}
+
+/** 同一組前後字在例句裡至少要出現幾次、其中多少比例唸同一個音，才拿來決定讀音 */
+export const NEARBY = { times: 2, share: 0.9 };
+
+/**
+ * 單字詞目有好幾個讀音時，隔壁是某個字就幾乎都唸同一個音的：「遐」在「大」前面唸 hiah，在「佇」後面唸 hia。
+ * 只從辭典例句統計。examples 可以只給一部分，供驗證時留下沒看過的句子。
+ */
+export function nearbyReadings(
+  moe: MoeData,
+  examples = moe.examples,
+  { times, share } = NEARBY,
+): LexiconFile['nearby'] {
+  type Side = Map<string, number[]>;
+  const chars = new Map<string, { choices: readonly Choice[]; after: Side; before: Side }>();
+  for (const { key, before, after, choices, chosen } of heardWords(moe, examples)) {
+    if ([...key].length !== 1 || new Set(choices.map((c) => c.key)).size < 2) continue;
+    const known = chars.get(key) ?? { choices, after: new Map(), before: new Map() };
+    chars.set(key, known);
+    for (const [side, char] of [
+      [known.after, after],
+      [known.before, before],
+    ] as const) {
+      const count = side.get(char) ?? choices.map(() => 0);
+      count[chosen] = (count[chosen] ?? 0) + 1;
+      side.set(char, count);
+    }
+  }
+  return [...chars]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .flatMap(([key, { choices, after, before }]) => {
+      const deciding = (side: Side, chosen: number) =>
+        [...side]
+          .filter(([, count]) => {
+            const n = count[chosen] ?? 0;
+            const total = count.reduce((sum, c) => sum + c, 0);
+            return total >= times && n / total >= share;
+          })
+          .map(([char]) => char || EDGE)
+          .sort()
+          .join('');
+      return choices.flatMap(({ tl }, chosen): LexiconFile['nearby'] => {
+        const [next, previous] = [deciding(after, chosen), deciding(before, chosen)];
+        return next || previous ? [[key, tl, next, previous]] : [];
+      });
+    });
 }
 
 /**

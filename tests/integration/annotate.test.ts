@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
 import { loadMoe } from '../../scripts/adapters/moe.ts';
 import type { ExampleRow, MoeData } from '../../scripts/adapters/types.ts';
-import { usualReadings } from '../../scripts/lib/lexicon.ts';
+import { nearbyReadings, usualReadings } from '../../scripts/lib/lexicon.ts';
 import { annotateHan } from '../../src/core/annotate.ts';
 import { Lexicon, type LexiconFile } from '../../src/core/lexicon.ts';
 import { keyTonal, parseWord } from '../../src/core/tl.ts';
@@ -19,13 +19,13 @@ type Any = any;
 
 describe('與辭典例句的標音比對', () => {
   let moe: MoeData;
-  let lexiconWith: (usual: LexiconFile['usual']) => Lexicon;
+  let lexiconWith: (learned: Pick<LexiconFile, 'usual' | 'nearby'>) => Lexicon;
   beforeAll(() => {
     moe = loadMoe(readFileSync('data/sources/moe-official/kautian.ods'));
     const read = (name: string) => JSON.parse(readFileSync(join(dirname(inject('database')), name), 'utf8'));
     const file = read('lexicon.json') as LexiconFile;
     const pinyin = read('hanzi-pinyin.json');
-    lexiconWith = (usual) => new Lexicon({ ...file, usual }, pinyin);
+    lexiconWith = (learned) => new Lexicon({ ...file, ...learned }, pinyin);
   }, 60_000);
 
   const syllables = (tl: string) =>
@@ -48,8 +48,8 @@ describe('與辭典例句的標音比對', () => {
     return right / total;
   }
 
-  test('抽查 20 句 ≥ 85%；全部例句 ≥ 85%', () => {
-    const lexicon = lexiconWith(usualReadings(moe));
+  test('抽查 20 句 ≥ 85%；全部例句 ≥ 93%', () => {
+    const lexicon = lexiconWith({ usual: usualReadings(moe), nearby: nearbyReadings(moe) });
     const step = Math.floor(moe.examples.length / 20);
     const sample = Array.from({ length: 20 }, (_, i) => moe.examples[i * step]).filter(
       (e) => e !== undefined,
@@ -61,13 +61,20 @@ describe('與辭典例句的標音比對', () => {
     expect(all).toBeGreaterThanOrEqual(0.93);
   });
 
-  test('常用讀音只用一半例句統計，拿另一半驗證，仍然比「取第一個讀音」好', () => {
+  test('只用一半例句統計，拿另一半驗證：常用讀音比第一個讀音好，再看前後的字又更好', () => {
     const half = (odd: number) => moe.examples.filter((_, i) => i % 2 === odd);
-    const first = score(lexiconWith([]), half(1));
-    const heldOut = score(lexiconWith(usualReadings(moe, half(0))), half(1));
-    console.info(`取第一個讀音 ${(first * 100).toFixed(1)}%，取常用讀音 ${(heldOut * 100).toFixed(1)}%`);
+    const usual = usualReadings(moe, half(0));
+    const first = score(lexiconWith({ usual: [], nearby: [] }), half(1));
+    const heldOut = score(lexiconWith({ usual, nearby: [] }), half(1));
+    const beside = score(lexiconWith({ usual, nearby: nearbyReadings(moe, half(0)) }), half(1));
+    const percent = (n: number) => `${(n * 100).toFixed(1)}%`;
+    console.info(
+      `取第一個讀音 ${percent(first)}，取常用讀音 ${percent(heldOut)}，再看前後的字 ${percent(beside)}`,
+    );
     expect(heldOut).toBeGreaterThanOrEqual(0.93);
     expect(heldOut - first).toBeGreaterThan(0.05);
+    // 錯的音節至少少十分之一
+    expect(1 - beside).toBeLessThan((1 - heldOut) * 0.9);
   });
 });
 
@@ -106,6 +113,20 @@ describe('taigi_convert 的 annotate_han', () => {
   test('常用字選例句裡最常用的讀音，不是第一個詞條的', async () => {
     const { data } = await annotate('人就有講');
     expect(data.words.map((w: Any) => w.tl)).toEqual(['lâng', 'tō', 'ū', 'kóng']);
+  });
+
+  test('同一個字照前後的字選讀音，其他讀音仍然列出', async () => {
+    const reading = async (text: string, han: string) => {
+      const { data } = await annotate(text);
+      const word = data.words.find((w: Any) => w.han === han);
+      return [word.tl, word.alternatives.map((a: Any) => a.tl)];
+    };
+    expect(await reading('徛佇遐', '遐')).toEqual(['hia', ['hiah', 'hiâ']]);
+    expect(await reading('哪會遐大', '遐')).toEqual(['hiah', ['hia', 'hiâ']]);
+    expect((await reading('伊咧食', '咧'))[0]).toBe('teh');
+    expect((await reading('食咧', '咧'))[0]).toBe('--leh');
+    // 沒有字可看時，取最常用的
+    expect((await reading('咧', '咧'))[0]).toBe('teh');
   });
 
   test('同形同音的詞條全部列出，文白註記不同時不替呼叫端決定', async () => {

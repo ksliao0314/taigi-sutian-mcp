@@ -1,4 +1,5 @@
 /** 漢字標音：用教育部詞目做最長優先分詞，再查讀音。規格：docs/05-tools.md 第 5 節。 */
+import { neighbour } from './borrowed.ts';
 import type { Lexicon } from './lexicon.ts';
 import type { LongestMatch } from './longest.ts';
 import type { Register } from './reading.ts';
@@ -44,7 +45,7 @@ export interface WordReading {
 
 export interface AnnotatedWord {
   han: string;
-  /** 辭典例句裡最常用的讀音；沒有統計時是第一個主音讀 */
+  /** 照前後的字判斷的讀音，再來是辭典例句裡最常用的；都沒有統計時是第一個主音讀 */
   reading: WordReading;
   /** 同形同音的其他主詞目（甲：指甲／到）。字面分不出是哪一個，要讀句子 */
   homographs: WordReading[];
@@ -64,9 +65,11 @@ export function annotateHan(lexicon: Lexicon, text: string): Annotation {
   const known = (key: string) => lexicon.readingsOf(key).length > 0;
   const lines = text.split(/\r\n|\r|\n/).map((line) => {
     const chars = [...line];
+    const folded = chars.map(searchText);
     return splitWords(chars, lexicon.scan.headword, known).map(({ from, to, key }) => {
       const han = chars.slice(from, to).join('');
-      const [reading, ...others] = key === null ? [] : lexicon.readingsOf(key);
+      const beside = { before: neighbour(folded, from - 1), after: neighbour(folded, to) };
+      const [reading, ...others] = key === null ? [] : lexicon.readingsOf(key, beside);
       if (!reading) {
         unknown.add(han);
         return han;

@@ -49,6 +49,9 @@ export type RawVariant = [
   targets: [entryId: number, han: string, tl: string][],
 ];
 
+/** LexiconFile.nearby 裡代表「沒有字」：句子的開頭、結尾，或隔壁是標點 */
+export const EDGE = ' ';
+
 export interface Spelled {
   /** null 是教育部收錄的異用字 */
   type: VariantType | null;
@@ -72,6 +75,11 @@ export interface LexiconFile {
    * 詞目的查詢鍵、詞目編號、第幾個讀法
    */
   usual: [key: string, entryId: number, reading: number][];
+  /**
+   * 漢字標音用：單字詞目有好幾個讀音時，哪些字接在後面、前面就唸這一個（字直接連著寫，EDGE 是沒有字）。
+   * 由辭典例句統計，只列幾乎都唸同一個音的
+   */
+  nearby: [char: string, tl: string, after: string, before: string][];
   /** 對應華語 → 詞條，官方「詞彙比較」的十個腔調裡有幾個這樣說 */
   survey: [mandarin: string, entryId: number, dialects: number][];
   /**
@@ -198,6 +206,15 @@ export class Lexicon {
     (): ReadonlyMap<string, readonly [entryId: number, reading: number]> =>
       new Map(this.#file.usual.map(([key, entryId, reading]) => [key, [entryId, reading]])),
   );
+  /** 單字和後面或前面的字（「遐>大」「遐<佇」）→ 讀音 */
+  readonly #nearby = lazy(() => {
+    const nearby = new Map<string, string>();
+    for (const [char, tl, after, before] of this.#file.nearby) {
+      for (const next of after) nearby.set(`${char}>${next}`, tl);
+      for (const previous of before) nearby.set(`${char}<${previous}`, tl);
+    }
+    return nearby;
+  });
   /** 對應華語 → 詞條編號 → 幾個腔調這樣說 */
   readonly #survey = lazy(() => {
     const survey = new Map<string, Map<number, number>>();
@@ -369,8 +386,11 @@ export class Lexicon {
     return this.#headwords().get(searchKey(han)) ?? [];
   }
 
-  /** 詞目的全部讀音，含同形的各個詞條；例句裡最常用的排第一。key 必須先經過 searchKey。 */
-  readingsOf(key: string): WordReading[] {
+  /**
+   * 詞目的全部讀音，含同形的各個詞條。照前後的字判斷得出來的排第一，否則是例句裡最常用的。
+   * key 必須先經過 searchKey；beside 是隔壁的字，沒有字時是空字串。
+   */
+  readingsOf(key: string, beside?: { before: string; after: string }): WordReading[] {
     const usual = this.#usual().get(key);
     const list: WordReading[] = [];
     for (const owner of this.#headwords().get(key) ?? []) {
@@ -381,6 +401,15 @@ export class Lexicon {
         list[first ? 'unshift' : 'push']({ entryId, tl, register, main: type === 0, definition });
       });
     }
+    // 前後都沒有字就是單獨一個字，沒有東西可以判斷
+    if (!beside || list.length < 2 || !(beside.before || beside.after)) return list;
+    const nearby = this.#nearby();
+    // 後面的字比前面的準，先看後面
+    const tl =
+      nearby.get(`${key}>${beside.after || EDGE}`) ?? nearby.get(`${key}<${beside.before || EDGE}`) ?? '';
+    // 同音的詞條有好幾個時，照原來的順序取第一個；本來就唸這個音的不動
+    const chosen = list.findIndex((r) => r.tl.toLowerCase() === tl.toLowerCase());
+    if (chosen > 0) list.unshift(...list.splice(chosen, 1));
     return list;
   }
 
