@@ -110,12 +110,17 @@ test('同一個來源不能一直開登入頁或登記工具；別的來源照�
   const tool = await Tool.register(send);
   const [attacker, stranger] = [from('203.0.113.1'), from('203.0.113.2')];
   // 跨過整分鐘時會重新計，所以最多會收下兩倍
-  const opened = await flood(100, () => attacker(tool.loginPath(), PAGE));
+  // 被擋的回應從這裡取：送完再試一次的話，剛好跨過整分鐘就會被放行
+  let blocked: (string | null)[] = [];
+  const opened = await flood(100, async () => {
+    const response = await attacker(tool.loginPath(), PAGE);
+    if (response.status !== 429) return response;
+    blocked = [response.headers.get('Retry-After'), await response.text()];
+    return new Response(null, { status: 429 });
+  });
   expect(times(opened, 200)).toBeGreaterThanOrEqual(30);
   expect(times(opened, 200)).toBeLessThanOrEqual(60);
-  const blocked = await attacker(tool.loginPath(), PAGE);
-  expect([blocked.status, blocked.headers.get('Retry-After')]).toEqual([429, '60']);
-  expect(await blocked.text()).toContain('使用太頻繁，請等一分鐘再試。');
+  expect(blocked).toEqual(['60', expect.stringContaining('使用太頻繁，請等一分鐘再試。')]);
 
   const registered = await flood(100, () => attacker('/oauth/register', { method: 'POST', body: '{}' }));
   expect(times(registered, 429)).toBeGreaterThanOrEqual(40);
