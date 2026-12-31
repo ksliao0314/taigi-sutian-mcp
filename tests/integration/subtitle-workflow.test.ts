@@ -63,6 +63,14 @@ describe('照技能檔的步驟', () => {
   });
 });
 
+test('技能檔的回報網址指向收俗寫的表單，表單檔存在', () => {
+  const skill = readFileSync('skills/taigi-subtitle/SKILL.md', 'utf8');
+  const [, repo, template] =
+    skill.match(/github\.com\/([\w-]+\/[\w-]+)\/issues\/new\?template=([\w.-]+)/) ?? [];
+  expect(readFileSync('.github/workflows/monitor.yml', 'utf8')).toContain(`github.repository == '${repo}'`);
+  expect(readFileSync(`.github/ISSUE_TEMPLATE/${template}`, 'utf8')).toContain('俗寫');
+});
+
 test('技能檔提到的工具與參數都存在', async () => {
   const skill = readFileSync('skills/taigi-subtitle/SKILL.md', 'utf8');
   const { tools } = await client.listTools();

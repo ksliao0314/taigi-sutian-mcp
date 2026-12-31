@@ -114,7 +114,7 @@ npx wrangler login --device --scopes account:read user:read zone:read workers_sc
 
 ## 部署後檢查
 
-`npm run deploy` 做完會自動檢查一次（`scripts/check-live.ts --deployed`）：先等一分鐘，因為新版同步到各地之前，同一個網址可能一下子是新版、一下子是舊版；再核對線上的程式版本、資料版本、說明頁、隱私頁、帳號頁、登入設定、未登入時的 `/mcp`（401）與舊網址轉址。有一項不對，指令就以失敗結束。
+`npm run deploy` 做完會自動檢查一次（`scripts/check-live.ts --deployed`）：先等一分鐘，因為新版同步到各地之前，同一個網址可能一下子是新版、一下子是舊版；再核對線上的程式版本、資料版本、詞表與兩個資料庫（`/healthz`）、說明頁、隱私頁、帳號頁、登入設定、未登入時的 `/mcp`（401）與舊網址轉址。有一項不對，指令就以失敗結束。
 
 要登入才能做的，另外檢查：
 
@@ -135,8 +135,8 @@ GitHub 每小時從外面檢查一次正式服務（`.github/workflows/monitor.y
 
 - 每一項失敗後，隔 20 秒、60 秒各再試一次，還是不行才算故障。
 - 故障時開一則標籤為「線上監控」的 issue，指派給專案擁有者，GitHub 會依個人的通知設定寄信或推播。已經有一則開著就不重複開；恢復後自動關閉。
-- 檢查不登入、不查詞，不碰任何使用者的資料。所以查得出「服務停了、資料庫連不上、登入設定壞了」，查不出「某個工具的答案不對」。
-- GitHub 的排程可能延後幾分鐘到幾十分鐘，忙的時候也可能跳過一次。公開專案連續 60 天沒有任何更動，[排程會自動停用](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)，要到 Actions 頁面重新啟用。
+- 檢查不登入、不送任何查詢內容，不碰任何使用者的資料。`/healthz` 由伺服器自己用對照表的第一列查一次辭典資料庫，再讀一列帳號資料庫（P50）。所以查得出「服務停了、詞表載不起來、辭典資料庫或帳號資料庫不能用、登入設定壞了」，issue 裡會寫是哪一部分；查不出「某個工具的答案不對」。
+- GitHub 的排程可能延後幾分鐘到幾十分鐘，忙的時候也可能跳過一次。公開專案連續 60 天沒有任何更動，[排程會自動停用](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)，停了不會通知，要到 Actions 頁面重新啟用。所以滿 45 天沒有新的提交時，監控會開一則標籤為「排程提醒」的 issue（`scripts/check-idle.sh`），合併任何一個更新就會重新起算、issue 自動關閉。
 
 收到通知時，先在自己的電腦跑一次：
 
@@ -205,7 +205,8 @@ GitHub 每月 3 日比對一次官方檔（`.github/workflows/data-watch.yml`，
 
 1. 在要上線的提交裡改版本：`npm version 0.3.0 --no-git-tag-version`，再把 `src/mcp/server.ts` 的 `SERVER_INFO.version` 改成一樣（測試會核對）。修錯加第三個數字，有新功能或換資料加第二個。在 `CHANGELOG.md` 最上面加一節，寫用哪一版教育部資料、改了什麼；沒寫的話測試不會過。
 2. 合併、部署，確認部署後檢查全部通過。
-3. 標籤與 Release 會自動發布（`.github/workflows/release.yml`）：合併後開始等，線上換成新版就發布，說明取自 `CHANGELOG.md`。50 分鐘內沒有部署，工作會失敗並通知合併的人；部署之後到 Actions 頁面按 Re-run jobs 即可。
+3. 跑一次 AI 實測（`docs/08-testing.md` 第 6 節），結果記在那一節的表裡。
+4. 標籤與 Release 會自動發布（`.github/workflows/release.yml`）：合併後開始等，線上換成新版就發布，說明取自 `CHANGELOG.md`。50 分鐘內沒有部署，工作會失敗並通知合併的人；部署之後到 Actions 頁面按 Re-run jobs 即可。
 
 ## 回復
 

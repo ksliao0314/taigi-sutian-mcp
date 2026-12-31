@@ -224,6 +224,11 @@ export class Accounts {
     );
   }
 
+  /** 健康檢查用：資料表在不在、讀不讀得到。最多讀一列 */
+  async ping(): Promise<void> {
+    await this.#run(['SELECT 1 FROM account LIMIT 1', []]);
+  }
+
   async #run(...statements: [sql: string, params: SqlValue[]][]) {
     const results = await this.#db.batch(
       statements.map(([sql, params]) => this.#db.prepare(sql).bind(...params)),

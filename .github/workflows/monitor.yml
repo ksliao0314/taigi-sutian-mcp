@@ -1,6 +1,7 @@
 # 每小時從外面檢查正式服務（scripts/check-live.ts）。每一項失敗後會再試兩次，還是不行才開 issue；
 # 恢復後自動關閉。說明見 docs/10-deploy.md「監控」。
-# 公開專案連續 60 天沒有任何更動時，GitHub 會停掉排程，要到 Actions 頁面重新啟用。
+# 公開專案連續 60 天沒有任何更動時，GitHub 會停掉排程，要到 Actions 頁面重新啟用；
+# 滿 45 天時這裡會先開一則 issue 提醒（scripts/check-idle.sh）。
 name: monitor
 
 on:
@@ -40,3 +41,22 @@ jobs:
           OUTCOME: ${{ steps.check.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: ./scripts/report-issue.sh 線上監控 '正式服務沒有正常運作' result.txt
+      - id: idle
+        name: 專案多久沒有更動
+        # 結束代碼 3 是快要到 60 天；其他非 0 的是檢查本身失敗
+        run: |
+          code=0
+          ./scripts/check-idle.sh > idle.txt || code=$?
+          cat idle.txt
+          case $code in
+            0) echo 'outcome=success' >> "$GITHUB_OUTPUT" ;;
+            3) echo 'outcome=failure' >> "$GITHUB_OUTPUT" ;;
+            *) exit "$code" ;;
+          esac
+      - name: 排程快要被停用時開 issue，有新的提交後關閉
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OUTCOME: ${{ steps.idle.outputs.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: ./scripts/report-issue.sh 排程提醒 '監控排程快要被 GitHub 停用' idle.txt

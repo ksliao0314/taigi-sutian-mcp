@@ -51,10 +51,14 @@ test('出錯時只記工具名稱與錯誤類型，沒有查詢內容、帳號�
   expect(logs).not.toContain(token.split(':')[0]);
 });
 
-test('資料庫不能用時，健康檢查回 503，不洩漏細節', async () => {
+test('辭典資料庫不能用時，健康檢查回 503，只說是哪一部分，不洩漏細節', async () => {
   const response = await send('/healthz');
   expect(response.status).toBe(503);
-  expect(await response.json()).toEqual({ status: 'error', version: SERVER_INFO.version });
+  expect(await response.json()).toEqual({
+    status: 'error',
+    version: SERVER_INFO.version,
+    failed: 'dictionary',
+  });
 });
 
 test('平台的請求紀錄是關閉的', () => {

@@ -17,6 +17,7 @@ import { page as htmlPage } from './account/pages.ts';
 import { ExtendedLexicon } from './core/extended.ts';
 import { Lexicon } from './core/lexicon.ts';
 import { count, type Env } from './env.ts';
+import { checkHealth } from './health.ts';
 import { allowed, FailingSources, MAX_BODY_BYTES, sourceOf } from './limits.ts';
 import { createServer, DEFAULT_ENTRY_URL, SERVER_INFO } from './mcp/server.ts';
 import type { Admission, ToolContext, ToolEvent } from './mcp/tool.ts';
@@ -49,6 +50,11 @@ function serviceFor(env: Env): Service {
   return service;
 }
 
+function loadLexicon(): Lexicon {
+  lexicon ??= new Lexicon(JSON.parse(lexiconText), JSON.parse(pinyinText));
+  return lexicon;
+}
+
 function createService(env: Env) {
   const store = new SqlDictStore(new D1Runner(env.DB));
   const accounts = new Accounts(env.ACCOUNTS);
@@ -57,8 +63,7 @@ function createService(env: Env) {
   const context = (code: string): ToolContext => ({
     store,
     get lexicon() {
-      lexicon ??= new Lexicon(JSON.parse(lexiconText), JSON.parse(pinyinText));
-      return lexicon;
+      return loadLexicon();
     },
     get extended() {
       extended ??= new ExtendedLexicon(JSON.parse(extendedText));
@@ -192,13 +197,14 @@ async function page(request: Request, env: Env): Promise<Response> {
   return servePage(site, request) ?? plain(404, '找不到這個網址。MCP 端點是 /mcp，使用說明在首頁 /。');
 }
 
+/** 不用登入。每次都實際查一次，所以放在依來源計算的次數上限後面 */
 async function health(env: Env): Promise<Response> {
-  try {
-    const { dataVersion } = await serviceFor(env).store.meta();
-    return Response.json({ status: 'ok', version: SERVER_INFO.version, data_version: dataVersion });
-  } catch {
-    return Response.json({ status: 'error', version: SERVER_INFO.version }, { status: 503 });
-  }
+  const { store, accounts } = serviceFor(env);
+  const result = await checkHealth({ lexicon: loadLexicon, store, pingAccounts: () => accounts.ping() });
+  const { version } = SERVER_INFO;
+  return 'failed' in result
+    ? Response.json({ status: 'error', version, failed: result.failed }, { status: 503 })
+    : Response.json({ status: 'ok', version, data_version: result.dataVersion });
 }
 
 // ---- 用量上限
