@@ -65,12 +65,26 @@ export interface DialectTerm {
   dialects: number;
 }
 
+/** 「詞彙比較」工作表裡，一個華語詞的一種說法 */
+export interface DialectWord {
+  term: string;
+  /** 漢字欄原文；用假名寫、對得到詞目的，是那個詞目的寫法 */
+  han: string;
+  /** 最多腔調用的讀音 */
+  tl: string;
+  /** 十個腔調裡有幾個這樣說 */
+  dialects: number;
+  isHeadword: boolean;
+}
+
 export interface MoeData {
   entries: Map<number, EntryRow>;
   senses: SenseRow[];
   examples: ExampleRow[];
   relations: RelationRow[];
   dialectTerms: DialectTerm[];
+  /** 每一種說法，含不是詞目的 */
+  dialectSpoken: DialectWord[];
   /** 「詞彙比較」的說法（華語詞、漢字各算一種）怎麼處理的 */
   dialectWords: { mapped: number; other_reading: number; not_headword: number };
   /** 讀音欄裡實際寫出的文白註記數；一個註記涵蓋同一格的全部讀法 */

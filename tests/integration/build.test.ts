@@ -53,8 +53,9 @@ describe('筆數', () => {
   });
 
   test('「詞彙比較」的說法：讀音對得上詞目的才收，其餘有計數', () => {
-    expect(report.dialect_words).toEqual({ mapped: 1_842, other_reading: 50, not_headword: 1_109 });
+    expect(report.dialect_words).toEqual({ mapped: 1_847, other_reading: 50, not_headword: 1_104 });
     expect(report.tables.dialect_term).toBe(1_850);
+    expect(report.tables.dialect_word).toBe(3_028);
   });
 
   test('詞目類型、讀音、文白註記', () => {

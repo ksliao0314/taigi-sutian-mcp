@@ -14,6 +14,7 @@ import type {
   SearchResult,
   SearchScope,
   Source,
+  SurveyedWord,
 } from './types.ts';
 
 export type SqlValue = string | number | null;
@@ -111,9 +112,17 @@ const isPosting = (row: SqlRow): Posting => ({ id: Number(row.id), ord: Number(r
 
 /** 華語詞完全相同的詞條 */
 const termStatement = (terms: readonly string[], rows: number): Statement => ({
-  sql: `SELECT m.term_key AS term, m.seq AS ord, m.entry_id AS id, m.kind AS kind, m.dialects AS dialects
+  sql: `SELECT m.term_key AS term, m.seq AS ord, m.entry_id AS id, m.kind AS kind
         FROM json_each(?1) j CROSS JOIN mandarin_term m ON m.term_key = j.value AND m.seq <= ?2`,
   params: [JSON.stringify(terms), rows],
+});
+
+/** 「詞彙比較」裡，華語詞完全相同的每一種說法 */
+const surveyStatement = (terms: readonly string[]): Statement => ({
+  sql: `SELECT w.term_key AS key, w.seq AS seq, w.term AS term, w.han AS han, w.tl AS tl, w.dialects AS dialects,
+               w.is_headword AS is_headword
+        FROM json_each(?1) j CROSS JOIN dialect_word w ON w.term_key = j.value`,
+  params: [JSON.stringify(terms)],
 });
 
 /** 排進結果的一筆。term 是實際命中的華語詞；shared 是擴充詞庫指到這個詞條的那一筆 */
@@ -123,8 +132,6 @@ interface Ranked {
   field: Field;
   /** 用來找到它的說法和查詢不同時才有 */
   term?: string | undefined;
-  /** 十個腔調裡有幾個這樣說 */
-  dialects?: number;
   shared?: SearchHit;
 }
 
@@ -248,14 +255,19 @@ export class SqlDictStore implements DictStore {
       trimmed,
     );
     const alternatives = byMandarin ? simpler(trimmed) : [];
-    const { terms, names, extended, common } = await this.#exactMatches(trimmed, alternatives, plans, {
-      byMandarin,
-      byName: fields.includes('han'),
-      extended: includeExtended ? EXTENDED_OF_SCOPE[scope] : [],
-    });
+    const { terms, surveys, names, extended, common } = await this.#exactMatches(
+      trimmed,
+      alternatives,
+      plans,
+      {
+        byMandarin,
+        byName: fields.includes('han'),
+        extended: includeExtended ? EXTENDED_OF_SCOPE[scope] : [],
+      },
+    );
     const own = searchText(trimmed);
-    for (const { id, ord, kind, term, dialects } of terms) {
-      if (term === own) offer(id, { ord, tier: EXACT_TIER[kind], field: FIELD_OF_KIND[kind], dialects });
+    for (const { id, ord, kind, term } of terms) {
+      if (term === own) offer(id, { ord, tier: EXACT_TIER[kind], field: FIELD_OF_KIND[kind] });
     }
     for (const { id, ord } of names) offer(id, { ord, tier: EXACT_TIER.han, field: 'han' });
     const { shared, others } = extendedHits(extended, trimmed);
@@ -266,9 +278,9 @@ export class SqlDictStore implements DictStore {
     let relaxed: string[] = [];
     if (best.size === 0) {
       const found = alternatives.find((t) => terms.some((row) => row.term === t)) ?? alternatives.at(-1);
-      for (const { id, ord, kind, term, dialects } of terms) {
+      for (const { id, ord, kind, term } of terms) {
         const tier = kind === 'char' ? EXACT_TIER.char : SIMPLER_TIER;
-        if (term === found) offer(id, { ord, tier, field: FIELD_OF_KIND[kind], term, dialects });
+        if (term === found) offer(id, { ord, tier, field: FIELD_OF_KIND[kind], term });
       }
       if (found) relaxed = [found];
     }
@@ -286,6 +298,10 @@ export class SqlDictStore implements DictStore {
     // 換了說法還是只有原本的字串找得到（例句裡的整句話），就不說換過
     if (![...best.values()].some(({ term }) => term)) relaxed = [];
 
+    // 查詢本身沒有調查過，才看改用的說法有沒有
+    const instead = relaxed.length > 0 ? relaxed : best.size === 0 ? alternatives : [];
+    const surveyed = [own, ...instead].map((term) => surveys.get(term)).find(Boolean) ?? [];
+
     if (best.size === 0 && others.length === 0 && byMandarin) {
       const parts = await this.#byPieces(trimmed);
       relaxed = parts.terms;
@@ -300,6 +316,7 @@ export class SqlDictStore implements DictStore {
     hits.push(...others.slice(from, from + limit - hits.length));
     return {
       hits,
+      surveyed,
       total: complete ? ranked.length + others.length : null,
       extendedTotal: others.length,
       extendedFrom: ranked.length,
@@ -316,8 +333,9 @@ export class SqlDictStore implements DictStore {
   ) {
     const pairs = plans.filter((p) => p.grams.length > 1).flatMap((p) => p.grams.map((g) => [p.field, g]));
     const name = [searchKey(query), POSTING_ROWS];
+    const keys = [searchText(query), ...alternatives];
     const statements: Statement[] = [
-      ...(wanted.byMandarin ? [termStatement([searchText(query), ...alternatives], TERM_ROWS)] : []),
+      ...(wanted.byMandarin ? [termStatement(keys, TERM_ROWS), surveyStatement(keys)] : []),
       ...(wanted.byName
         ? [
             { sql: 'SELECT id, ord FROM entry WHERE han_key = ? ORDER BY ord LIMIT ?', params: name },
@@ -343,11 +361,12 @@ export class SqlDictStore implements DictStore {
     const results = statements.length > 0 ? await this.#runner.batch(statements) : [];
     const next = () => results.shift() ?? [];
     const terms = wanted.byMandarin ? next().map(isTermRow) : [];
+    const surveys = wanted.byMandarin ? groupSurveyed(next()) : new Map<string, SurveyedWord[]>();
     const names = wanted.byName ? [...next(), ...next()].map(isPosting) : [];
     const extended = wanted.extended.map((by) => ({ by, hits: groupExtended(next()) }));
     /** 常見的字組各在幾個詞條出現；不在裡面的就是少見的 */
     const common = new Map(next().map((r) => [`${r.field} ${r.gram}`, Number(r.entries)]));
-    return { terms, names, extended, common };
+    return { terms, surveys, names, extended, common };
   }
 
   /** 整串都找不到時，拆成幾個查得到的華語詞 */
@@ -432,7 +451,7 @@ export class SqlDictStore implements DictStore {
     const texts = await this.#texts(
       fields.map((field) => ({ field, ids: own.filter(([, h]) => h.field === field).map(([id]) => id) })),
     );
-    return page.map(([id, { field, term, dialects, shared }]) => {
+    return page.map(([id, { field, term, shared }]) => {
       if (shared) return shared;
       const pattern = normalize(field, term ?? query);
       const candidates = texts[fields.indexOf(field)]?.get(id) ?? [];
@@ -447,7 +466,6 @@ export class SqlDictStore implements DictStore {
         snippetSource: null,
         matchedIn: MATCHED_IN[field],
         snippet: whole ? stripHanMarks(text) : excerpt(text, pattern),
-        dialects: dialects ? { term: term ?? query, count: dialects } : null,
       };
     });
   }
@@ -475,7 +493,6 @@ type TermKind = keyof typeof FIELD_OF_KIND;
 interface TermRow extends Posting {
   term: string;
   kind: TermKind;
-  dialects: number;
 }
 /** 華語詞索引的每一種來源要到哪一欄找摘要 */
 const FIELD_OF_KIND = {
@@ -490,7 +507,6 @@ const isTermRow = (row: SqlRow): TermRow => ({
   ...isPosting(row),
   term: String(row.term),
   kind: row.kind as TermKind,
-  dialects: Number(row.dialects),
 });
 
 function extendedStatement(by: ExtendedKey, key: string): Statement {
@@ -509,8 +525,7 @@ function extendedHits(found: readonly { by: ExtendedKey; hits: ExtendedHit[] }[]
   const others = new Map<string, SearchHit>();
   for (const { by, hits } of found) {
     for (const { moeEntryId, ...extended } of hits) {
-      const hit: Pick<SearchHit, 'matchedIn' | 'snippet' | 'snippetSource' | 'dialects'> = {
-        dialects: null,
+      const hit: Pick<SearchHit, 'matchedIn' | 'snippet' | 'snippetSource'> = {
         matchedIn: by === 'han' ? 'headword' : 'mandarin',
         snippet: by === 'han' ? extended.han : (extended.mandarin[0] ?? query),
         snippetSource: extended.sourceId,
@@ -551,6 +566,24 @@ function groupExtended(rows: readonly SqlRow[]): ExtendedHit[] {
     }
   }
   return [...hits.values()];
+}
+
+/** 華語詞 → 每一種說法。在這裡排序：交給資料庫排的話，D1 會把每一列多算一次 */
+function groupSurveyed(rows: readonly SqlRow[]): Map<string, SurveyedWord[]> {
+  const out = new Map<string, SurveyedWord[]>();
+  for (const row of [...rows].sort((a, b) => Number(a.seq) - Number(b.seq))) {
+    const key = String(row.key);
+    const list = out.get(key) ?? [];
+    out.set(key, list);
+    list.push({
+      term: String(row.term),
+      han: String(row.han),
+      tl: String(row.tl),
+      dialects: Number(row.dialects),
+      isHeadword: row.is_headword === 1,
+    });
+  }
+  return out;
 }
 
 function groupTexts(rows: readonly SqlRow[]): Map<number, string[]> {

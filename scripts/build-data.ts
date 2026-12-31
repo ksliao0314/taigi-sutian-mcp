@@ -12,6 +12,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { surveyTerms } from '../src/core/mandarin.ts';
 import { searchKey, searchText } from '../src/core/text.ts';
 import { SERVER_INFO } from '../src/mcp/server.ts';
 import { type GlossData, loadMandarinGloss } from './adapters/chhoetaigi-moe.ts';
@@ -227,6 +228,18 @@ function writeDatabase(
   }
   const dialect = inserter('dialect_term', 2);
   for (const t of moe.dialectTerms) dialect(t.entryId, t.term);
+  const spoken = inserter('dialect_word', 7);
+  const byTerm = Map.groupBy(
+    moe.dialectSpoken.flatMap((w) => surveyTerms(w.term).map((key) => ({ key, ...w }))),
+    ({ key }) => key,
+  );
+  for (const [key, words] of byTerm) {
+    words
+      .sort((a, b) => b.dialects - a.dialects)
+      .forEach((w, i) => {
+        spoken(key, i + 1, w.term, w.han, w.tl, w.dialects, Number(w.isHeadword));
+      });
+  }
   const mandarin = inserter('mandarin_term', 5);
   for (const t of terms) mandarin(t.key, t.seq, t.entryId, t.kind, t.dialects);
   const spelling = inserter('variant', 7);

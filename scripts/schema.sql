@@ -126,6 +126,19 @@ CREATE TABLE dialect_term (
   PRIMARY KEY (entry_id, term)
 ) WITHOUT ROWID;
 
+-- 「詞彙比較」工作表裡，一個華語詞的每一種說法，含不是詞目的；漢字與羅馬字照原文。
+-- 同一個華語詞的各種說法，越多腔調這樣說的 seq 越小
+CREATE TABLE dialect_word (
+  term_key      TEXT NOT NULL,
+  seq           INTEGER NOT NULL,
+  term          TEXT NOT NULL,
+  han           TEXT NOT NULL,
+  tl            TEXT NOT NULL,    -- 最多腔調用的讀音
+  dialects      INTEGER NOT NULL, -- 十個腔調裡有幾個這樣說
+  is_headword   INTEGER NOT NULL,
+  PRIMARY KEY (term_key, seq)
+) WITHOUT ROWID;
+
 -- 擴充詞庫：非教育部用字。每列一個讀音；readings 是同一筆資料的全部讀音（JSON 字串陣列）。
 -- 只收 docs/02-data.md 第 5 節的條件都符合的列。
 CREATE TABLE ext_entry (

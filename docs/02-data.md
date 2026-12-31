@@ -112,7 +112,9 @@ MIT，見 `LICENSE`。只適用於程式碼與文件，資料各依上述授權�
 - 只差漢字相同不夠：「大秤」說 `tuā-niū`，表裡寫作「大量」，和詞目「大量」`tāi-liōng` 是兩個詞。
 - 華語詞後面的附註不算在查詢鍵裡：「去世（委婉）」用「去世」查；「么兒、么子」兩個都可以。回傳的 `snippet` 仍是原文。
 
-3,001 個說法裡，1,842 個對到詞條，50 個漢字相同但讀音對不上，1,109 個不是詞目（方言說法、外來語）。後兩種不收。
+- 漢字欄用假名寫的外來詞（ビール），用讀音對到用羅馬字當詞目的詞條（bì-lù），共 5 個。只用在說明裡，不進 `dialect_term`，搜尋結果的順序不變。
+
+3,001 個說法裡，1,847 個對到詞條，50 個漢字相同但讀音對不上，1,104 個不是詞目（方言說法、外來語）。後兩種沒有詞條，不列進搜尋結果，但漢字、羅馬字、幾個腔調照原文存在 `dialect_word`，由 `taigi_search` 在說明裡標明「不是詞目」（[05-tools.md](05-tools.md) 第 2 節）。各腔讀音不同時，存最多腔調用的那一個；一樣多時存表裡先出現的。
 
 ### 詞目類型
 
@@ -267,6 +269,18 @@ CREATE TABLE dialect_term (
   entry_id      INTEGER NOT NULL REFERENCES entry(id),
   term          TEXT NOT NULL,
   PRIMARY KEY (entry_id, term)
+);
+
+-- 「詞彙比較」裡一個華語詞的每一種說法，含不是詞目的；漢字與羅馬字照原文
+CREATE TABLE dialect_word (
+  term_key      TEXT NOT NULL,         -- 查詢鍵，附註不算在內
+  seq           INTEGER NOT NULL,      -- 越多腔調這樣說的越前面
+  term          TEXT NOT NULL,         -- 華語詞原文
+  han           TEXT NOT NULL,
+  tl            TEXT NOT NULL,         -- 最多腔調用的讀音
+  dialects      INTEGER NOT NULL,      -- 十個腔調裡有幾個這樣說
+  is_headword   INTEGER NOT NULL,
+  PRIMARY KEY (term_key, seq)
 );
 
 -- 搜尋索引：二字組倒排表

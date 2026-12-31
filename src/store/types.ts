@@ -90,12 +90,24 @@ export interface SearchHit {
   matchedIn: MatchedIn;
   /** 命中處前後的原文 */
   snippet: string;
-  /** 官方「詞彙比較」調查過怎麼說 term，十個腔調裡有 count 個用這個詞條；沒有調查到是 null */
-  dialects: { term: string; count: number } | null;
+}
+
+/** 官方「詞彙比較」調查到的一種說法 */
+export interface SurveyedWord {
+  /** 調查的華語詞，原文 */
+  term: string;
+  han: string;
+  /** 最多腔調用的讀音 */
+  tl: string;
+  /** 十個腔調裡有幾個這樣說 */
+  dialects: number;
+  isHeadword: boolean;
 }
 
 export interface SearchResult {
   hits: SearchHit[];
+  /** 官方「詞彙比較」調查過這個華語詞時，十個腔調的每一種說法，越多腔調用的越前面；與翻到第幾頁無關 */
+  surveyed: SurveyedWord[];
   /** 命中總數；讀取量達到上限、沒有全部核對時為 null */
   total: number | null;
   /** total 之中，有幾筆是擴充詞庫的詞 */
