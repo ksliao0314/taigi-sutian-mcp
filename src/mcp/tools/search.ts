@@ -1,10 +1,19 @@
 import * as z from 'zod/v4';
-import { hasBigram, stripHanMarks } from '../../core/text.ts';
+import { hasBigram, hasHan, stripHanMarks } from '../../core/text.ts';
 import type { SearchHit } from '../../store/types.ts';
 import { formatBrief, formatFooter } from '../format.ts';
 import { presenter } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, sourceSchema } from '../schemas.ts';
-import { choice, InputError, inputObject, integer, queryString, type ToolDefinition } from '../tool.ts';
+import { isLikely, soundsLike } from '../sounds-like.ts';
+import {
+  choice,
+  InputError,
+  inputObject,
+  integer,
+  queryString,
+  type ToolContext,
+  type ToolDefinition,
+} from '../tool.ts';
 
 const input = inputObject({
   query: queryString(50, '搜尋字串', '缺少 query。請輸入要搜尋的字詞，例如「不好意思」。'),
@@ -55,6 +64,20 @@ function dialectSpread(hits: readonly SearchHit[], hanOf: (id: number) => string
   return `辭典調查過十個腔調怎麼說「${first.term}」：${words}。`;
 }
 
+/** 查不到時的下一步。查的常是照聲音寫的借音字，這時照字面猜意思會換成不相干的詞 */
+function notFound(query: string, context: ToolContext): string[] {
+  const shorter = '可以換一個較短或較常見的說法再搜尋';
+  if (!hasHan(query)) return [`${shorter}；已知拼音時請用 taigi_lookup。`];
+  const words = soundsLike(context, query, isLikely).map((e) => `${stripHanMarks(e.han)}（編號 ${e.id}）`);
+  return [
+    `「${query}」如果是照聲音寫的借音字（如「母湯」），請用 taigi_sound_match 查，知道意思就填 hint；不要照字面猜意思，也不要自己換一個詞。`,
+    ...(words.length > 0
+      ? [`發音接近的詞目有${words.join('、')}，這只看聲音，對的不一定在裡面，請用 taigi_lookup 核對意思。`]
+      : []),
+    `如果是華語詞，${shorter}。`,
+  ];
+}
+
 export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof output>> = {
   name: 'taigi_search',
   title: '搜尋台語辭典',
@@ -91,7 +114,18 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     const words = relaxed.map((t) => `「${t}」`).join('、');
     const instead = words && `沒有「${query}」這個詞，改用${words}找。請確認意思，需要時自己組合。`;
     const spread = dialectSpread(hits, (id) => entries.get(id)?.han);
-    const meta = present.meta(truncated, results.length > 0 ? instead + spread : '');
+    const next: string[] = [];
+    if (results.length === 0) {
+      if (!total) next.push(...notFound(query, context));
+    } else {
+      if (extendedTotal > 0) {
+        const reached = extendedFrom < offset + results.length;
+        const where = reached ? '排在最後' : `排在最後，把 offset 設為 ${extendedFrom} 可看`;
+        next.push(`其中 ${extendedTotal} 筆出自擴充詞庫，不是教育部用字，${where}。`);
+      }
+      if (truncated) next.push(`還有更多結果，把 offset 設為 ${offset + results.length} 可看下一頁。`);
+    }
+    const meta = present.meta(truncated, (results.length > 0 ? instead + spread : '') + next.join(''));
 
     const sections: string[] = [];
     if (results.length === 0) {
@@ -100,7 +134,6 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
           ? `「${query}」共 ${total} 筆，offset ${offset} 之後沒有結果。`
           : `找不到含「${query}」的詞條。`,
       );
-      if (!total) sections.push('可以換一個較短或較常見的說法再搜尋；已知拼音時請用 taigi_lookup。');
     } else {
       const count = total === null ? '筆數很多，沒有全部核對' : `共 ${total} 筆`;
       if (instead) sections.push(instead);
@@ -114,13 +147,8 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
           return formatBrief(e, [`命中${MATCHED_IN_LABEL[e.matched_in]}：${e.snippet}${credit}`]);
         }),
       );
-      if (extendedTotal > 0) {
-        const reached = extendedFrom < offset + results.length;
-        const where = reached ? '排在最後' : `排在最後，把 offset 設為 ${extendedFrom} 可看`;
-        sections.push(`其中 ${extendedTotal} 筆出自擴充詞庫，不是教育部用字，${where}。`);
-      }
-      if (truncated) sections.push(`還有更多結果，把 offset 設為 ${offset + results.length} 可看下一頁。`);
     }
+    sections.push(...next);
     sections.push(formatFooter(meta, results));
     return {
       structured: { results, total, extended_total: extendedTotal, meta },

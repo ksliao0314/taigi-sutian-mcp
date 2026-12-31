@@ -1,20 +1,14 @@
 import * as z from 'zod/v4';
 import type { ExtEntry } from '../../core/extended.ts';
 import type { Variant } from '../../core/lexicon.ts';
-import {
-  bareText,
-  MAX_SYLLABLES,
-  officialMatches,
-  readSoundInput,
-  type SoundCandidate,
-  soundMatch,
-} from '../../core/sound.ts';
+import { bareText, officialMatches } from '../../core/sound.ts';
 import { hanKey, hasHan, searchKey } from '../../core/text.ts';
 import { hasToneInfo, keyTonal, keyToneless, parseWord } from '../../core/tl.ts';
 import type { Entry } from '../../store/types.ts';
 import { formatBrief, formatEntry, formatFooter } from '../format.ts';
 import { presenter, related, sense } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, relatedListSchema, senseSchema } from '../schemas.ts';
+import { isLikely, SUGGESTIONS, soundsLike } from '../sounds-like.ts';
 import {
   choice,
   InputError,
@@ -26,7 +20,6 @@ import {
 } from '../tool.ts';
 
 const MAX_LIMIT = 20;
-const SUGGESTIONS = 5;
 
 const input = inputObject({
   query: queryString(
@@ -162,27 +155,15 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
   // 已經知道是華語詞，就不必再猜聲音
   if (mandarin.length === 0)
     add(
-      soundIds(context, query, (c) => c.confidence !== 'low'),
+      soundsLike(context, query, isLikely).map((e) => e.id),
       'sound',
     );
   const entries = await store.getEntries([...out.keys()]);
   return entries.map((entry) => ({ entry, reason: out.get(entry.id) ?? 'headword' }));
 }
 
-/** 發音最接近的詞 */
-function soundIds(
-  { lexicon }: ToolContext,
-  query: string,
-  keep: (candidate: SoundCandidate) => boolean = () => true,
-): number[] {
-  const input = readSoundInput(lexicon, query);
-  if (!('syllables' in input) || input.count > MAX_SYLLABLES) return [];
-  const { candidates } = soundMatch(lexicon, input, { limit: SUGGESTIONS, hint: '', segment: false });
-  return candidates.filter(keep).map((c) => lexicon.entry(c.owner).id);
-}
-
 async function suggestBySound(context: ToolContext, query: string): Promise<Suggestion[]> {
-  const entries = await context.store.getEntries(soundIds(context, query));
+  const entries = await context.store.getEntries(soundsLike(context, query).map((e) => e.id));
   return entries.map((entry) => ({ entry, reason: 'sound' }));
 }
 
@@ -198,6 +179,13 @@ const SUGGESTION_TITLE: Record<Suggestion['reason'], string> = {
   sound: '發音接近的：',
   meaning: '教育部辭典裡讀音相同，或音近義同的詞條。確認意思相同的話，請用這裡的寫法：',
 };
+
+const BORROWED_FOUND =
+  '查不到這個寫法，可能是照聲音寫的借音字：請看發音接近的那幾個詞的釋義，挑意思與句子相符的；都不合就用 taigi_sound_match 查，並在 hint 填意思。';
+const READING_FOUND =
+  '查不到這個拼音：請看發音接近的那幾個詞的釋義，挑意思相符的；都不合就用 taigi_sound_match 查，並在 hint 填意思。';
+const NOTHING_FOUND =
+  '查不到這個寫法。如果是照聲音寫的借音字（如「母湯」），請用 taigi_sound_match 查，並在 hint 填意思；如果是華語詞，請用 taigi_search，scope 設為 mandarin。不要自己造一個寫法。';
 
 export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof output>> = {
   name: 'taigi_lookup',
@@ -253,18 +241,25 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       return list.length > 0 ? [{ title, list }] : [];
     });
     const why = groups.map(({ title, list }) => `${title}${list.map((e) => e.han).join('、')}。`);
-    const meta = present.meta(more, why.length > 0 ? `suggestions 的理由：${why.join('')}` : '');
+    // 下一步該怎麼做。有些 AI 工具只看結構化資料，所以每一句都同時放進 meta.notice
+    const bySound = suggested.some(({ reason }) => reason === 'sound');
+    const advice = [
+      ...(match === 'toneless' && results.length > 0
+        ? [`這些是依不計聲調的拼音「${query}」找到的，請依釋義確認是哪一個詞。`]
+        : []),
+      ...(more
+        ? [`還有其他相符的詞條，沒有全部列出。可以把 limit 調大（最多 ${MAX_LIMIT}），或查得更精確。`]
+        : []),
+      ...(bySound ? [han ? BORROWED_FOUND : READING_FOUND] : []),
+      ...(results.length === 0 && han && !bySound ? [NOTHING_FOUND] : []),
+    ];
+    const reasons = why.length > 0 ? `suggestions 的理由：${why.join('')}` : '';
+    const meta = present.meta(more, reasons + advice.join(''));
 
     const sections: string[] = [];
     if (results.length === 0) {
       sections.push(`辭典裡查不到「${query}」。`);
-      if (han) {
-        sections.push('如果這是華語詞，請改用 taigi_search，scope 設為 mandarin，找對應的台語詞。');
-        sections.push('如果是照發音借來的字（如「母湯」），請改用 taigi_sound_match，並在 hint 填意思。');
-      }
     } else {
-      if (match === 'toneless')
-        sections.push(`以下依不計聲調的拼音「${query}」找到，請依釋義確認是哪一個詞。`);
       if (match === 'han_variant') {
         const words = [...new Set(results.map((e) => e.han))].join('、');
         sections.push(`「${query}」是另一種寫法，教育部推薦用字是「${words}」。`);
@@ -279,12 +274,9 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         sections.push(`教育部辭典沒有收「${query}」。以下出自擴充詞庫，不是教育部用字，引用時請說明。`);
       }
       sections.push(...results.map((e) => (detail === 'full' ? formatEntry(e) : formatBrief(e))));
-      if (more)
-        sections.push(
-          `還有其他相符的詞條，沒有全部列出。可以把 limit 調大（最多 ${MAX_LIMIT}），或查得更精確。`,
-        );
     }
     for (const { title, list } of groups) sections.push(title, ...list.map((e) => formatBrief(e)));
+    sections.push(...advice);
     sections.push(formatFooter(meta, [...results, ...suggestions]));
     return { structured: { results, suggestions, meta }, text: sections.join('\n\n') };
   },

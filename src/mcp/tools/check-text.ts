@@ -118,6 +118,11 @@ const GROUPS: { title: string; has: (f: FindingOutput) => boolean }[] = [
   { title: '信心低，請看上下文判斷要不要改', has: (f) => f.confidence === 'low' },
 ];
 
+const SCAN_MISSES =
+  '沒列出來不代表沒有：scan 模式只找得到收錄過的寫法。讀起來不像華語的詞，請逐個用 taigi_sound_match 查，並在 hint 填意思；整句都是台語的，用 taigi 模式再查一次。只換借音字，原本是華語的字詞不要翻成台語。';
+const TAIGI_MISSES =
+  '沒列出來不代表沒有：taigi 模式也會漏。讀起來不對的詞，用 taigi_sound_match 單獨查，並在 hint 填意思。';
+
 function formatSuggestion({ han, parts }: Suggestion): string {
   const reading = parts.map(({ tl, register }) => formatReading({ tl, register, note: null })).join(' ');
   return reading ? `${han}（${reading}）` : han;
@@ -199,7 +204,20 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
       omitted > 0
         ? `還有 ${omitted} 種寫法沒有列出，用同一段文字把 offset 設為 ${next} 可以接著看；文字很長時，分段檢查比較省。`
         : '';
-    const meta = present.meta(omitted > 0 || soundSkipped, more + LYRICS_REMINDER);
+    // 下一步該怎麼做。有些 AI 工具只看結構化資料，所以每一句都同時放進 meta.notice
+    const advice = [
+      ...(more ? [more] : []),
+      ...(soundSkipped ? ['辭典查不到的片段太多，後面的沒有逐一推測發音相近的詞。請分段檢查。'] : []),
+      ...(belowMinimum > 0
+        ? [`另有 ${belowMinimum} 處信心較低，沒有列出。把 min_confidence 設為 low 可以看到。`]
+        : []),
+      ...(findings.length > 0
+        ? ['以上只比對了字面與聲音。請讀過每一處的整句再決定要不要改，信心高的也一樣，修改前與使用者確認。']
+        : []),
+      mode === 'scan' ? SCAN_MISSES : TAIGI_MISSES,
+      LYRICS_REMINDER,
+    ];
+    const meta = present.meta(omitted > 0 || soundSkipped, advice.join(''));
 
     const size = parsed.format === 'plain' ? `${stats.lines} 行` : `${stats.cues} 句`;
     const sections = [
@@ -218,24 +236,7 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
       );
       if (group.length > 0) sections.push(`【${title}】`, ...group);
     }
-    if (more) sections.push(more);
-    if (soundSkipped) {
-      sections.push('辭典查不到的片段太多，後面的沒有逐一推測發音相近的詞。請分段檢查。');
-    }
-    if (belowMinimum > 0) {
-      sections.push(`另有 ${belowMinimum} 處信心較低，沒有列出。把 min_confidence 設為 low 可以看到。`);
-    }
-    if (findings.length > 0) {
-      sections.push(
-        '以上只比對了字面與聲音。請讀過每一處的整句再決定要不要改（標題寫「很可能」的也一樣），修改前與使用者確認。',
-      );
-    }
-    sections.push(
-      mode === 'scan'
-        ? 'scan 模式只找得到收錄過的寫法（俗寫對照表與教育部的異用字）。讀起來像台語、卻沒有列出來的句子，用 taigi 模式逐詞檢查。'
-        : 'taigi 模式也會漏。讀起來不對、卻沒有列出來的詞，用 taigi_sound_match 單獨查，並在 hint 填意思。',
-    );
-    sections.push(LYRICS_REMINDER);
+    sections.push(...advice);
     sections.push(formatFooter(meta, []));
 
     return {
