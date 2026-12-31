@@ -1,0 +1,42 @@
+# 每小時從外面檢查正式服務（scripts/check-live.ts）。每一項失敗後會再試兩次，還是不行才開 issue；
+# 恢復後自動關閉。說明見 docs/10-deploy.md「監控」。
+# 公開專案連續 60 天沒有任何更動時，GitHub 會停掉排程，要到 Actions 頁面重新啟用。
+name: monitor
+
+on:
+  schedule:
+    # 避開整點：那時候 GitHub 最忙，排程常常延後
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: monitor
+
+jobs:
+  check:
+    # 別人複製（fork）這個專案時不執行
+    if: github.repository == 'ksliao0314/taigi-sutian-mcp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - id: check
+        name: 檢查正式服務
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          node scripts/check-live.ts 2>&1 | tee result.txt
+      - name: 開 issue，或在恢復後關閉
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OUTCOME: ${{ steps.check.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: ./scripts/report-issue.sh 線上監控 '正式服務沒有正常運作' result.txt

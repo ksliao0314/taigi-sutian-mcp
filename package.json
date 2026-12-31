@@ -22,7 +22,8 @@
     "stdio": "node --disable-warning=ExperimentalWarning src/stdio.ts",
     "dev": "wrangler dev",
     "predeploy": "node --disable-warning=ExperimentalWarning scripts/check-deploy.ts",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "postdeploy": "node scripts/check-live.ts --deployed"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.5.0",

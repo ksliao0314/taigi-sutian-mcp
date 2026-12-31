@@ -77,7 +77,7 @@ npx wrangler login --device --scopes account:read user:read zone:read workers_sc
 
    第二個是 Google 的 Client secret。在 Cloudflare 後台打開 `taigi-sutian-mcp` → Settings → Variables and Secrets，新增類型為 **Secret** 的 `GOOGLE_CLIENT_SECRET`。
 
-8. 部署。這個指令會先檢查設定有沒有填好。
+8. 部署。這個指令會先檢查設定有沒有填好，部署後再檢查線上的服務。
 
    ```bash
    npm run deploy
@@ -114,10 +114,10 @@ npx wrangler login --device --scopes account:read user:read zone:read workers_sc
 
 ## 部署後檢查
 
-部署完先等一分鐘再檢查。新版同步到各地之前，同一個網址可能一下子是新版、一下子是舊版。
+`npm run deploy` 做完會自動檢查一次（`scripts/check-live.ts --deployed`）：先等一分鐘，因為新版同步到各地之前，同一個網址可能一下子是新版、一下子是舊版；再核對線上的程式版本、資料版本、說明頁、隱私頁、帳號頁、登入設定、未登入時的 `/mcp`（401）與舊網址轉址。有一項不對，指令就以失敗結束。
 
-- `/healthz` 回 `"status":"ok"`，資料版本正確。
-- 沒有登入時，`/mcp` 回 401；舊網址的 `/mcp` 轉到正式網址。
+要登入才能做的，另外檢查：
+
 - 從兩種以上的 AI 工具照說明頁的步驟連線、登入，問「毋通怎麼唸」。
 - 用部署**之前**就連著的 AI 工具，不重新連線，五個工具各呼叫一次。它拿的是舊的輸出結構，回傳不相容時會在這裡出錯。
 - 到 `/account` 登入，看得到剛才的次數。
@@ -128,6 +128,23 @@ npx wrangler login --device --scopes account:read user:read zone:read workers_sc
   ```bash
   curl -s -o /dev/null -w '%{http_code}\n' 'https://taigi.taiwandreamer.com.tw/healthz?[1-400]' | sort | uniq -c
   ```
+
+## 監控
+
+GitHub 每小時從外面檢查一次正式服務（`.github/workflows/monitor.yml`，每小時的 23 分）。項目和部署後檢查相同，但不核對版本，因為版本庫可能比線上新。
+
+- 每一項失敗後，隔 20 秒、60 秒各再試一次，還是不行才算故障。
+- 故障時開一則標籤為「線上監控」的 issue，指派給專案擁有者，GitHub 會依個人的通知設定寄信或推播。已經有一則開著就不重複開；恢復後自動關閉。
+- 檢查不登入、不查詞，不碰任何使用者的資料。所以查得出「服務停了、資料庫連不上、登入設定壞了」，查不出「某個工具的答案不對」。
+- GitHub 的排程可能延後幾分鐘到幾十分鐘，忙的時候也可能跳過一次。公開專案連續 60 天沒有任何更動，[排程會自動停用](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-a-workflow)，要到 Actions 頁面重新啟用。
+
+收到通知時，先在自己的電腦跑一次：
+
+```bash
+node scripts/check-live.ts
+```
+
+一樣失敗的話，看 [Cloudflare 的狀態頁](https://www.cloudflarestatus.com/)是不是平台的問題，再看後台有沒有碰到花費上限（錯誤 1103）。剛部署過就照下面「回復」一節退回上一版。
 
 ## 掛在自己的網域
 
