@@ -29,17 +29,38 @@ export interface Candidate {
   meanings: number;
   /** 這個華語詞是第幾個釋義裡的短語，0 是釋義裡沒有 */
   sense: number;
+  /** 官方「詞彙比較」的十個腔調裡，有幾個這樣說；沒有調查到是 0 */
+  dialects: number;
 }
+
+/** 十個腔調裡至少幾個這樣說，才算通行的說法 */
+export const COMMON_DIALECTS = 5;
+/** 十個腔調都這樣說時加幾分 */
+const DIALECT_WEIGHT = 8;
 
 /**
  * 一個華語詞對到好幾個台語詞時，哪一個先列。分數高的在前：
- * 常用的、意思專一的（對應的華語少）、官方釋義就這樣寫的（「有身」的釋義是「懷孕。」）；
+ * 常用的、意思專一的（對應的華語少）、官方釋義就這樣寫的（「有身」的釋義是「懷孕。」）、
+ * 官方調查裡較多腔調這樣說的（「聊天」有八個腔調說開講）；
  * 多字的華語詞先列多字的台語詞（「老鼠」先列鳥鼠，不是鼠）。
  */
-export function closeness(term: string, { han, freq, meanings, sense }: Candidate): number {
+export function closeness(term: string, { han, freq, meanings, sense, dialects }: Candidate): number {
   const shorter = [...term].length > 1 && [...hanKey(han)].length === 1;
   const defined = sense === 0 ? 0 : sense === 1 ? 4 : 2;
-  return Math.log(1 + freq) - 2 * Math.log(1 + meanings) + defined - (shorter ? 2 : 0);
+  const spread = (DIALECT_WEIGHT * dialects) / 10;
+  return Math.log(1 + freq) - 2 * Math.log(1 + meanings) + defined + spread - (shorter ? 2 : 0);
+}
+
+/**
+ * 「詞彙比較」的華語詞可以用哪些詞查到。附註不算：「去世（委婉）」用「去世」查；
+ * 「么兒、么子」兩個都可以。
+ */
+export function surveyTerms(term: string): string[] {
+  return term
+    .replace(/[（(][^）)]*[）)]/g, '')
+    .split('、')
+    .map((text) => searchText(text.trim()))
+    .filter(Boolean);
 }
 
 /** 程度副詞；去掉之後只剩一個字也算（很累 → 累） */

@@ -2,6 +2,15 @@
 
 import type { Reading } from '../../src/store/types.ts';
 
+/** 詞目類型 → 排序值，數字越小越優先 */
+export const TYPE_RANK: Readonly<Record<string, number>> = {
+  主詞目: 0,
+  臺華共同詞: 1,
+  單字不成詞者: 2,
+  近反義詞不單列詞目者: 3,
+  附錄: 4,
+};
+
 export interface ReadingRow extends Reading {
   keyTonal: string;
   keyToneless: string;
@@ -47,11 +56,23 @@ export interface RelationRow {
   targetSenseId: number | null;
 }
 
+/** 「詞彙比較」工作表裡，一個華語詞對到一個詞條 */
+export interface DialectTerm {
+  entryId: number;
+  /** 華語詞目原文 */
+  term: string;
+  /** 十個腔調裡有幾個這樣說 */
+  dialects: number;
+}
+
 export interface MoeData {
   entries: Map<number, EntryRow>;
   senses: SenseRow[];
   examples: ExampleRow[];
   relations: RelationRow[];
+  dialectTerms: DialectTerm[];
+  /** 「詞彙比較」的說法（華語詞、漢字各算一種）怎麼處理的 */
+  dialectWords: { mapped: number; other_reading: number; not_headword: number };
   /** 讀音欄裡實際寫出的文白註記數；一個註記涵蓋同一格的全部讀法 */
   registerMarks: Record<string, number>;
   /** 各工作表的列數，不含標題列 */

@@ -27,8 +27,8 @@ export interface SqlRunner {
   batch(statements: readonly Statement[]): Promise<SqlRow[][]>;
 }
 
-/** 搜尋的欄位代號，與 gram.field 相同 */
-type Field = 'han' | 'gloss' | 'def' | 'ex' | 'exm';
+/** 搜尋的欄位代號。survey 是「詞彙比較」的華語詞，只比對完全相同的；其餘與 gram.field 相同 */
+type Field = 'han' | 'gloss' | 'survey' | 'def' | 'ex' | 'exm';
 
 interface Posting {
   id: number;
@@ -59,6 +59,7 @@ const FIELDS_OF_SCOPE: Record<SearchScope, readonly Field[]> = {
 
 const MATCHED_IN: Record<Field, MatchedIn> = {
   gloss: 'mandarin',
+  survey: 'mandarin',
   han: 'headword',
   def: 'definition',
   ex: 'example',
@@ -66,14 +67,15 @@ const MATCHED_IN: Record<Field, MatchedIn> = {
 };
 
 /**
- * 完全相同的層級，數字越小越前面（docs/05-tools.md 第 2 節）。shared 是擴充詞庫的華語指到的教育部詞條；
- * char 是「單字不成詞者」，不能單獨用，所以排在包含查詢字串的詞後面
+ * 完全相同的層級，數字越小越前面（docs/05-tools.md 第 2 節）。common 與 local 是「詞彙比較」裡半數以上、
+ * 不到半數腔調的說法；shared 是擴充詞庫的華語指到的教育部詞條；char 是「單字不成詞者」，不能單獨用，
+ * 所以排在包含查詢字串的詞後面
  */
-const EXACT_TIER = { gloss: 1, han: 2, def: 3, shared: 4, char: 7 } as const;
+const EXACT_TIER = { gloss: 1, common: 1, han: 2, def: 3, local: 4, shared: 5, char: 8 } as const;
 /** 查詢本身沒有完全相同的，去掉「很」「了」之後才有 */
-const SIMPLER_TIER = 5;
+const SIMPLER_TIER = 6;
 /** 包含查詢字串的層級 */
-const CONTAINS_TIER: Record<Field, number> = { han: 6, gloss: 6, def: 8, ex: 9, exm: 9 };
+const CONTAINS_TIER: Record<Field, number> = { han: 7, gloss: 7, survey: 7, def: 9, ex: 10, exm: 10 };
 /** 一個華語詞最多取幾個詞條。目前最多的是「死」，不到這個數 */
 const TERM_ROWS = 200;
 /** 拆開來找時，每一段最多列幾個詞條 */
@@ -94,6 +96,8 @@ const TEXT_SQL: Record<Field, string> = {
         SELECT v.entry_id, v.han FROM json_each(?1) j CROSS JOIN han_variant v ON v.entry_id = j.value`,
   gloss: `SELECT m.entry_id AS id, m.term AS text, m.seq AS seq FROM json_each(?1) j
           CROSS JOIN mandarin_gloss m ON m.entry_id = j.value`,
+  survey: `SELECT d.entry_id AS id, d.term AS text FROM json_each(?1) j
+           CROSS JOIN dialect_term d ON d.entry_id = j.value`,
   def: `SELECT s.entry_id AS id, s.definition AS text FROM json_each(?1) j
         CROSS JOIN sense s ON s.entry_id = j.value`,
   ex: `SELECT x.entry_id AS id, x.han AS text FROM json_each(?1) j
@@ -107,7 +111,7 @@ const isPosting = (row: SqlRow): Posting => ({ id: Number(row.id), ord: Number(r
 
 /** 華語詞完全相同的詞條 */
 const termStatement = (terms: readonly string[], rows: number): Statement => ({
-  sql: `SELECT m.term_key AS term, m.seq AS ord, m.entry_id AS id, m.kind AS kind
+  sql: `SELECT m.term_key AS term, m.seq AS ord, m.entry_id AS id, m.kind AS kind, m.dialects AS dialects
         FROM json_each(?1) j CROSS JOIN mandarin_term m ON m.term_key = j.value AND m.seq <= ?2`,
   params: [JSON.stringify(terms), rows],
 });
@@ -119,6 +123,8 @@ interface Ranked {
   field: Field;
   /** 用來找到它的說法和查詢不同時才有 */
   term?: string | undefined;
+  /** 十個腔調裡有幾個這樣說 */
+  dialects?: number;
   shared?: SearchHit;
 }
 
@@ -248,8 +254,8 @@ export class SqlDictStore implements DictStore {
       extended: includeExtended ? EXTENDED_OF_SCOPE[scope] : [],
     });
     const own = searchText(trimmed);
-    for (const { id, ord, kind, term } of terms) {
-      if (term === own) offer(id, { ord, tier: EXACT_TIER[kind], field: FIELD_OF_KIND[kind] });
+    for (const { id, ord, kind, term, dialects } of terms) {
+      if (term === own) offer(id, { ord, tier: EXACT_TIER[kind], field: FIELD_OF_KIND[kind], dialects });
     }
     for (const { id, ord } of names) offer(id, { ord, tier: EXACT_TIER.han, field: 'han' });
     const { shared, others } = extendedHits(extended, trimmed);
@@ -260,9 +266,9 @@ export class SqlDictStore implements DictStore {
     let relaxed: string[] = [];
     if (best.size === 0) {
       const found = alternatives.find((t) => terms.some((row) => row.term === t)) ?? alternatives.at(-1);
-      for (const { id, ord, kind, term } of terms) {
+      for (const { id, ord, kind, term, dialects } of terms) {
         const tier = kind === 'char' ? EXACT_TIER.char : SIMPLER_TIER;
-        if (term === found) offer(id, { ord, tier, field: FIELD_OF_KIND[kind], term });
+        if (term === found) offer(id, { ord, tier, field: FIELD_OF_KIND[kind], term, dialects });
       }
       if (found) relaxed = [found];
     }
@@ -426,7 +432,7 @@ export class SqlDictStore implements DictStore {
     const texts = await this.#texts(
       fields.map((field) => ({ field, ids: own.filter(([, h]) => h.field === field).map(([id]) => id) })),
     );
-    return page.map(([id, { field, term, shared }]) => {
+    return page.map(([id, { field, term, dialects, shared }]) => {
       if (shared) return shared;
       const pattern = normalize(field, term ?? query);
       const candidates = texts[fields.indexOf(field)]?.get(id) ?? [];
@@ -434,13 +440,14 @@ export class SqlDictStore implements DictStore {
         candidates.find((t) => normalize(field, t) === pattern) ??
         candidates.find((t) => normalize(field, t).includes(pattern)) ??
         '';
-      const whole = field === 'han' || field === 'gloss';
+      const whole = field === 'han' || field === 'gloss' || field === 'survey';
       return {
         id,
         extended: null,
         snippetSource: null,
         matchedIn: MATCHED_IN[field],
         snippet: whole ? stripHanMarks(text) : excerpt(text, pattern),
+        dialects: dialects ? { term: term ?? query, count: dialects } : null,
       };
     });
   }
@@ -468,14 +475,22 @@ type TermKind = keyof typeof FIELD_OF_KIND;
 interface TermRow extends Posting {
   term: string;
   kind: TermKind;
+  dialects: number;
 }
 /** 華語詞索引的每一種來源要到哪一欄找摘要 */
-const FIELD_OF_KIND = { gloss: 'gloss', def: 'def', char: 'gloss' } as const;
+const FIELD_OF_KIND = {
+  gloss: 'gloss',
+  common: 'survey',
+  def: 'def',
+  local: 'survey',
+  char: 'gloss',
+} as const;
 
 const isTermRow = (row: SqlRow): TermRow => ({
   ...isPosting(row),
   term: String(row.term),
   kind: row.kind as TermKind,
+  dialects: Number(row.dialects),
 });
 
 function extendedStatement(by: ExtendedKey, key: string): Statement {
@@ -494,7 +509,8 @@ function extendedHits(found: readonly { by: ExtendedKey; hits: ExtendedHit[] }[]
   const others = new Map<string, SearchHit>();
   for (const { by, hits } of found) {
     for (const { moeEntryId, ...extended } of hits) {
-      const hit: Pick<SearchHit, 'matchedIn' | 'snippet' | 'snippetSource'> = {
+      const hit: Pick<SearchHit, 'matchedIn' | 'snippet' | 'snippetSource' | 'dialects'> = {
+        dialects: null,
         matchedIn: by === 'han' ? 'headword' : 'mandarin',
         snippet: by === 'han' ? extended.han : (extended.mandarin[0] ?? query),
         snippetSource: extended.sourceId,

@@ -44,7 +44,7 @@ const BANKS: Bank[] = [
     multi: { boundaries: 72, allInTopFive: 8 },
   },
   {
-    // 後來才加進對照表的列，多半更難猜（黑輪、雞掰）。沒有門檻，記錄基線，只防退步
+    // 對照表第 207 到 480 列，多半更難猜（黑輪、雞掰）。沒有門檻，記錄基線，只防退步；題目固定
     name: '後來加進對照表的列',
     file: 'sound_match_more',
     sizes: { tl: 157, single: 123, multi: 88 },
@@ -114,6 +114,38 @@ describe.each(BANKS)('$name：漢字（華語諧音）', ({ file, sizes, single,
     // 沒有門檻，只記錄基線
     expect(allInTopFive).toBeGreaterThanOrEqual(multi.allInTopFive);
   });
+});
+
+/** 對照表第 481 列起。題數少、又會一直增加，百分比沒有意義，只記錄每一題的名次 */
+test('最近加進對照表的列：名次', () => {
+  const tl = readGolden<{ q: string; kind: string; expect: Expected }>('sound_match_new.tl.jsonl')
+    .filter((c) => c.kind === 'exact')
+    .map((c) => {
+      const hits = matcher.match(matcher.prepare(romanized(c.q), false), { limit: 10 });
+      return [c.expect.han, rankOf(lexicon, hits, c.expect)];
+    });
+  // 「𢼌」只有一個音節，同音的字太多，排不進前十
+  expect(Object.fromEntries(tl)).toEqual({
+    死好: 1,
+    刺耙耙: 1,
+    刺查某: 1,
+    摃: 4,
+    盼仔: 1,
+    𢼌: Number.POSITIVE_INFINITY,
+    頭: 1,
+  });
+  const hanziRanks = readGolden<{ q: string; expect: Expected[] }>('sound_match_new.hanzi.jsonl').flatMap(
+    ({ q, expect: [only, ...rest] }) => {
+      const query = matcher.prepare(
+        [...q].map((char) => hanzi.read(char)),
+        true,
+      );
+      return only && rest.length === 0
+        ? [[q, rankOf(lexicon, matcher.match(query, { limit: 10 }), only)]]
+        : [];
+    },
+  );
+  expect(Object.fromEntries(hanziRanks)).toEqual({ 夕鶴: 2, 恰北北: 1, 恰查某: 1 });
 });
 
 /** 提示由人工撰寫，寫的是使用者會說的意思，不是照抄辭典的對應華語。 */

@@ -31,7 +31,7 @@ import { buildGramIndex, COMMON_GRAM } from './lib/grams.ts';
 import { buildExtended, buildLexicon } from './lib/lexicon.ts';
 import { buildPinyinTable } from './lib/pinyin.ts';
 import { writeSite } from './lib/site.ts';
-import { buildMandarinTerms } from './lib/terms.ts';
+import { buildMandarinTerms, type MandarinTerm } from './lib/terms.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SOURCES = join(ROOT, 'data/sources');
@@ -61,6 +61,8 @@ export interface BuildReport {
     registers: Record<string, number>;
   };
   relations: Record<string, number>;
+  /** 「詞彙比較」的說法：對到詞條的、漢字相同但讀音對不上的、不是詞目的 */
+  dialect_words: MoeData['dialectWords'];
   mandarin_gloss: null | {
     rows: number;
     with_gloss: number;
@@ -112,6 +114,7 @@ function writeDatabase(
   path: string,
   moe: MoeData,
   gloss: GlossData | null,
+  terms: readonly MandarinTerm[],
   variants: readonly VariantRow[],
   extended: readonly [ExtendedSource, ExtendedData][],
   sources: { moe: { downloaded: string; url: string }; glossCommit: string; variants: string },
@@ -222,8 +225,10 @@ function writeDatabase(
       });
     }
   }
-  const mandarin = inserter('mandarin_term', 4);
-  for (const t of buildMandarinTerms(moe, gloss)) mandarin(t.key, t.seq, t.entryId, t.kind);
+  const dialect = inserter('dialect_term', 2);
+  for (const t of moe.dialectTerms) dialect(t.entryId, t.term);
+  const mandarin = inserter('mandarin_term', 5);
+  for (const t of terms) mandarin(t.key, t.seq, t.entryId, t.kind, t.dialects);
   const spelling = inserter('variant', 7);
   const target = inserter('variant_target', 5);
   variants.forEach((v, i) => {
@@ -316,14 +321,15 @@ export function build({
 
   mkdirSync(options.outDir, { recursive: true });
   const database = join(options.outDir, 'taigi.sqlite');
-  const tables = writeDatabase(`${database}.tmp`, moe, gloss, variants, extended, {
+  const terms = buildMandarinTerms(moe, gloss);
+  const tables = writeDatabase(`${database}.tmp`, moe, gloss, terms, variants, extended, {
     moe: snapshot,
     glossCommit,
     variants: createHash('sha256').update(variantsCsv).digest('hex').slice(0, 12),
   });
   renameSync(`${database}.tmp`, database);
   const pinyin = buildPinyinTable();
-  const lexicon = buildLexicon(moe, gloss, variants, single.singles, pinyin);
+  const lexicon = buildLexicon(moe, gloss, terms, variants, single.singles, pinyin);
   const lexiconText = JSON.stringify(lexicon);
   writeFileSync(join(options.outDir, 'lexicon.json'), lexiconText);
   const extraFile = join(options.outDir, 'extended.json');
@@ -354,6 +360,7 @@ export function build({
       registers: tally(readings, (r) => r.register || '無'),
     },
     relations: tally(moe.relations, (r) => r.kind),
+    dialect_words: moe.dialectWords,
     mandarin_gloss: gloss && {
       rows: gloss.rows,
       with_gloss: gloss.withGloss,

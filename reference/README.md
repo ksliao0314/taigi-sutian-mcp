@@ -16,7 +16,7 @@
 | `check.py` | 正字檢查的第一層（對照表掃描）與字幕解析；直接執行會跑題庫 | docs/05 |
 | `validate_seed.py` | 檢查俗寫對照表每一列都對得上教育部詞目與讀音 | docs/02 |
 | `make_golden.py` | 由對照表產生以音找字題庫：前 206 列是固定的原題庫，其餘另存一組 | docs/08 |
-| `eval.py` | 以音找字評測；加 `--more` 改測後來才加進對照表的列 | docs/04、docs/08 |
+| `eval.py` | 以音找字評測；加 `--more`、`--new` 改測後來才加進對照表的列 | docs/04、docs/08 |
 
 沒有實作的部分：資料庫與搜尋、`taigi_lookup`、`taigi_search`、正字檢查的第 2–4 層、`hint`、漢字標音、MCP 本身。
 
@@ -41,7 +41,7 @@ python3 reference/validate_seed.py
 ```
 
 ```
-480 / 480 列通過
+494 / 494 列通過
 單字對照表 143 / 143 列通過
 ```
 

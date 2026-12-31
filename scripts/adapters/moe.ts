@@ -3,17 +3,10 @@ import { hanKey, stripHanMarks } from '../../src/core/text.ts';
 import { keyTonal, keyToneless, parseWord } from '../../src/core/tl.ts';
 import type { ReadingKind, Register } from '../../src/store/types.ts';
 import { type Row, readOds } from '../lib/ods.ts';
+import { loadDialects } from './dialects.ts';
 import { splitReadings } from './readings.ts';
-import type { EntryRow, MoeData, RelationRow, SenseRow } from './types.ts';
+import { type EntryRow, type MoeData, type RelationRow, type SenseRow, TYPE_RANK } from './types.ts';
 
-/** 詞目類型 → 排序值，數字越小越優先 */
-export const TYPE_RANK: Readonly<Record<string, number>> = {
-  主詞目: 0,
-  臺華共同詞: 1,
-  單字不成詞者: 2,
-  近反義詞不單列詞目者: 3,
-  附錄: 4,
-};
 const REGISTERS: readonly string[] = ['', '文', '白', '俗'] satisfies Register[];
 const isRegister = (text: string): text is Register => REGISTERS.includes(text);
 const MAX_GRAM = 6;
@@ -171,11 +164,15 @@ export function loadMoe(ods: Uint8Array): MoeData {
     }
   }
 
+  const dialects = loadDialects(sheet('詞彙比較'), entries);
+
   return {
     entries,
     senses: [...senses.values()],
     examples,
     relations,
+    dialectTerms: dialects.terms,
+    dialectWords: dialects.counts,
     registerMarks,
     sheetCounts: Object.fromEntries([...sheets].map(([name, rows]) => [name, rows.length])),
     problems,

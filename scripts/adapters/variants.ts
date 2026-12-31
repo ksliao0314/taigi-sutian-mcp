@@ -7,8 +7,8 @@ import type { VariantType } from '../../src/core/lexicon.ts';
 import { hanKey } from '../../src/core/text.ts';
 import { keyTonal, parseWord } from '../../src/core/tl.ts';
 import { readCsv } from '../lib/csv.ts';
-import { TYPE_RANK } from './moe.ts';
 import type { EntryRow } from './types.ts';
+import { TYPE_RANK } from './types.ts';
 
 export interface VariantRow {
   variant: string;

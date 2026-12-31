@@ -13,14 +13,18 @@
 
 題庫測試必須用**真實的教育部資料**（版本庫內的官方檔快照），不要用手寫的假資料代替。持續整合要快取以 `fetch-sources.sh` 下載的其他來源檔。
 
+持續整合（`.github/workflows/ci.yml`）分成四項同時跑：程式碼與型別、本機版測試、雲端版測試、參考實作（對照表、正字檢查題庫、題庫是否為最新）。最後的「全部通過」把四項合成一個結果，`main` 的分支保護只看這一項。
+
 ## 2. 題庫
 
 | 檔案 | 題數 | 來源 | 格式 |
 |---|---|---|---|
 | `tests/golden/sound_match.hanzi.jsonl` | 138 | 由俗寫對照表的前 206 列自動產生（`type` 為 `homophone` 的列）。題目固定，門檻照它訂 | `{ q, expect: [{ id, han, tl }] }`，`expect` 有多筆表示多詞 |
 | `tests/golden/sound_match.tl.jsonl` | 489 | 同上，每個目標詞出三種寫法 | `{ q, kind, expect: { id, han, tl } }`，`kind` 為 `exact`、`toneless`、`degraded` |
-| `tests/golden/sound_match_more.hanzi.jsonl` | 211 | 同樣的做法，由後來才加進對照表的列產生。只記錄基線、防退步 | 同上 |
+| `tests/golden/sound_match_more.hanzi.jsonl` | 211 | 同樣的做法，由對照表第 207 到 480 列產生，題目固定。只記錄基線、防退步 | 同上 |
 | `tests/golden/sound_match_more.tl.jsonl` | 471 | 同上 | 同上 |
+| `tests/golden/sound_match_new.hanzi.jsonl` | 12 | 同樣的做法，由第 481 列起的列產生，會隨對照表增加。題數少，只記錄每一題的名次，不算百分比 | 同上 |
+| `tests/golden/sound_match_new.tl.jsonl` | 21 | 同上 | 同上 |
 | `tests/golden/sound_match.hints.jsonl` | 138 | 人工編寫，每題一個華語意思，用來量測 `hint` 的效果 | `{ q, hint }` |
 | `tests/golden/check_text.jsonl` | 45 | 人工編寫 | `{ id, mode, format?, text, expect: [{ found, suggest, confidence?, count?, cue?, line? }], needs?, note? }` |
 
@@ -90,7 +94,7 @@
 | `tests/golden/check_text.jsonl` | 45 題全部通過 | 第一層 40 / 40（`reference/check.py`，跳過要斷詞的 5 題） |
 | 華語文字的誤報：把辭典的華語文字（例句的華語翻譯加義項解說，41,205 句）逐句以 `scan` 模式檢查，信心為 `high` 的回報數 | 0 | 0 |
 | 同上，信心為 `medium` 的回報數 | 記錄，不設門檻 | 1（「雞婆」）；`low` 為 191，其中「合作夥伴」的「作夥」是斷詞從 `high` 降下來的 |
-| 對照表每一列的寫法，放進句子「這個○○」後以 `taigi` 模式檢查，都能回報出對應的建議 | 100% | 480 / 480 |
+| 對照表每一列的寫法，放進句子「這個○○」後以 `taigi` 模式檢查，都能回報出對應的建議 | 100% | 494 / 494 |
 | 已經是正字的文字：把辭典全部例句（17,907 句）以 `scan` 模式檢查，信心為 `high` 或 `medium` 的回報數 | 0 | 0；`low` 為 64 處，上限 64 |
 | 單字借音，沒看過的正字例句：一半例句用來統計、另一半用來測，再對調，每 100 句的誤報 | 不到 1 處 | 17,907 句共 133 處（0.7 處） |
 | 同上，把正字隨機換成單字對照表的借音字，建議裡有原來的字 | ≥ 92% | 13,989 處，兩半各 93.1%、93.9% |
@@ -133,7 +137,7 @@
 | 運算時間：`taigi_sound_match`，12 個音節的查詢 | 在正式環境量測並記錄；目標是免費方案的限制內 |
 | 運算時間：`taigi_check_text`，300,000 字元、`scan` 模式 | 同上 |
 | 同一段文字不換行，花的時間是有換行的幾倍 | `scan` 模式低於 10 倍、`taigi` 模式低於 3 倍（自動測試） |
-| 啟動時間（載入詞表） | 不超過平台限制 |
+| 啟動時間 | 不超過平台限制（1 秒） |
 
 讀取列數在 `tests/integration/contract.test.ts` 直接斷言，打包大小在 `tests/worker/deploy.test.ts`。運算時間無法在本機準確模擬，以正式環境的實測為準，結果寫進 `09-decisions.md`。
 

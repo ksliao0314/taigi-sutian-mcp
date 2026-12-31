@@ -236,11 +236,46 @@ describe('上限', () => {
     expect(data.meta.truncated).toBe(false);
   });
 
-  test('max_findings：列出最重要的，註明還有幾種', async () => {
+  test('max_findings：列出最重要的，註明還有幾種，offset 接著看', async () => {
     const { data, text } = await check({ text: '凍蒜，母湯', max_findings: 1 });
-    expect(brief(data)).toEqual(['母湯→毋通 high']);
-    expect(data.stats.findings).toBe(2);
+    expect(data.findings.map((f: { found: string }) => f.found)).toEqual(['母湯']);
+    expect(data.stats).toMatchObject({ findings: 2, occurrences: 2 });
     expect(data.meta.truncated).toBe(true);
     expect(text).toContain('還有 1 種寫法沒有列出');
+    // 只讀結構化輸出的工具也要知道還有
+    expect(data.meta.notice).toContain('把 offset 設為 1 可以接著看');
+
+    const rest = await check({ text: '凍蒜，母湯', max_findings: 1, offset: 1 });
+    expect(rest.data.findings.map((f: { found: string }) => f.found)).toEqual(['凍蒜']);
+    expect(rest.data.meta.truncated).toBe(false);
+    expect(rest.data.meta.notice).not.toContain('offset');
+    expect(rest.text).toContain('以下是第 2 到 2 種');
+
+    const beyond = await check({ text: '凍蒜，母湯', offset: 9 });
+    expect(beyond.data).toMatchObject({ findings: [], meta: { truncated: false } });
+    expect(beyond.text).toContain('offset 9 之後沒有寫法了');
+  });
+
+  test('一次最多列 40 種；信心低的每種只列 5 處，全部的處數照算', async () => {
+    const words = ['昨天', '明天', '眼睛', '耳朵', '鼻子', '嘴巴', '頭髮', '手指', '膝蓋', '肚子'];
+    const more = ['椅子', '桌子', '窗戶', '廚房', '客廳', '鑰匙', '襪子', '褲子', '裙子', '帽子'];
+    const others = ['蚊子', '蒼蠅', '螞蟻', '蝴蝶', '蜻蜓', '青蛙', '烏龜', '老鼠', '兔子', '猴子'];
+    const fruits = ['香蕉', '鳳梨', '葡萄', '西瓜', '芒果', '橘子', '柚子', '木瓜', '草莓', '蘋果'];
+    const people = ['丈夫', '妻子', '孩子', '女兒', '兒子', '媳婦', '女婿', '鄰居', '警察', '醫生'];
+    const verbs = ['聊天', '吵架', '睡覺', '洗澡', '吃飯', '喝水', '走路', '跌倒', '生氣', '高興'];
+    const text = [...words, ...more, ...others, ...fruits, ...people, ...verbs]
+      .map((w) => `${w}。`.repeat(7))
+      .join('\n');
+    const { data } = await check({ text, mode: 'taigi' });
+    expect(data.stats.findings).toBeGreaterThan(40);
+    expect(data.findings).toHaveLength(40);
+    const low = data.findings.filter((f: { confidence: string }) => f.confidence === 'low');
+    expect(low.length).toBeGreaterThan(0);
+    for (const f of low) {
+      expect(f.occurrences.length).toBeLessThanOrEqual(5);
+      expect(f.occurrences_truncated).toBe(f.count > f.occurrences.length);
+    }
+    const next = await check({ text, mode: 'taigi', offset: 40 });
+    expect(data.findings.length + next.data.findings.length).toBe(data.stats.findings);
   });
 });

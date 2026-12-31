@@ -7,7 +7,7 @@ import { Borrowed, type BorrowedFile } from './borrowed.ts';
 import type { QuerySyllable } from './distance.ts';
 import { ALTERNATIVE, HanziReader, type PinyinFile } from './hanzi.ts';
 import { LongestMatch } from './longest.ts';
-import { closeness, phrases } from './mandarin.ts';
+import { COMMON_DIALECTS, closeness, phrases } from './mandarin.ts';
 import { Matcher, prior, type Word } from './match.ts';
 import type { Reading, ReadingKind, Register } from './reading.ts';
 import { Singles, type SinglesFile } from './singles.ts';
@@ -69,6 +69,8 @@ export interface LexiconFile {
    * 詞目的查詢鍵、詞目編號、第幾個讀法
    */
   usual: [key: string, entryId: number, reading: number][];
+  /** 對應華語 → 詞條，官方「詞彙比較」的十個腔調裡有幾個這樣說 */
+  survey: [mandarin: string, entryId: number, dialects: number][];
   /**
    * 華語裡夾台語時找得出來的其他寫法：教育部的異用字（type 是 null），和把單字對照表的字換回去的寫法。
    * 一般華語文字會出現的已經去掉；sure 是 0 的只給低信心
@@ -134,6 +136,8 @@ export class Lexicon {
   /** #glosses 裡已經排過順序的鍵 */
   readonly #ranked = new Set<string>();
   readonly #usual: ReadonlyMap<string, readonly [entryId: number, reading: number]>;
+  /** 對應華語 → 詞條編號 → 幾個腔調這樣說 */
+  readonly #survey: ReadonlyMap<string, ReadonlyMap<number, number>>;
   /** 可以拿來比對意思提示的文字：對應華語與釋義 */
   readonly #meanings = new Map<number, string>();
 
@@ -164,6 +168,11 @@ export class Lexicon {
     this.#hanVariants = this.#index((e) => e[8], searchKey);
     this.#glosses = this.#index((e) => e[6], searchText);
     this.#usual = new Map(file.usual.map(([key, entryId, reading]) => [key, [entryId, reading]]));
+    const survey = new Map<string, Map<number, number>>();
+    for (const [term, id, dialects] of file.survey) {
+      survey.set(term, (survey.get(term) ?? new Map<number, number>()).set(id, dialects));
+    }
+    this.#survey = survey;
     this.variants = new Map(
       file.variants.map(([variant, type, scanSafe, alsoMandarin, note, targets]) => [
         variant,
@@ -324,10 +333,12 @@ export class Lexicon {
     if (owners.length < 2 || this.#ranked.has(key)) return owners;
     const ranks = new Map(
       owners.map((owner) => {
-        const [, han = '', type = 0, freq = 0, , , mandarin = [], definitions = []] =
+        const [id = 0, han = '', type = 0, freq = 0, , , mandarin = [], definitions = []] =
           this.#file.entries[owner] ?? [];
         const sense = definitions.findIndex((d) => [...phrases(d)].some((p) => searchText(p) === key)) + 1;
-        return [owner, [type, closeness(key, { han, freq, meanings: mandarin.length, sense })]] as const;
+        const dialects = this.#survey.get(key)?.get(id) ?? 0;
+        const score = closeness(key, { han, freq, meanings: mandarin.length, sense, dialects });
+        return [owner, [dialects >= COMMON_DIALECTS ? 0 : type, score]] as const;
       }),
     );
     const rank = (owner: number) => ranks.get(owner) ?? [0, 0];

@@ -44,7 +44,7 @@ test('對照表的每一列放進台語句子，都回報出對應的建議', ()
     const want = targets.map((t) => t.han).join('');
     return !run(`這個${variant}`, 'taigi', 'low').some((f) => f.found === variant && suggested(f) === want);
   });
-  expect(lexicon.variants.size).toBe(480);
+  expect(lexicon.variants.size).toBe(494);
   expect(missed.map((v) => v.variant)).toEqual([]);
 });
 

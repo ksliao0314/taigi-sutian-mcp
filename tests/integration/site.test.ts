@@ -78,3 +78,17 @@ test('贊助頁面的網址，說明頁、README 與 GitHub 的贊助按鈕一�
   expect(readFileSync('README.md', 'utf8')).toContain(`](${link})`);
   expect(page.split(`href="${link}"`)).toHaveLength(3);
 });
+
+test('網站圖示與網站地圖：檔案都在，頁面有標出來，網址是正式網址', () => {
+  const origin = /"PUBLIC_ORIGIN": "([^"]+)"/.exec(readFileSync('wrangler.jsonc', 'utf8'))?.[1];
+  const link = '<link rel="icon" href="/favicon.svg" type="image/svg+xml">';
+  for (const text of [page, privacy, readFileSync('src/account/pages.ts', 'utf8')]) {
+    expect(text).toContain(link);
+  }
+  expect(read('favicon.svg')).toContain('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">');
+  expect(readFileSync(join(dirname(inject('database')), 'site/favicon.ico')).readUInt16LE(2)).toBe(1);
+  expect(read('_headers')).toContain("img-src 'self'");
+  const locations = [...read('sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  expect(locations).toEqual([`${origin}/`, `${origin}/privacy`]);
+  expect(read('robots.txt')).toBe(`Sitemap: ${origin}/sitemap.xml\n`);
+});

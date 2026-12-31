@@ -68,6 +68,9 @@ scripts/
   export-d1.ts       資料庫 → 可以匯入 D1 的 SQL 檔
   check-d1.ts        匯入後核對筆數
   check-deploy.ts    部署前檢查設定有沒有填好
+  check-live.ts      從外面檢查正式服務：每小時監控、部署後檢查
+  check-moe.ts       比對教育部官方檔有沒有更新
+  report-issue.sh    把排程檢查的結果開成 issue
 data/
   sources/           教育部官方檔快照（在版控內）、其他來源的清單（檔案不進版控）
   variants/          俗寫對照表
@@ -78,7 +81,8 @@ tests/
   golden/            題庫
   fixtures/          測試字幕
   unit/ integration/ worker/
-site/                說明頁的樣板
+site/                說明頁的樣板、圖示、網站地圖
+.github/workflows/   ci（測試）、monitor（每小時監控）、data-watch（每月比對官方檔）
 wrangler.jsonc       Cloudflare 部署設定
 docs/
 ```
@@ -106,7 +110,7 @@ interface DictStore {
 
 ## 4. 記憶體詞表
 
-`build/lexicon.json` 在建置時產生、打包進程式，啟動時載入一次。內容：
+`build/lexicon.json` 在建置時產生、打包進程式，第一次有工具用到時載入一次。`taigi_search`、說明頁與登入都用不到。內容：
 
 - 音節總表：2,442 個帶調音節的數字調寫法（去調後 872 個），載入時拆成聲母、母音、鼻化、韻尾。
 - 每個教育部詞條：編號、詞目、類型排序值、常用度、分類、各讀法（拼音原文、種類、文白註記、漢字說明、音節序號）、對應華語、釋義、異用字。
@@ -124,7 +128,7 @@ interface DictStore {
 
 擴充詞庫另外放在 `build/extended.json`，只供以音找字使用：52,886 個詞（與教育部詞條相同的不放；漢字與讀音都相同的併成一筆），3.5 MB，壓縮後 1.2 MB。和教育部詞表分開，不會影響教育部候選的排序；`INCLUDE_EXTENDED=0` 時沒有這個檔。
 
-載入時間與佔用的記憶體（在開發容器的 Node 量測）：教育部詞表約 0.16 秒、37 MB，擴充詞庫約 0.07 秒、25 MB。Workers 每個執行個體的記憶體上限是 128 MB、啟動時間上限 1 秒；在本機的 Workers 執行環境量到約 57 MB、0.33 秒（[09-decisions.md](09-decisions.md) 的 M3 紀錄）。
+載入時間與佔用的記憶體（在開發容器的 Node 量測）：教育部詞表約 0.16 秒、37 MB，擴充詞庫約 0.07 秒、25 MB。Workers 每個執行個體的記憶體上限是 128 MB、啟動時間上限 1 秒；在本機的 Workers 執行環境量到約 57 MB、0.33 秒，那時還是在啟動時載入（[09-decisions.md](09-decisions.md) 的 M3 紀錄）。
 
 另一個打包檔 `build/hanzi-pinyin.json`：漢字 → 華語拼音，建置時由華語拼音套件產生，涵蓋 CJK 基本區。
 
@@ -135,7 +139,7 @@ interface DictStore {
 - 傳輸：MCP 的 Streamable HTTP，**無狀態**（不建立工作階段、不需要持久物件）。端點 `/mcp`。
 - `/mcp` 要登入才能用，流程與程式庫見 [11-accounts.md](11-accounts.md)。部署步驟見 [10-deploy.md](10-deploy.md)。
 - 所有請求都先進程式：正式網址以外的一律轉址；頁面由程式向靜態檔取用。
-- 詞表以文字打包進程式（`#data/*`），啟動時解析一次。
+- 詞表以文字打包進程式（`#data/*`），每個執行個體在第一次用到時解析一次，不放在啟動階段（[09-decisions.md](09-decisions.md) 的 P43）。
 - 主資料庫在亞太區，開啟唯讀複本；程式用 `withSession('first-unconstrained')` 讀離使用者最近的一份（D26）。
 - 其他路徑：`/` 說明頁（連線方式、資料來源與授權）；`/privacy` 隱私權說明；`/account` 看用量與刪除資料；`/healthz` 健康檢查（回資料版本）；`/share.png` 社群分享時的預覽圖（原稿 `scripts/share/share.html`）。登入用的路徑見 11-accounts。
 - 跨來源請求：允許任何來源對 `/mcp` 與登入端點發出請求；憑證由呼叫端帶在標頭裡，不靠 Cookie。

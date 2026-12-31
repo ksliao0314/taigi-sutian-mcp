@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, expect, test } from 'vitest';
 import { createTestHarness } from 'wrangler';
+import { SERVER_INFO } from '../../src/mcp/server.ts';
 import type { D1Database } from '../../src/store/d1.ts';
 import { startGoogle } from '../support/google.ts';
 import { migrateAccounts, sender, signIn, workerConfig } from '../support/worker.ts';
@@ -53,7 +54,7 @@ test('出錯時只記工具名稱與錯誤類型，沒有查詢內容、帳號�
 test('資料庫不能用時，健康檢查回 503，不洩漏細節', async () => {
   const response = await send('/healthz');
   expect(response.status).toBe(503);
-  expect(await response.json()).toEqual({ status: 'error', version: '0.1.0' });
+  expect(await response.json()).toEqual({ status: 'error', version: SERVER_INFO.version });
 });
 
 test('平台的請求紀錄是關閉的', () => {
