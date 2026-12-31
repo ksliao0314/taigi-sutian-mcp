@@ -203,9 +203,9 @@ GitHub 每月 3 日比對一次官方檔（`.github/workflows/data-watch.yml`，
 
 每次上線都編一個版本，`/healthz` 會顯示，查問題時才知道線上跑的是哪一版。
 
-1. 在要上線的提交裡改版本：`npm version 0.3.0 --no-git-tag-version`，再把 `src/mcp/server.ts` 的 `SERVER_INFO.version` 改成一樣（測試會核對）。修錯加第三個數字，有新功能或換資料加第二個。
+1. 在要上線的提交裡改版本：`npm version 0.3.0 --no-git-tag-version`，再把 `src/mcp/server.ts` 的 `SERVER_INFO.version` 改成一樣（測試會核對）。修錯加第三個數字，有新功能或換資料加第二個。在 `CHANGELOG.md` 最上面加一節，寫用哪一版教育部資料、改了什麼；沒寫的話測試不會過。
 2. 合併、部署，確認部署後檢查全部通過。
-3. 在 GitHub 新增標籤與 Release（`v0.3.0`），寫這一版改了什麼、用哪一版教育部資料。
+3. 標籤與 Release 會自動發布（`.github/workflows/release.yml`）：合併後開始等，線上換成新版就發布，說明取自 `CHANGELOG.md`。50 分鐘內沒有部署，工作會失敗並通知合併的人；部署之後到 Actions 頁面按 Re-run jobs 即可。
 
 ## 回復
 

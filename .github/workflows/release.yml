@@ -1,0 +1,28 @@
+# 新版合併到 main、部署上線之後，自動建立標籤與 GitHub Release（scripts/release.sh）。
+# 版本已經發布過的話，幾秒就結束。說明見 docs/10-deploy.md「發布版本」。
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+# 等部署的時候又有新的合併，就改等新的那一個
+concurrency:
+  group: release
+  cancel-in-progress: true
+
+jobs:
+  release:
+    # 別人複製（fork）這個專案時不執行
+    if: github.repository == 'ksliao0314/taigi-sutian-mcp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./scripts/release.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
