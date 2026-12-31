@@ -82,6 +82,8 @@ export interface LexiconFile {
   nearby: [char: string, tl: string, after: string, before: string][];
   /** 對應華語 → 詞條，官方「詞彙比較」的十個腔調裡有幾個這樣說 */
   survey: [mandarin: string, entryId: number, dialects: number][];
+  /** 順序照辭典例句調整過的華語詞 → 詞條編號，依序（和用華語找台語的第 1、8 層相同） */
+  usage: [mandarin: string, entryIds: number[]][];
   /**
    * 華語裡夾台語時找得出來的其他寫法：教育部的異用字（type 是 null），和把單字對照表的字換回去的寫法。
    * 一般華語文字會出現的已經去掉；sure 是 0 的只給低信心
@@ -214,6 +216,19 @@ export class Lexicon {
       for (const previous of before) nearby.set(`${char}<${previous}`, tl);
     }
     return nearby;
+  });
+  /** 順序照例句調整過的華語詞 → 詞條位置 */
+  readonly #usage = lazy(() => {
+    const position = this.#indexOfId();
+    return new Map(
+      this.#file.usage.map(([term, ids]) => [
+        term,
+        ids.flatMap((id) => {
+          const owner = position.get(id);
+          return owner === undefined ? [] : [owner];
+        }),
+      ]),
+    );
   });
   /** 對應華語 → 詞條編號 → 幾個腔調這樣說 */
   readonly #survey = lazy(() => {
@@ -418,9 +433,14 @@ export class Lexicon {
     return this.#hanVariants().get(searchKey(han)) ?? [];
   }
 
-  /** 對應華語完全相同的詞條位置，意思最貼近的在前（順序和用華語找台語相同） */
+  /**
+   * 對應華語完全相同的詞條位置，意思最貼近的在前。
+   * 建置時照辭典例句調整過順序的華語詞（「房子」先列「厝」），直接用那個順序，和用華語找台語相同。
+   */
   byMandarin(term: string): readonly number[] {
     const key = searchText(term);
+    const fixed = this.#usage().get(key);
+    if (fixed) return fixed;
     const owners = this.#glosses().get(key) ?? [];
     if (owners.length < 2 || this.#ranked.has(key)) return owners;
     const ranks = new Map(

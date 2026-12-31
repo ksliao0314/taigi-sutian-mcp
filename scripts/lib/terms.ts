@@ -28,6 +28,8 @@ export interface MandarinTerm {
   kind: TermKind;
   /** 十個腔調裡有幾個這樣說 */
   dialects: number;
+  /** 這個華語詞的順序照例句調整過（不存進資料庫，給記憶體詞表用） */
+  moved?: boolean;
 }
 
 /** 一個華語詞與一個詞條的關係 */
@@ -123,8 +125,9 @@ export function buildMandarinTerms(
           (row) => (same(row.entryId) ? USAGE.least.same : USAGE.least.other),
         )
       : ranked;
+    const moved = ordered.some((row, i) => row !== ranked[i]);
     ordered.forEach(({ entryId, kind, dialects }, i) => {
-      out.push({ key, seq: i + 1, entryId, kind, dialects });
+      out.push({ key, seq: i + 1, entryId, kind, dialects, ...(moved && { moved }) });
     });
   }
   return out;

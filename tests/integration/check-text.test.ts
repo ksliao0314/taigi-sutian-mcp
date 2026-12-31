@@ -178,6 +178,13 @@ describe('taigi 模式', () => {
     expect(data.findings[0]).toMatchObject({ category: 'mandarin_word', also_mandarin: true });
   });
 
+  test('華語詞的建議照辭典例句實際用的詞條排，和用華語找台語相同', async () => {
+    const { data } = await check({ text: '阮兜的房子真大', mode: 'taigi' });
+    expect(data.findings).toHaveLength(1);
+    expect(data.findings[0]).toMatchObject({ category: 'mandarin_word', confidence: 'low' });
+    expect(data.findings[0].suggestions.map((s: Any) => s.han).slice(0, 2)).toEqual(['厝', '房屋']);
+  });
+
   test('以音找字：最多三個候選，單一個字一律是低', async () => {
     const { data } = await check({ text: '瞅瞅，們', mode: 'taigi' });
     for (const f of data.findings) {

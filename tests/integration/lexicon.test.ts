@@ -76,6 +76,24 @@ describe('查詢', () => {
     expect(words).toContain('歹勢');
   });
 
+  test('照辭典例句調整過順序的華語詞：和資料庫（用華語找台語）的順序相同', () => {
+    const { usage } = readBuilt('lexicon.json') as { usage: [string, number[]][] };
+    expect(usage.length).toBeGreaterThan(700);
+    const ordered = db.prepare(
+      "SELECT entry_id FROM mandarin_term WHERE term_key = ? AND kind IN ('gloss', 'usage', 'char') ORDER BY seq",
+    );
+    const different = usage.filter(([term, entryIds]) => {
+      const wanted = ordered.all(term).map((row) => Number(row.entry_id));
+      const got = ids(lexicon.byMandarin(term));
+      return got.join() !== wanted.join() || got.join() !== entryIds.join();
+    });
+    expect(different.map(([term]) => term)).toEqual([]);
+    // 對應華語是「房子」的有房屋、厝；例句幾乎都用厝
+    expect(lexicon.byMandarin('房子').map((i) => lexicon.entry(i).han)[0]).toBe('厝');
+    // 沒有調整過的照舊
+    expect(usage.some(([term]) => term === '不好意思')).toBe(false);
+  });
+
   test('意思提示比對對應華語與釋義', () => {
     const owner = lexicon.indexOf(1060) ?? -1;
     expect(lexicon.means(owner, searchText('不可'))).toBe(true);

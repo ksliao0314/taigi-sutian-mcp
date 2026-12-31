@@ -67,6 +67,7 @@ export function buildLexicon(
     survey: terms
       .filter((t) => t.kind === 'gloss' && t.dialects > 0)
       .map((t) => [t.key, t.entryId, t.dialects]),
+    usage: usageOrder(terms),
     syllables: [...syllables.keys()],
     types: Object.keys(TYPE_RANK),
     entries,
@@ -91,6 +92,16 @@ export function buildLexicon(
   file.singles = singleWords(file, pinyin, moe.examples);
   file.borrowed = borrowedChars(file, pinyin, moe.examples);
   return file;
+}
+
+/** 順序照例句調整過的華語詞：對應華語的詞條（含例句補進來的）依序列出，其他的華語詞記憶體裡自己排 */
+export function usageOrder(terms: readonly MandarinTerm[]): LexiconFile['usage'] {
+  const order = new Map<string, number[]>();
+  for (const { key, entryId, kind, moved } of terms) {
+    if (!moved || (kind !== 'gloss' && kind !== 'usage' && kind !== 'char')) continue;
+    order.set(key, [...(order.get(key) ?? []), entryId]);
+  }
+  return [...order].sort(([a], [b]) => (a < b ? -1 : 1));
 }
 
 /**
