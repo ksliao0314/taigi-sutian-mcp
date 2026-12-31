@@ -1,7 +1,8 @@
 """以黃金測試集評測參考實作，印出命中率。正式實作必須達到 docs/08-testing.md 所列的門檻。
 
-用法：python3 reference/eval.py [-v] [--more]
-  --more  改測後來才加進對照表的列（沒有門檻，只記錄）
+用法：python3 reference/eval.py [-v] [--more | --new]
+  --more  改測對照表第 207 到 480 列（沒有門檻，只記錄）
+  --new   改測第 481 列起（沒有門檻，只記錄）
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from match import Matcher, query_from_hanzi, query_from_romanization  # noqa: E4
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERBOSE = "-v" in sys.argv
-BANK = "sound_match_more" if "--more" in sys.argv else "sound_match"
+BANK = "sound_match" + ("_more" if "--more" in sys.argv else "_new" if "--new" in sys.argv else "")
 
 
 def load(name: str) -> list[dict]:

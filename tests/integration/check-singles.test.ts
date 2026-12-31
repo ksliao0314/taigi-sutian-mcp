@@ -74,8 +74,8 @@ describe('幾個單字合起來像另一個詞', () => {
         (f) => f.found === variant && suggests(f, target?.han ?? ''),
       ),
     );
-    // 沒有門檻，只記錄基線：286 個裡找到 115 個，其中 87 個是這條規則找到的，其餘 28 個含有辭典沒有的字
-    expect([rows.length, hits.length, hits.filter(isAlike).length]).toEqual([286, 115, 87]);
+    // 沒有門檻，只記錄基線：289 個裡找到 117 個，其中 89 個是這條規則找到的，其餘 28 個含有辭典沒有的字
+    expect([rows.length, hits.length, hits.filter(isAlike).length]).toEqual([289, 117, 89]);
   });
 
   test('沒看過的正字例句：每 100 句誤報約 1 處', () => {

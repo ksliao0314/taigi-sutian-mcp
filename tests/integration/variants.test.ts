@@ -20,10 +20,10 @@ beforeAll(() => {
 });
 
 describe('俗寫對照表的檢查', () => {
-  test('480 列全部對得上教育部詞目與讀音', () => {
+  test('490 列全部對得上教育部詞目與讀音', () => {
     const { variants, problems } = loadVariants(SEED, moe.entries);
     expect(problems).toEqual([]);
-    expect(variants).toHaveLength(480);
+    expect(variants).toHaveLength(490);
     for (const v of variants) {
       for (const t of v.targets) {
         const readings = moe.entries.get(t.entryId)?.readings.map((r) => r.keyTonal) ?? [];
@@ -98,8 +98,8 @@ test('資料庫與記憶體詞表裡的對照表一致', () => {
        GROUP BY v.id`,
     )
     .all();
-  expect(rows).toHaveLength(480);
-  expect(lexicon.variants.size).toBe(480);
+  expect(rows).toHaveLength(490);
+  expect(lexicon.variants.size).toBe(490);
   for (const row of rows) {
     const v = lexicon.variants.get(String(row.variant));
     expect(v?.targets.map((t) => t.han).join('+')).toBe(row.target);
