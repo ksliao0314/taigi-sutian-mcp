@@ -89,7 +89,13 @@ const GUIDED: [string, Record<string, unknown>, string][] = [
     '另有 1 處信心較低，沒有列出。把 min_confidence 設為 low 可以看到',
   ],
   ['taigi_check_text', { text: '母湯，拍謝', max_findings: 1 }, '把 offset 設為 1 可以接著看'],
-  ['taigi_check_text', { text: '母湯' }, '修改前與使用者確認'],
+  ['taigi_check_text', { text: '母湯' }, '哪些拿不準沒改，都要告訴使用者'],
+  ['taigi_check_text', { text: '母湯' }, '不要拿這幾個字的台語讀音去比'],
+  [
+    'taigi_check_text',
+    { text: '這領衫金價媠', mode: 'taigi' },
+    '「金價」在華語或辭典裡也有，但整段既然是台語',
+  ],
   ['taigi_check_text', { text: '伊講度估', mode: 'taigi' }, 'taigi 模式也會漏'],
   ['taigi_check_text', { text: '阮佇遮等你', mode: 'taigi' }, LYRICS_NOTICE],
   ['taigi_convert', { text: '我 guá', to: 'poj' }, '請把 annotate_han 設為 true'],
@@ -125,6 +131,17 @@ describe('給 AI 的下一步：文字版與結構化資料都看得到', () => 
       for (const part of advice) expect(data.meta.notice).toContain(part);
     },
   );
+
+  test('整段是台語的提醒：scan 模式、華語詞都不說', async () => {
+    for (const args of [
+      { text: '這領衫金價媠', min_confidence: 'low' },
+      { text: '伊昨天有來', mode: 'taigi' },
+    ]) {
+      const { data } = await call('taigi_check_text', args);
+      expect(data.findings.length).toBeGreaterThan(0);
+      expect(data.meta.notice).not.toContain('在華語或辭典裡也有');
+    }
+  });
 
   test('有查到、沒有更多的時候不囉唆', async () => {
     for (const [name, args] of [

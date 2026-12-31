@@ -1,6 +1,6 @@
 /** 建立伺服器並註冊工具。stdio 與 HTTP 共用；每個連線或請求各建一個，共用同一個 context。 */
 import { McpServer } from '@modelcontextprotocol/server';
-import { LYRICS_NOTICE } from './schemas.ts';
+import { BORROWED_SOUND, LYRICS_NOTICE } from './schemas.ts';
 import { registerTool, type ToolContext } from './tool.ts';
 import { checkTextTool } from './tools/check-text.ts';
 import { convertTool } from './tools/convert.ts';
@@ -16,7 +16,7 @@ const INSTRUCTIONS = `本伺服器提供教育部《臺灣台語常用詞辭典�
 寫台語漢字之前，先用這裡的工具查證，不要憑印象。
 - 知道詞怎麼寫或怎麼唸：taigi_lookup。
 - 只知道華語意思：taigi_search（scope=mandarin）。
-- 只知道發音，或看到借音字（如「母湯」）：taigi_sound_match，一次查一個詞，知道意思就填 hint。查不到的寫法，先想是不是照聲音寫的借音字，用這個查，不要照字面猜意思換別的詞。
+- 只知道發音，或看到借音字（如「母湯」）：taigi_sound_match，一次查一個詞，知道意思就填 hint。查不到的寫法，先想是不是照聲音寫的借音字，用這個查，不要照字面猜意思換別的詞。${BORROWED_SOUND}
 - 檢查整段文字或字幕：taigi_check_text。它只比對字面與聲音，不懂句意，要不要改由你判斷：每一處都先讀整句（信心 high 也一樣），前後兩個詞的字剛好連在一起的（「西安怎麼去」裡的「安怎」）和故意寫的梗不要改；沒被標出來、讀起來卻像台語的，也要自己挑出來查，華語句子裡夾一個台語詞也算。只換借音字，原本是華語的字詞不要翻成台語。修改前請使用者確認。
 - 查不到教育部的寫法時保留原文並照實說，不要自己造一個。
 - 臺羅、白話字、數字調互轉，或幫台語漢字標音（annotate_han）：taigi_convert。

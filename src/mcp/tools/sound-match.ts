@@ -8,7 +8,7 @@ import {
 } from '../../core/sound.ts';
 import { formatBrief, formatFooter, formatReading } from '../format.ts';
 import { presenter } from '../present.ts';
-import { entryBriefSchema, entryMetaSchema } from '../schemas.ts';
+import { BORROWED_SOUND, entryBriefSchema, entryMetaSchema } from '../schemas.ts';
 import { choice, InputError, inputObject, integer, queryString, type ToolDefinition } from '../tool.ts';
 
 /** 12 個音節最長的拼音寫法也不會超過這個長度 */
@@ -78,6 +78,7 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
   description:
     '只知道發音、不知道怎麼寫的時候用。輸入借音字（如「母湯」「拍謝」）、注音，或大概的拼音（如 m thang，不用標調，隨手拼的 za bo 也可以），回傳發音相近的台語詞，依相近程度排序。' +
     '一次查一個詞效果最好；長句請先自己分成詞再逐一查。知道意思的話請填 hint，會準很多。' +
+    BORROWED_SOUND +
     '回傳的是候選，請依上下文挑選。每個候選都標明命中的讀音是文讀還是白讀。',
   input,
   output,

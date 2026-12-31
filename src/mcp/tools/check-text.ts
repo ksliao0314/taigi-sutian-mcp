@@ -3,7 +3,13 @@ import { checkText, type Suggestion } from '../../core/check.ts';
 import { parseText } from '../../core/subtitle.ts';
 import { formatFooter, formatReading, formatSource } from '../format.ts';
 import { presenter } from '../present.ts';
-import { entryBriefSchema, entryMetaSchema, LYRICS_NOTICE, LYRICS_REMINDER } from '../schemas.ts';
+import {
+  BORROWED_SOUND,
+  entryBriefSchema,
+  entryMetaSchema,
+  LYRICS_NOTICE,
+  LYRICS_REMINDER,
+} from '../schemas.ts';
 import { choice, inputObject, integer, type ToolDefinition } from '../tool.ts';
 
 const MAX_CHARS = 300_000;
@@ -118,6 +124,10 @@ const GROUPS: { title: string; has: (f: FindingOutput) => boolean }[] = [
   { title: '信心低，請看上下文判斷要不要改', has: (f) => f.confidence === 'low' },
 ];
 
+/** 提醒裡最多點名幾個寫法 */
+const MAX_SHARED = 5;
+/** 俗寫對照表的三種分類 */
+const SPELLINGS: ReadonlySet<string> = new Set(['homophone', 'semantic', 'variant']);
 const SCAN_MISSES =
   '沒列出來不代表沒有：scan 模式只找得到收錄過的寫法。讀起來不像華語的詞，請逐個用 taigi_sound_match 查，並在 hint 填意思；整句都是台語的，用 taigi 模式再查一次。只換借音字，原本是華語的字詞不要翻成台語。';
 const TAIGI_MISSES =
@@ -204,6 +214,17 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
       omitted > 0
         ? `還有 ${omitted} 種寫法沒有列出，用同一段文字把 offset 設為 ${next} 可以接著看；文字很長時，分段檢查比較省。`
         : '';
+    // 整段都是台語時，華語或辭典也有的俗寫（金價）多半還是借音。單字要看前後的字，備註已經說了；
+    // 華語詞與聲音猜測不是俗寫，不算
+    const shared = findings.flatMap(({ found, category, also_mandarin }) =>
+      mode === 'taigi' &&
+      SPELLINGS.has(category) &&
+      [...found].length > 1 &&
+      (also_mandarin || lexicon.byHan(found).length > 0)
+        ? [found]
+        : [],
+    );
+    const named = [...new Set(shared)];
     // 下一步該怎麼做。有些 AI 工具只看結構化資料，所以每一句都同時放進 meta.notice
     const advice = [
       ...(more ? [more] : []),
@@ -212,7 +233,15 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
         ? [`另有 ${belowMinimum} 處信心較低，沒有列出。把 min_confidence 設為 low 可以看到。`]
         : []),
       ...(findings.length > 0
-        ? ['以上只比對了字面與聲音。請讀過每一處的整句再決定要不要改，信心高的也一樣，修改前與使用者確認。']
+        ? [
+            '以上只比對了字面與聲音。請讀過每一處的整句再決定要不要改，信心高的也一樣；改了哪些、哪些拿不準沒改，都要告訴使用者。',
+          ]
+        : []),
+      ...(findings.some((f) => f.category === 'homophone') ? [BORROWED_SOUND] : []),
+      ...(named.length > 0
+        ? [
+            `「${named.slice(0, MAX_SHARED).join('」「')}」${named.length > MAX_SHARED ? '等寫法' : ''}在華語或辭典裡也有，但整段既然是台語，把建議的詞代進句子，意思相符就改，不要只因為有這個詞就保留。`,
+          ]
         : []),
       mode === 'scan' ? SCAN_MISSES : TAIGI_MISSES,
       LYRICS_REMINDER,
