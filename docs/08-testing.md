@@ -26,6 +26,8 @@
 | `tests/golden/sound_match_more.tl.jsonl` | 471 | 同上 | 同上 |
 | `tests/golden/sound_match_new.hanzi.jsonl` | 12 | 同樣的做法，由第 481 列起的列產生，會隨對照表增加。題數少，只記錄每一題的名次，不算百分比 | 同上 |
 | `tests/golden/sound_match_new.tl.jsonl` | 21 | 同上 | 同上 |
+| `tests/golden/sound_match_unseen.hanzi.jsonl` | 85 | 人工編寫：網路上常見、但對照表**沒收**的借音寫法，答案逐題對過教育部詞目與讀音。只量、不收進對照表，用來看工具碰到沒看過的寫法時的表現 | 與 `sound_match.hanzi.jsonl` 相同 |
+| `tests/golden/sound_match_unseen.hints.jsonl` | 85 | 人工編寫，每題一個華語意思 | `{ q, hint }` |
 | `tests/golden/sound_match.hints.jsonl` | 138 | 人工編寫，每題一個華語意思，用來量測 `hint` 的效果 | `{ q, hint }` |
 | `tests/golden/check_text.jsonl` | 45 | 人工編寫 | `{ id, mode, format?, text, expect: [{ found, suggest, confidence?, count?, cue?, line? }], needs?, note? }` |
 
@@ -87,6 +89,22 @@
 門檻訂在基線下方一點，容許改寫成另一種語言時的細微差異；明顯低於基線表示有錯。
 
 多詞切分的「各段前五名都含正解」基線只有 30.3%，不設門檻，但每次量測都要記錄。加入單字對照表的讀音與 `hint` 之後是 72.7%（見 [04-matching.md](04-matching.md) 第 7 節）。單一詞有 `hint` 時，前 1 名門檻 ≥ 85%（實測 92.4%）。
+
+#### 沒看過的寫法
+
+上面的題庫都由對照表產生，調校時看的也是同一批詞，數字偏樂觀。`sound_match_unseen` 的 85 題（74 題單一詞、11 題多詞）是對照表沒收的寫法，經過完整的工具（含對照表與擴充詞庫），量到的是使用者碰到新寫法時的實際表現。`tests/integration/unseen-golden.test.ts` 記錄的是基線，不是門檻：
+
+| 做法 | 指標 | 基線（2026-12-31） |
+|---|---|---|
+| 以音找字，單一詞，沒有 `hint` | 前 1／5／10 名 | 68%／91%／95% |
+| 以音找字，單一詞，有 `hint` | 前 1／5／10 名 | 90%／97%／97% |
+| 以音找字，多詞，有 `hint` | 切點正確／每個詞都在前 5 名 | 11／11 題、7／11 題 |
+| 正字檢查（`taigi` 模式，放進句子「伊講○○」，信心不設下限） | 建議正確／有標出來但建議不同／完全沒標 | 25／26／34 題 |
+
+- 沒填 `hint` 時第一名有三成是別的詞（「度估」排第一的是「豬哥」，正解「盹龜」排第二），所以呼叫端不能看到第一個候選就用，要填 `hint`，並對照候選的釋義。
+- 整段檢查自己標對的只有三成，其餘要靠呼叫端讀句子、再用以音找字查，與 [09-decisions.md](09-decisions.md)「已知的限制」第 4 點一致。
+- 有 `hint` 仍然找不到的：「挫賽」「剉賽」（疶屎）。華語讀音與台語差太遠，辭典的釋義也沒有「拉肚子」這個詞。
+- 這些寫法**不要收進對照表**：收了就不算沒看過，測試會提醒把它從題庫拿掉。要擴充對照表，用真實文字裡看到的寫法（`data/variants/README.md`）。
 
 ### 正字檢查（M2）
 
