@@ -1,5 +1,6 @@
 import * as z from 'zod/v4';
-import { hasBigram } from '../../core/text.ts';
+import { hasBigram, stripHanMarks } from '../../core/text.ts';
+import type { SearchHit } from '../../store/types.ts';
 import { formatBrief, formatFooter } from '../format.ts';
 import { presenter } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, sourceSchema } from '../schemas.ts';
@@ -39,6 +40,21 @@ const output = z.object({
 
 const MATCHED_IN_LABEL = { mandarin: '華語', headword: '詞目', definition: '釋義', example: '例句' } as const;
 
+/**
+ * 這一頁裡，官方「詞彙比較」調查過的說法各有幾個腔調用。同一個華語詞常有好幾個台語詞，這是選哪一個的依據。
+ * 查詢拆成幾個詞來找的時候不說，那時每個詞的情形不同。
+ */
+function dialectSpread(hits: readonly SearchHit[], hanOf: (id: number) => string | undefined): string {
+  const surveyed = hits.flatMap(({ id, dialects }) => {
+    const han = id === null ? undefined : hanOf(id);
+    return dialects && han ? [{ han: stripHanMarks(han), ...dialects }] : [];
+  });
+  const [first] = surveyed;
+  if (!first || surveyed.some(({ term }) => term !== first.term)) return '';
+  const words = surveyed.map(({ han, count }) => `${han} ${count} 個`).join('、');
+  return `辭典調查過十個腔調怎麼說「${first.term}」：${words}。`;
+}
+
 export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof output>> = {
   name: 'taigi_search',
   title: '搜尋台語辭典',
@@ -74,7 +90,8 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     const truncated = total === null || offset + results.length < total;
     const words = relaxed.map((t) => `「${t}」`).join('、');
     const instead = words && `沒有「${query}」這個詞，改用${words}找。請確認意思，需要時自己組合。`;
-    const meta = present.meta(truncated, results.length > 0 ? instead : '');
+    const spread = dialectSpread(hits, (id) => entries.get(id)?.han);
+    const meta = present.meta(truncated, results.length > 0 ? instead + spread : '');
 
     const sections: string[] = [];
     if (results.length === 0) {
@@ -87,6 +104,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     } else {
       const count = total === null ? '筆數很多，沒有全部核對' : `共 ${total} 筆`;
       if (instead) sections.push(instead);
+      if (spread) sections.push(spread);
       sections.push(`「${query}」${count}，以下是第 ${offset + 1} 到 ${offset + results.length} 筆。`);
       sections.push(
         ...results.map((e) => {

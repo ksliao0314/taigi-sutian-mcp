@@ -11,9 +11,10 @@ import { searchKey, searchText } from '../../src/core/text.ts';
 import { keyTonal, parseWord } from '../../src/core/tl.ts';
 import type { GlossData } from '../adapters/chhoetaigi-moe.ts';
 import type { ExtendedData, ExtendedSource } from '../adapters/extended.ts';
-import { TYPE_RANK } from '../adapters/moe.ts';
 import type { MoeData } from '../adapters/types.ts';
+import { TYPE_RANK } from '../adapters/types.ts';
 import type { SingleRow, VariantRow } from '../adapters/variants.ts';
+import type { MandarinTerm } from './terms.ts';
 
 /** 音節 → 序號，依第一次出現的順序編號 */
 function syllableTable() {
@@ -29,6 +30,7 @@ function syllableTable() {
 export function buildLexicon(
   moe: MoeData,
   gloss: GlossData | null,
+  terms: readonly MandarinTerm[],
   variants: readonly VariantRow[],
   singles: readonly SingleRow[],
   pinyin: PinyinFile,
@@ -60,6 +62,9 @@ export function buildLexicon(
   const file: LexiconFile = {
     shared: sharedWords(moe, gloss),
     usual: usualReadings(moe),
+    survey: terms
+      .filter((t) => t.kind === 'gloss' && t.dialects > 0)
+      .map((t) => [t.key, t.entryId, t.dialects]),
     syllables: [...syllables.keys()],
     types: Object.keys(TYPE_RANK),
     entries,

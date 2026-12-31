@@ -72,7 +72,32 @@ describe('用華語找台語', () => {
   ])('「%s」的前三名含「%s」：常用而且意思貼近的先列', async (query, expected) => {
     const { data } = await search(query, { scope: 'mandarin' });
     expect(data.results.slice(0, 3).map((r: Result) => r.han)).toContain(expected);
-    expect(data.meta.notice).toBe(NOTICE);
+    expect(data.meta.notice).toContain(NOTICE);
+    expect(data.meta.notice).not.toContain('改用');
+  });
+
+  test('官方「詞彙比較」調查過的華語詞：越多腔調這樣說的越前面，並說明各有幾個', async () => {
+    const { data, text } = await search('聊天', { scope: 'mandarin' });
+    expect(data.results[0]).toMatchObject({ han: '開講', matched_in: 'mandarin', snippet: '聊天' });
+    expect(data.meta.notice).toContain('辭典調查過十個腔調怎麼說「聊天」：開講 8 個');
+    expect(text).toContain('辭典調查過十個腔調怎麼說「聊天」：開講 8 個');
+  });
+
+  test.each([
+    ['看醫生', '看醫生', '看醫生'], // 對應華語沒有這個詞
+    ['清明節', '清明', '清明節'],
+    ['么子', '屘囝', '么兒、么子'], // 表裡一格寫了兩個說法
+    ['兩百八', '兩百八', undefined], // 不是詞目，不列
+  ])('「詞彙比較」也查得到：%s', async (query, han, snippet) => {
+    const { data } = await search(query, { scope: 'mandarin' });
+    if (snippet === undefined) expect(data.meta.notice).not.toContain('辭典調查過');
+    else expect(data.results[0]).toMatchObject({ han, matched_in: 'mandarin', snippet });
+  });
+
+  test('「詞彙比較」的漢字和詞目相同、讀音不同時，不當成同一個詞', async () => {
+    // 「大秤」說 tuā-niū，寫作「大量」；詞目「大量」唸 tāi-liōng，是「很多」
+    const { data } = await search('大秤', { scope: 'mandarin' });
+    expect(data.results.map((r: Result) => r.han)).not.toContain('大量');
   });
 
   test('去掉程度副詞與語尾才找得到時，說明改用什麼找', async () => {
@@ -206,9 +231,12 @@ test.skipIf(onWorker)('建置時關閉對應華語：華語範圍改搜釋義與
   expect(report.mandarin_gloss).toBeNull();
   expect(report.tables).not.toHaveProperty('mandarin_gloss');
   const without = await connectTo(openSqliteStore(join(outDir, 'taigi.sqlite')));
-  const { data } = await without.call('taigi_search', { query: '不好意思', scope: 'mandarin' });
-  expect(data.results.map((r: Result) => r.han)).toContain('歹勢');
-  expect(data.results[0]).toMatchObject({ matched_in: 'definition', mandarin: [] });
+  const { data } = await without.call('taigi_search', { query: '懷孕', scope: 'mandarin' });
+  const found = data.results.find((r: Result) => r.han === '懷胎');
+  expect(found).toMatchObject({ matched_in: 'definition', mandarin: [] });
   expect(data.meta.mandarin_source).toBeNull();
+  // 「詞彙比較」在官方檔裡，不受影響
+  const surveyed = await without.call('taigi_search', { query: '不好意思', scope: 'mandarin' });
+  expect(surveyed.data.results[0]).toMatchObject({ han: '歹勢', matched_in: 'mandarin', mandarin: [] });
   await without.close();
 });

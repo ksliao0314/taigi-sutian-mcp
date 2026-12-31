@@ -1,6 +1,7 @@
 /** 資料存取：查詢結果與逐列掃描比對，並檢查讀取列數的上限。 */
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeEach, describe, expect, inject, test } from 'vitest';
+import { surveyTerms } from '../../src/core/mandarin.ts';
 import { searchKey, searchText } from '../../src/core/text.ts';
 import { EXTENDED_ROWS, SqlDictStore } from '../../src/store/sql-store.ts';
 import type { Entry, SearchScope } from '../../src/store/types.ts';
@@ -115,6 +116,11 @@ const scan = (query: string, fields: readonly (keyof typeof corpus)[]) => {
   }
   return ids;
 };
+/** 「詞彙比較」只比對完全相同的華語詞 */
+const surveyed = all('SELECT entry_id AS id, term AS t FROM dialect_term').map((r) => ({
+  id: Number(r.id),
+  terms: surveyTerms(String(r.t)),
+}));
 const SCOPES: [SearchScope, readonly (keyof typeof corpus)[]][] = [
   ['mandarin', ['gloss', 'def', 'exm']],
   ['headword', ['han']],
@@ -145,6 +151,9 @@ describe('搜尋', () => {
     for (const query of queries) {
       const { hits, total, relaxed } = await store.search({ ...OFFICIAL, query, scope, limit: 10_000 });
       const expected = scan(query, fields);
+      if (fields.includes('gloss')) {
+        for (const { id, terms } of surveyed) if (terms.includes(searchText(query))) expected.add(id);
+      }
       if (relaxed.length > 0) {
         // 改用別的華語詞找到的另外列；包含查詢字串的一樣不可以少
         const ids = new Set(hits.map((h) => h.id));

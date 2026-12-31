@@ -90,6 +90,8 @@ export interface SearchHit {
   matchedIn: MatchedIn;
   /** 命中處前後的原文 */
   snippet: string;
+  /** 官方「詞彙比較」調查過怎麼說 term，十個腔調裡有 count 個用這個詞條；沒有調查到是 null */
+  dialects: { term: string; count: number } | null;
 }
 
 export interface SearchResult {
