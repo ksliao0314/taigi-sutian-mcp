@@ -76,6 +76,21 @@ describe('用華語找台語', () => {
     expect(data.meta.notice).not.toContain('改用');
   });
 
+  test.each([
+    ['房子', '厝', '房子'], // 對應華語是「房子」的還有房屋，辭典例句幾乎都用厝
+    ['沒有', '無', '沒有'],
+    ['小孩', '囡仔', '小孩子'], // 對應華語只是包含「小孩」，但例句多半用它
+    ['還沒', '猶未', '還沒有'],
+  ])('沒有調查過的華語詞，辭典例句實際用的詞條先列：%s → %s', async (query, han, snippet) => {
+    const { data } = await search(query, { scope: 'mandarin' });
+    expect(data.results[0]).toMatchObject({ han, matched_in: 'mandarin', snippet });
+  });
+
+  test('寫法相同的詞條，例句常唸的讀音先列', async () => {
+    const { data } = await search('沒有', { scope: 'mandarin' });
+    expect(data.results.slice(0, 2).map((r: Result & { tl: string }) => r.tl)).toEqual(['bô', 'bû']);
+  });
+
   test('官方「詞彙比較」調查過的華語詞：越多腔調這樣說的越前面，並說明各有幾個', async () => {
     const { data, text } = await search('聊天', { scope: 'mandarin' });
     expect(data.results[0]).toMatchObject({ han: '開講', matched_in: 'mandarin', snippet: '聊天' });

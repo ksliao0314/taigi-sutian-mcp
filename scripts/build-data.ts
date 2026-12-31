@@ -309,18 +309,24 @@ export interface BuildOptions {
   singlesFile?: string;
 }
 
+/** 官方檔與對應華語。成績單的「用華語找台語」也要從這裡重算 */
+export function loadDictionary(includeMandarinGloss = true) {
+  const bytes = readFileSync(MOE_FILE);
+  const moe = loadMoe(bytes);
+  const gloss = includeMandarinGloss
+    ? loadMandarinGloss(readFileSync(join(SOURCES, GLOSS_FILE), 'utf8'), moe.entries)
+    : null;
+  return { bytes, moe, gloss };
+}
+
 export function build({
   variantsFile = VARIANTS_FILE,
   singlesFile = SINGLES_FILE,
   ...options
 }: BuildOptions): BuildReport {
-  const bytes = readFileSync(MOE_FILE);
+  const { bytes, moe, gloss } = loadDictionary(options.includeMandarinGloss);
   const snapshot = readSnapshot(bytes);
   const glossCommit = readPinnedCommit();
-  const moe = loadMoe(bytes);
-  const gloss = options.includeMandarinGloss
-    ? loadMandarinGloss(readFileSync(join(SOURCES, GLOSS_FILE), 'utf8'), moe.entries)
-    : null;
   const variantsCsv = readFileSync(variantsFile, 'utf8');
   const { variants, problems } = loadVariants(variantsCsv, moe.entries);
   const single = loadSingles(readFileSync(singlesFile, 'utf8'), moe.entries);

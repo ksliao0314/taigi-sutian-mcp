@@ -219,6 +219,7 @@ interface Choice {
 
 /** 例句裡的一個詞，和它在這一句裡實際唸的讀音 */
 interface Heard {
+  example: ExampleRow;
   key: string;
   /** 前後的字 */
   before: string;
@@ -239,7 +240,8 @@ function* heardWords(moe: MoeData, examples: readonly ExampleRow[]): Generator<H
     readings.set(key, all);
   }
   const headwords = new LongestMatch(readings);
-  for (const { han, tl } of examples) {
+  for (const example of examples) {
+    const { han, tl } = example;
     const spoken = tl
       .split(/[\s\p{P}]+/u)
       .filter(Boolean)
@@ -259,9 +261,34 @@ function* heardWords(moe: MoeData, examples: readonly ExampleRow[]): Generator<H
       const choices = readings.get(key) ?? [];
       const chosen = choices.findIndex((r) => r.key === heard);
       if (chosen < 0) continue;
-      yield { key, before: neighbour(chars, from - 1), after: neighbour(chars, to), choices, chosen };
+      yield {
+        example,
+        key,
+        before: neighbour(chars, from - 1),
+        after: neighbour(chars, to),
+        choices,
+        chosen,
+      };
     }
   }
+}
+
+/** 每個例句用到哪些詞條：寫法與讀音都對得上的才算，對不齊的句子沒有 */
+export function* usedEntries(
+  moe: MoeData,
+  examples: readonly ExampleRow[] = moe.examples,
+): Generator<[ExampleRow, Set<number>]> {
+  let current: [ExampleRow, Set<number>] | null = null;
+  for (const { example, choices, chosen } of heardWords(moe, examples)) {
+    if (current?.[0] !== example) {
+      if (current) yield current;
+      current = [example, new Set()];
+    }
+    // 寫法與讀音都相同的詞條分不出是哪一個（「閣」koh 有樓閣與「又、再」兩條），都算
+    const heard = choices[chosen]?.key;
+    for (const choice of choices) if (choice.key === heard) current[1].add(choice.entryId);
+  }
+  if (current) yield current;
 }
 
 /**

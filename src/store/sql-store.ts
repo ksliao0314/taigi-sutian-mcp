@@ -73,7 +73,7 @@ const MATCHED_IN: Record<Field, MatchedIn> = {
  * 不到半數腔調的說法；shared 是擴充詞庫的華語指到的教育部詞條；char 是「單字不成詞者」，不能單獨用，
  * 所以排在包含查詢字串的詞後面
  */
-const EXACT_TIER = { gloss: 1, common: 1, han: 2, def: 3, local: 4, shared: 5, char: 8 } as const;
+const EXACT_TIER = { gloss: 1, common: 1, usage: 1, han: 2, def: 3, local: 4, shared: 5, char: 8 } as const;
 /** 查詢本身沒有完全相同的，去掉「很」「了」之後才有 */
 const SIMPLER_TIER = 6;
 /** 包含查詢字串的層級 */
@@ -526,6 +526,8 @@ interface TermRow extends Posting {
 const FIELD_OF_KIND = {
   gloss: 'gloss',
   common: 'survey',
+  // 對應華語只是包含這個華語詞，辭典例句多半用它來說；顯示的是那個對應華語
+  usage: 'gloss',
   def: 'def',
   local: 'survey',
   char: 'gloss',

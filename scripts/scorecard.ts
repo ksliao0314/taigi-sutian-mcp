@@ -13,8 +13,9 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { PinyinFile } from '../src/core/hanzi.ts';
 import type { LexiconFile } from '../src/core/lexicon.ts';
-import { build } from './build-data.ts';
+import { build, loadDictionary } from './build-data.ts';
 import { type Failure, type Material, REASONS, type Reason, Scorecard } from './lib/scorecard.ts';
+import { usageExam } from './lib/terms.ts';
 
 const OUT = 'build/scorecard';
 const BASELINE = 'tests/golden/scorecard.json';
@@ -69,6 +70,8 @@ function measure() {
   const { failures: missed, ...leaveOneOut } = card.leaveOneOut();
   failures.逐列拿掉 = missed;
   const total = [0, 1, 2, 3].map((k) => banks.reduce((sum, [, bank]) => sum + (bank.single[k] ?? 0), 0));
+  const { moe, gloss } = loadDictionary();
+  const search = usageExam(moe, gloss);
   return {
     scores: {
       調校用: {
@@ -79,6 +82,7 @@ function measure() {
       },
       驗收用: card.unseen(),
       防護用: card.guard(),
+      用華語找台語: { 不看例句: search.plain, 看另一半例句: search.learned },
     },
     timing: card.timing(),
     failures,
@@ -95,7 +99,7 @@ const checks = ([correct = 0, different = 0, silent = 0]: readonly number[]) =>
   `建議正確 ${rate(correct, correct + different + silent)}　建議不同 ${different}　沒標出來 ${silent}`;
 
 function print({ scores, timing }: ReturnType<typeof measure>): void {
-  const { 調校用: tuning, 驗收用: unseen, 防護用: guard } = scores;
+  const { 調校用: tuning, 驗收用: unseen, 防護用: guard, 用華語找台語: search } = scores;
   const row = (title: string, text: string) => console.log(`  ${title}：${text}`);
   console.log('\n調校用');
   row('★ 三個題庫合計，單一詞、沒有提示', tops(tuning.三個題庫合計));
@@ -127,6 +131,10 @@ function print({ scores, timing }: ReturnType<typeof measure>): void {
     const { high, medium, low } = guard[key as keyof typeof counts];
     row(title, `high ${high}　medium ${medium}　low ${low}`);
   }
+  console.log('\n用華語找台語（辭典例句一半統計、另一半考，兩半輪流）');
+  const [times = 1] = search.看另一半例句.slice(1);
+  row('★ 第一名就是那一句用的詞條', `${rate(search.看另一半例句[0], times)}　共 ${times} 次`);
+  row('不看例句時', rate(search.不看例句[0], times));
   console.log('\n時間（毫秒，只比較前後）');
   row('以音找字', String(timing.sound));
   row('整段檢查', String(timing.check));
@@ -189,7 +197,14 @@ function objections(
   const { 調校用: tuning, 驗收用: unseen, 防護用: guard } = scores;
   const gainA = (tuning.三個題庫合計[0] ?? 0) - (old.調校用.三個題庫合計[0] ?? 0);
   const gainB = tuning.逐列拿掉.fixed[0] - old.調校用.逐列拿掉.fixed[0];
-  if (Math.max(gainA, gainB) < 2) out.push(`主要指標沒有進步到 2 題（以音找字 ${gainA}、整段檢查 ${gainB}）`);
+  const [found, times] = scores.用華語找台語.看另一半例句;
+  const gainC = (100 * (found - old.用華語找台語.看另一半例句[0])) / times;
+  if (Math.max(gainA, gainB) < 2 && gainC < 1) {
+    out.push(
+      `主要指標沒有進步（以音找字 ${gainA} 題、整段檢查 ${gainB} 列，要 2；用華語找台語 ${gainC.toFixed(1)} 個百分點，要 1）`,
+    );
+  }
+  if (gainC < -0.5) out.push(`用華語找台語退步 ${(-gainC).toFixed(1)} 個百分點`);
 
   /** 每一項退步超過 allowed 題的。ranks、outcomes 是逐題的紀錄，不是指標 */
   const worse = function* (before: Json, after: Json, allowed: number, path: string): Generator<string> {

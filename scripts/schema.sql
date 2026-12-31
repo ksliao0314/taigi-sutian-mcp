@@ -117,13 +117,14 @@ CREATE TABLE gram_common (
 
 -- 華語詞 → 詞條，供「用華語找台語」。只存查詢鍵，回傳的文字一律取原文。
 -- kind：gloss 對應華語、common 與 local 是「詞彙比較」工作表裡半數以上、不到半數腔調的說法、
--- def 釋義裡獨立成句的短語、char 對應華語但詞條是「單字不成詞者」。
+-- def 釋義裡獨立成句的短語、char 對應華語但詞條是「單字不成詞者」、
+-- usage 對應華語只是包含這個華語詞，但辭典例句多半用它來說（scripts/lib/usage.ts）。
 -- seq 是同一個華語詞之下的順序。
 CREATE TABLE mandarin_term (
   term_key      TEXT NOT NULL,
   seq           INTEGER NOT NULL,
   entry_id      INTEGER NOT NULL REFERENCES entry(id),
-  kind          TEXT NOT NULL CHECK (kind IN ('gloss', 'common', 'def', 'local', 'char')),
+  kind          TEXT NOT NULL CHECK (kind IN ('gloss', 'common', 'usage', 'def', 'local', 'char')),
   dialects      INTEGER NOT NULL, -- 「詞彙比較」的十個腔調裡有幾個這樣說，沒有調查到是 0
   PRIMARY KEY (term_key, seq)
 ) WITHOUT ROWID;
