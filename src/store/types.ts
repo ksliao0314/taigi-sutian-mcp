@@ -116,6 +116,8 @@ export interface SearchResult {
   extendedFrom: number;
   /** 查詢本身找不到、改用別的華語詞才找到時，是那些詞；否則是空的 */
   relaxed: string[];
+  /** 查詢本身只在釋義之類的地方找到，relaxed 是另外加找的說法，排在後面 */
+  partial: boolean;
 }
 
 export interface Meta {

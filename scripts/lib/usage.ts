@@ -3,6 +3,7 @@
  * 「房子」的對應華語有房屋、厝，例句幾乎都用厝，所以先列厝。只數次數，不保存句子。
  */
 import { LongestMatch } from '../../src/core/longest.ts';
+import { simpler } from '../../src/core/mandarin.ts';
 import { searchKey, searchText } from '../../src/core/text.ts';
 import type { ExampleRow, MoeData } from '../adapters/types.ts';
 import { usedEntries } from './lexicon.ts';
@@ -106,10 +107,13 @@ function commonest(chars: readonly string[]): string {
  * 還沒有連結的詞條要不要補進來，看「這個華語詞的連結都沒用上」的句子。同一句裡別的華語詞已經連到它的，
  * 分不出是在說哪一個，兩邊都不算（「一件事情」斷成「件事＋情」，那個「代誌」是「事情」，不是「情」）：
  * - 辭典文字裡看得到的（backedLinks），剩下的句子過半用它、而且夠多句（USAGE.times）就補；
- * - 辭典文字裡看不到的（「別」→ 莫，釋義只寫「不要」），句數要多得多（USAGE.unbacked），
- *   這個華語詞自己裡面的字連得到的也不算（「很多」的濟是「多」），否定要一致，
+ * - 辭典文字裡看不到的（「別」→ 莫，釋義只寫「不要」），句數要多得多（USAGE.unbacked），否定要一致，
  *   而且拿掉最常接在前面或後面的那個字以後仍然成立（「話說」→ 俗語其實是「俗話＋說」）。
+ *   這個華語詞自己裡面的字連得到的不算（「個人」的人是「人」），只有一種例外：去掉程度副詞或語尾
+ *   （搜尋「換一個說法」的同一套，src/core/mandarin.ts 的 simpler）就是那個字的，照這一種算
+ *   （「很多」的濟是「多」，而「很多」就是「很」加上「多」）。
  * 寫法只是某個已經連結的詞條多幾個字的，要比那個詞條更常用才補（見 compound）。
+ * 詞類和這個華語詞原有的對應詞條都不一樣的，要比原有的每一個都常用才補（見 apart）。
  * 兩個以上寫法不同的詞條都過半，是要幾個台語詞一起說（「日本」＝日＋本），都不補。
  */
 export function exampleUsage(
@@ -122,12 +126,22 @@ export function exampleUsage(
   /** 華語詞 → 詞條 → 幾句；counts 是有連結的，any 是還沒有連結的 */
   const counts = new Map<string, Map<number, number>>();
   const any = new Map<string, Map<number, number>>();
-  /** 只數這個華語詞的連結都沒用上的句子：inside 是只有它自己裡面的字連得到的，loose 是完全沒有別的華語詞連到的 */
+  /**
+   * 只數這個華語詞的連結都沒用上的句子：inside 是只有它自己裡面的字連得到的，
+   * loose 是沒有別的華語詞連到的（去掉程度副詞或語尾的它自己不算別的）
+   */
   const inside = new Map<string, Map<number, number>>();
   const loose = new Map<string, Map<number, number>>();
-  /** 這些句子裡用到了、卻分不出是不是在說這個華語詞的：rival 是別的華語詞連得到的，taken 是任何一段連得到的 */
+  /** 這些句子裡用到了、卻分不出是不是在說這個華語詞的：rival 是別的華語詞連得到的，taken 是 loose 以外的 */
   const rival = new Map<string, Map<number, number>>();
   const taken = new Map<string, Map<number, number>>();
+  /** 華語詞 → 去掉程度副詞或語尾以後的說法 */
+  const plain = new Map<string, ReadonlySet<string>>();
+  const plainOf = (term: string) => {
+    const forms = plain.get(term) ?? new Set(simpler(term));
+    plain.set(term, forms);
+    return forms;
+  };
   /** 華語詞 → 它的連結都沒用上的每一句：是哪個詞條名下的、用了哪些詞條、這個華語詞前後的字 */
   const open = new Map<string, { owner: number; used: ReadonlySet<number>; around: [string, string][] }[]>();
   /** 詞條 → 出現在幾句（不算自己名下的）、名下有幾句 */
@@ -170,12 +184,19 @@ export function exampleUsage(
         if (explained) continue;
         const by = claimed.get(entryId) ?? [];
         add(by.every((part) => term.includes(part)) ? inside : rival, term, entryId);
-        add(by.length === 0 ? loose : taken, term, entryId);
+        const forms = by.length > 0 ? plainOf(term) : undefined;
+        add(by.every((part) => forms?.has(part)) ? loose : taken, term, entryId);
       }
     }
   }
 
   const hanOf = (entryId: number) => searchKey(moe.entries.get(entryId)?.han ?? '');
+  /** 詞條 → 各義項標的詞類 */
+  const classes = new Map<number, Set<string>>();
+  for (const { entryId, pos } of moe.senses) {
+    if (pos === '') continue;
+    classes.set(entryId, (classes.get(entryId) ?? new Set<string>()).add(pos));
+  }
   const usage = new Map<string, TermUsage>();
   for (const term of new Set([...counts.keys(), ...inside.keys()])) {
     const times = [...term].length > 1 ? USAGE.times.word : USAGE.times.char;
@@ -194,12 +215,26 @@ export function exampleUsage(
           known !== '' && han !== known && han.includes(known) && (counts.get(term)?.get(id) ?? 0) >= times,
       );
     };
+    /**
+     * 詞類和這個華語詞原有的對應詞條（對應華語相同的）都不一樣的，例句裡要比原有的每一個都常用才補：
+     * 落塗是動詞，釋義「掉在地上」不表示它就是「地上」（塗跤，名詞）；
+     * 食老標的是名詞，「年老」原有的老倒勼是形容詞，例句卻幾乎都用食老。兩邊有一邊沒標詞類就不比
+     */
+    const own = [...(links.get(term) ?? [])].filter(([, link]) => link.gloss).map(([entryId]) => entryId);
+    const apart = (entryId: number) => {
+      const mine = classes.get(entryId);
+      const theirs = own.flatMap((id) => [...(classes.get(id) ?? [])]);
+      if (!mine || theirs.length === 0 || theirs.some((pos) => mine.has(pos))) return false;
+      const times = any.get(term)?.get(entryId) ?? 0;
+      return own.some((id) => (counts.get(term)?.get(id) ?? 0) >= times);
+    };
     const stated = [...(inside.get(term) ?? [])].filter(
       ([entryId, count]) =>
         backed.get(term)?.has(entryId) &&
         count >= times &&
         count / (others(entryId).length - (rival.get(term)?.get(entryId) ?? 0)) >= USAGE.share &&
-        !compound(entryId),
+        !compound(entryId) &&
+        !apart(entryId),
     );
     const unstated = [...(loose.get(term) ?? [])].filter(([entryId, count]) => {
       if (backed.get(term)?.has(entryId) || count < USAGE.unbacked) return false;
@@ -208,7 +243,7 @@ export function exampleUsage(
       const usual = (heard.get(entryId) ?? 0) / (sentences - (owned.get(entryId) ?? 0));
       if (share < USAGE.share || share < USAGE.lift * usual) return false;
       // 「曉得」的例句都是「不曉得」，所以對到「毋知」
-      if (compound(entryId) || negative(term) !== negative(hanOf(entryId))) return false;
+      if (compound(entryId) || apart(entryId) || negative(term) !== negative(hanOf(entryId))) return false;
       const using = rows.filter(({ used }) => used.has(entryId));
       return [0, 1].every((side) => {
         const usual = commonest(using.flatMap(({ around }) => around.map((pair) => pair[side] ?? '')));

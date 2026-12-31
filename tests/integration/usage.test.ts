@@ -50,7 +50,10 @@ describe('順序', () => {
     ['慘', '忝'],
   ])('寫法不同的要三句：「%s」不會因為兩句就先列「%s」', (term, other) => {
     expect(han(learned.get(term)?.[0]?.entryId)).not.toBe(other);
-    expect(learned.get(term)).toEqual(plain.get(term));
+    // 原有的連結之間順序不變（「很多」另外補了濟，見下面）
+    const ids = (list: readonly MandarinTerm[] = []) =>
+      list.filter((t) => t.kind !== 'usage').map((t) => t.entryId);
+    expect(ids(learned.get(term))).toEqual(ids(plain.get(term)));
   });
 
   test('寫法與讀音都相同的詞條分不出是哪一個，都算佐證：「又」「再」先列「閣」', () => {
@@ -115,7 +118,6 @@ describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來'
         '功夫→工夫',
         '只→干焦',
         '古→古早',
-        '地上→落塗',
         '塊→箍',
         '夠→有夠',
         '姑表→姑表',
@@ -141,6 +143,12 @@ describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來'
         '賺錢→討趁',
         '還沒→猶未',
         '從→自',
+        // 去掉程度副詞或語尾就是它的對應華語（「很多」的濟是「多」），門檻和只有例句的一樣高
+        '很多→濟',
+        '很好→好',
+        '我的→我',
+        '自己的→家己',
+        '好的→好',
         // 辭典文字裡看不到，只有例句：釋義寫的是別的華語詞（莫的釋義是「不要」）
         '一下→咧',
         '別→莫',
@@ -165,6 +173,8 @@ describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來'
     ['小孩', '囡仔'],
     ['還沒', '猶未'],
     ['睡', '睏'],
+    ['很多', '濟'], // 濟的對應華語是「多」；「很多」原本只有釋義這樣寫的一大拖、濟濟
+    ['自己的', '家己'],
   ])('「%s」先列「%s」', (term, expected) => {
     expect(learned.get(term)?.[0]?.kind).toBe('usage');
     expect(han(learned.get(term)?.[0]?.entryId)).toBe(expected);
@@ -183,6 +193,10 @@ describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來'
     ['曉得', '毋知'], // 例句都是「不曉得」
     ['不舒服', '爽快'],
     ['睡不著', '睏'],
+    ['地上', '落塗'], // 落塗是動詞（掉在地上），「地上」原有的塗跤是名詞，例句也多半用塗跤
+    ['兩人', '兩'], // 自己裡面的字連得到的不算，除非只是去掉程度副詞或語尾
+    ['再來', '來'],
+    ['就要', '就'],
   ])('「%s」不補「%s」', (term, other) => {
     expect((learned.get(term) ?? []).map((t) => han(t.entryId))).not.toContain(other);
   });
@@ -199,7 +213,7 @@ test('考卷：例句一半統計、另一半考，第一名就是那一句用�
   const { plain: before, learned: after } = usageExam(source.moe, source.gloss);
   const rate = ([hits, times]: readonly number[]) => (hits ?? 0) / (times ?? 1);
   expect(after[1]).toBeGreaterThan(100_000);
-  // 2026-12-31 量到 41.4% → 50.7%
+  // 2026-12-31 量到 41.4% → 51.0%
   expect(rate(before)).toBeLessThan(0.42);
-  expect(rate(after)).toBeGreaterThanOrEqual(0.505);
+  expect(rate(after)).toBeGreaterThanOrEqual(0.508);
 });

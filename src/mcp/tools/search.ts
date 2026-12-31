@@ -101,13 +101,14 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         `「${query}」太短，搜尋釋義與例句至少要連續兩個字。只查一個字時，請把 scope 設為 headword（詞目）或 mandarin（華語）。`,
       );
     }
-    const { hits, surveyed, total, extendedTotal, extendedFrom, relaxed } = await context.store.search({
-      query,
-      scope,
-      limit,
-      offset,
-      includeExtended: include_extended,
-    });
+    const { hits, surveyed, total, extendedTotal, extendedFrom, relaxed, partial } =
+      await context.store.search({
+        query,
+        scope,
+        limit,
+        offset,
+        includeExtended: include_extended,
+      });
     // 來源資料在搜尋的第一次往返時已經一起讀進來
     const present = await presenter(context);
     const entries = new Map(
@@ -121,7 +122,10 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     });
     const truncated = total === null || offset + results.length < total;
     const words = relaxed.map((t) => `「${t}」`).join('、');
-    const instead = words && `沒有「${query}」這個詞，改用${words}找。請確認意思，需要時自己組合。`;
+    const how = partial
+      ? `對應華語沒有「${query}」這個詞，另外用${words}找的排在後面。`
+      : `沒有「${query}」這個詞，改用${words}找。`;
+    const instead = words && `${how}請確認意思，需要時自己組合。`;
     const spread = offset === 0 ? dialectSpread(surveyed) : '';
     const next: string[] = [];
     if (results.length === 0) {

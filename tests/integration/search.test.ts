@@ -150,6 +150,32 @@ describe('用華語找台語', () => {
     expect(text).toContain('沒有「很聰明」這個詞，改用「聰明」找');
   });
 
+  test('只在釋義裡找到的說法：去掉程度副詞與語尾以後有對應華語的也列，排在後面', async () => {
+    const { data, text } = await search('很快', { scope: 'mandarin' });
+    const found = data.results.map((r: Result) => r.han);
+    expect(found[0]).toBe('嗄'); // 釋義就寫「很快」
+    expect(found.indexOf('緊')).toBeGreaterThan(0); // 對應華語是「快」
+    const said = '對應華語沒有「很快」這個詞，另外用「快」找的排在後面。請確認意思';
+    expect(data.meta.notice).toContain(said);
+    expect(text).toContain(said);
+    const later = await search('以前的', { scope: 'mandarin' });
+    expect(later.data.results.map((r: Result) => r.han)).toContain('古早');
+    expect(later.data.meta.notice).toContain('另外用「以前」找的排在後面');
+  });
+
+  test.each([
+    ['超車'], // 不是「超」加「車」
+    ['好壞'], // 不是「好」加「壞」
+    ['人死了'], // 剩一個字的，只認「很」「非常」這種不會認錯的
+    ['差一點'],
+    ['很好'], // 對應華語本來就有，不必加找
+  ])('「%s」不加找別的說法', async (query) => {
+    const { data } = await search(query, { scope: 'mandarin' });
+    expect(data.results.length).toBeGreaterThan(0);
+    expect(data.meta.notice).not.toContain('另外用');
+    expect(data.meta.notice).not.toContain('改用');
+  });
+
   test('整句查不到時拆成詞來找，說明拆成哪幾個', async () => {
     const { data } = await search('廁所在哪裡', { scope: 'mandarin' });
     expect(data.meta.notice).toContain('改用「廁所」、「在」、「哪裡」找');

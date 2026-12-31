@@ -1,6 +1,6 @@
 /** DictStore 的 SQL 實作。SQLite 檔與 D1 共用，差別只在 SqlRunner。 */
 import { extendedReadings } from '../core/extended.ts';
-import { pieces, simpler, split } from '../core/mandarin.ts';
+import { isPlainer, pieces, simpler, split } from '../core/mandarin.ts';
 import { bigrams, excerpt, searchKey, searchText, stripHanMarks } from '../core/text.ts';
 import type {
   DictStore,
@@ -285,6 +285,7 @@ export class SqlDictStore implements DictStore {
     });
 
     let relaxed: string[] = [];
+    let partial = false;
     if (best.size === 0) {
       const found = alternatives.find((t) => terms.some((row) => row.term === t)) ?? alternatives.at(-1);
       for (const { id, ord, kind, term } of terms) {
@@ -292,20 +293,33 @@ export class SqlDictStore implements DictStore {
         if (term === found) offer(id, { ord, tier, field: FIELD_OF_KIND[kind], term });
       }
       if (found) relaxed = [found];
+    } else if (![...best.values()].some(({ tier }) => tier <= EXACT_TIER.han)) {
+      // 只在釋義之類的地方找到（「很快」只有釋義寫「很快」的嗄）：別的說法有對應華語的也列，排在後面（緊）
+      const direct = ({ kind }: TermRow) => EXACT_TIER[kind] === EXACT_TIER.gloss;
+      const found = alternatives.find(
+        (t) => isPlainer(trimmed, t) && terms.some((row) => row.term === t && direct(row)),
+      );
+      for (const row of terms) {
+        if (row.term !== found || !direct(row)) continue;
+        offer(row.id, { ord: row.ord, tier: SIMPLER_TIER, field: FIELD_OF_KIND[row.kind], term: found });
+      }
+      if (found) relaxed = [found];
+      partial = found !== undefined;
     }
 
-    // 改用別的說法時，對應華語也找包含那個說法的：「很累」→「累」→ 對應華語是「疲累」的忝
-    const wider = relaxed.flatMap((term) => planFields(['gloss'], term));
+    // 查詢本身找不到、改用別的說法時，對應華語也找包含那個說法的：「很累」→「累」→ 對應華語是「疲累」的忝
+    const wider = partial ? [] : relaxed.flatMap((term) => planFields(['gloss'], term));
     const { matches, complete } = await this.#containing(
       wider.length > 0 ? [...plans.filter(({ field }) => field !== 'gloss'), ...wider] : plans,
       common,
     );
     for (const [field, postings] of matches) {
-      const term = field === 'gloss' ? relaxed[0] : undefined;
+      const term = field === 'gloss' && wider.length > 0 ? relaxed[0] : undefined;
       for (const { id, ord } of postings) offer(id, { ord, tier: CONTAINS_TIER[field], field, term });
     }
     // 換了說法還是只有原本的字串找得到（例句裡的整句話），就不說換過
     if (![...best.values()].some(({ term }) => term)) relaxed = [];
+    partial &&= relaxed.length > 0;
 
     // 查詢本身沒有調查過，才看改用的說法有沒有
     const instead = relaxed.length > 0 ? relaxed : best.size === 0 ? alternatives : [];
@@ -330,6 +344,7 @@ export class SqlDictStore implements DictStore {
       extendedTotal: others.length,
       extendedFrom: ranked.length,
       relaxed,
+      partial,
     };
   }
 
