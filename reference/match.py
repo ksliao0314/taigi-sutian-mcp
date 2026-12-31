@@ -9,9 +9,11 @@
 """
 from __future__ import annotations
 
+import csv
 import math
 import re
-from dataclasses import dataclass
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 
 import tl
@@ -63,6 +65,8 @@ class Q:
     coda: str
     tone: int | None = None
     penalty: float = 0.0
+    # 照華語唸這個字的讀法才有，每個字只放在第一個讀法：（哪個字, 華語的聲調）。不影響距離
+    heard: tuple[str, int] | None = field(default=None, compare=False)
 
 
 def _vowel_cost(a: str, b: str) -> float:
@@ -221,8 +225,85 @@ def query_from_hanzi(text: str, char_readings: dict[str, list[tl.Syllable]] | No
             qs.append(Q(s.initial, s.vowel, s.nasal, s.coda, None, 0.0))
         if not qs:
             return None
-        out.append(list(dict.fromkeys(qs)))
+        qs = list(dict.fromkeys(qs))
+        if readings:                # 有華語讀音時，第一個讀法就是照華語唸的
+            qs[0] = replace(qs[0], heard=(ch, _mandarin_tone(ch)))
+        out.append(qs)
     return out or None
+
+
+def _mandarin_tone(ch: str) -> int:
+    """第一個華語讀音的聲調；輕聲是 0。"""
+    from pypinyin import Style, pinyin
+    last = pinyin(ch, style=Style.TONE3, heteronym=True)[0][0][-1]
+    return int(last) if last.isdigit() else 0
+
+
+# ───────────────────────── 借音的規律 ─────────────────────────
+# 借音字挑哪個字，除了聲音接近，還有三個規律。只影響候選的順序，不算進聲音的距離。
+# 切分時不用：切得越碎，單字越容易剛好合乎規律。
+
+USUAL_SOUND = 0.0175    # 對照表裡常見的聲母、韻母對應：對數機率乘上這個數
+SAME_TONE = 0.023       # 華語的聲調和變調後的台語聲調聽起來相同
+SAME_CHAR = 0.035       # 同一個位置就是同一個字
+OTHER_LENGTH = 0.07     # 字數和音節數不同時沒有位置可以比，一律扣這麼多
+
+_SANDHI = {1: 7, 2: 1, 3: 2, 4: 8, 5: 7, 7: 3, 8: 4}      # 本調 → 後面還有字時的調
+# 台語的調 → 調值最接近的華語聲調：高平、降、低、低、升、中、高（短）
+_HEARD_AS = {1: (1,), 2: (4,), 3: (3,), 4: (3,), 5: (2,), 7: (3,), 8: (1, 4)}
+
+
+def _rime(t: tl.Syllable) -> str:
+    return t.vowel + ("nn" if t.nasal else "") + t.coda
+
+
+class Likeness:
+    """華語的聲母、韻母實際對到台語的哪些聲母、韻母，用俗寫對照表統計。每個字只看第一個華語讀音。"""
+
+    def __init__(self, seed_csv: str):
+        self.initials: dict[str, Counter[str]] = defaultdict(Counter)
+        self.rimes: dict[str, Counter[str]] = defaultdict(Counter)
+        with open(seed_csv, newline="", encoding="utf-8-sig") as f:
+            for row in csv.DictReader(f):
+                spoken = [s for part in row["target_tl"].split("+") for s in tl.parse_word(part, accept_poj=False)]
+                # 借義的不是借音；字數和音節數不同的對不起來
+                if row["type"] == "semantic" or len(spoken) != len(row["variant"]):
+                    continue
+                for ch, t in zip(row["variant"], spoken):
+                    qs = query_from_hanzi(ch)
+                    if qs:
+                        q = qs[0][0]
+                        self.initials[q.initial][t.initial] += 1
+                        self.rimes[q.vowel + q.coda][_rime(t)] += 1
+
+    @staticmethod
+    def _chance(counts: dict[str, Counter[str]], a: str, b: str) -> float:
+        """對數機率；沒看過的給很低、但不是零的機率。"""
+        row = counts.get(a, Counter())
+        return math.log((row[b] + 0.1) / (sum(row.values()) + 2))
+
+    @lru_cache(maxsize=None)
+    def _sound(self, initial: str, rime: str, tone: int, t: tl.Syllable, final: bool) -> float:
+        spoken = t.tone if final else _SANDHI.get(t.tone, t.tone)
+        usual = self._chance(self.initials, initial, t.initial) + self._chance(self.rimes, rime, _rime(t))
+        return USUAL_SOUND * usual + (SAME_TONE if tone in _HEARD_AS.get(spoken, ()) else 0.0)
+
+    def adjust(self, query: list[list[Q]], han: str, syls: list[tl.Syllable]) -> float:
+        """加進排序分數的量，越小越前面。拼音查詢是 0。"""
+        n = len(query)
+        if not any(qs[0].heard for qs in query):
+            return 0.0
+        if len(syls) != n:
+            return OTHER_LENGTH
+        same = han if len(han) == n else None
+        total = 0.0
+        for i, (qs, t) in enumerate(zip(query, syls)):
+            q = qs[0]
+            if q.heard:
+                char, tone = q.heard
+                total += self._sound(q.initial, q.vowel + q.coda, tone, t, i == n - 1)
+                total += SAME_CHAR if same and same[i] == char else 0.0
+        return -total / n
 
 
 # ───────────────────────── 比對 ─────────────────────────
@@ -232,7 +313,7 @@ class Hit:
     entry: Entry
     reading: str
     distance: float      # 每音節平均距離（未含常用度加分）
-    score: float         # 排序用：distance − 常用度加分
+    score: float         # 排序用：distance − 常用度加分 − 借音的規律
 
 
 def _pos_dist(qs: list[Q], t: tl.Syllable, mandarin: bool, final: bool) -> float:
@@ -253,7 +334,9 @@ def _align(query: list[list[Q]], target: list[tl.Syllable], mandarin: bool, gap:
 
 
 class Matcher:
-    def __init__(self, entries: dict[str, Entry], *, freq_k: float = 0.04, freq_cap: float = 0.30):
+    def __init__(self, entries: dict[str, Entry], likeness: Likeness | None = None, *, freq_k: float = 0.04,
+                 freq_cap: float = 0.30):
+        self.likeness = likeness
         self.freq_k, self.freq_cap = freq_k, freq_cap
         self.by_len: dict[int, list[tuple[Entry, str, list[tl.Syllable]]]] = {}
         self.char_readings: dict[str, list[tl.Syllable]] = {}   # 單字詞目 → 該字的全部台語讀音
@@ -264,8 +347,9 @@ class Matcher:
                     self.char_readings.setdefault(e.han, []).append(r.syls[0])
 
     def match(self, query: list[list[Q]], *, mandarin: bool, limit: int = 10, max_distance: float = 0.6,
-              allow_len_diff: bool = True) -> list[Hit]:
+              allow_len_diff: bool = True, use_likeness: bool = True) -> list[Hit]:
         """整串音節當成一個詞去比對。"""
+        likeness = self.likeness if use_likeness else None
         n = len(query)
         best: dict[str, Hit] = {}
         lens = [n] + ([n - 1, n + 1] if allow_len_diff and n >= 2 else [])
@@ -278,6 +362,8 @@ class Matcher:
                 if d > max_distance:
                     continue
                 score = d - min(self.freq_cap, self.freq_k * math.log2(1 + e.freq)) + 0.01 * e.rank
+                if likeness:
+                    score += likeness.adjust(query, e.han, syls)
                 h = best.get(e.id)
                 if h is None or score < h.score:
                     best[e.id] = Hit(e, raw, round(d, 4), round(score, 4))
@@ -300,7 +386,7 @@ class Matcher:
                 continue
             for ln in range(1, min(max_chunk, n - i) + 1):
                 hits = self.match(query[i:i + ln], mandarin=mandarin, limit=per_chunk, max_distance=max_distance,
-                                  allow_len_diff=False)
+                                  allow_len_diff=False, use_likeness=False)
                 if not hits:
                     continue
                 c = cost[i] + hits[0].score * ln + chunk_penalty

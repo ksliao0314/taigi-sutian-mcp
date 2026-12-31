@@ -13,7 +13,7 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dataset import load_moe  # noqa: E402
-from match import Matcher, query_from_hanzi, query_from_romanization  # noqa: E402
+from match import Likeness, Matcher, query_from_hanzi, query_from_romanization  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERBOSE = "-v" in sys.argv
@@ -33,7 +33,8 @@ def rank_of(hits, entry_id: str, han: str) -> int | None:
 
 
 def main() -> None:
-    m = Matcher(load_moe(os.path.join(ROOT, "data", "sources")))
+    m = Matcher(load_moe(os.path.join(ROOT, "data", "sources")),
+                Likeness(os.path.join(ROOT, "data", "variants", "seed.csv")))
 
     # 1. 華語諧音字
     single = multi = 0
