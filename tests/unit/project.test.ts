@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
+import { SERVER_INFO } from '../../src/mcp/server.ts';
 
 function* sourceFiles(dir: string): Generator<string> {
   for (const name of readdirSync(dir)) {
@@ -31,4 +32,9 @@ test('只有登入流程會對外連線，而且只連到 Google', () => {
   }
   // 換掉 Google 的網址只給測試用，正式設定不可以有
   expect(readFileSync('wrangler.jsonc', 'utf8')).not.toContain('GOOGLE_TOKEN_URL');
+});
+
+test('線上顯示的版本和 package.json 一致', () => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+  expect(SERVER_INFO.version).toBe(version);
 });

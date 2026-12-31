@@ -23,7 +23,7 @@
 - `reference/` 是可執行的規格：改寫成 TypeScript 時，行為要與它一致，成績不得低於 `docs/08-testing.md` 的門檻。常數表以 `reference/match.py` 為準。
 - 一次做一個里程碑，依 `docs/07-roadmap.md` 的順序；每個工作項目完成時跑過對應的驗收條件。
 - 套件的用法以當下的官方文件為準。`docs/06-architecture.md` 記的是 2026-12-30 查到的版本與介面，動手前先確認是否仍然正確。
-- 需要維護者才能做的事（雲端帳號、部署、授權與隱私的決定）列在 `docs/07-roadmap.md` 文末，不要自行假設或代為決定。
+- 部署、合併到 `main`、授權與隱私的決定，動手前須經維護者同意，每次都要問。需要維護者本人處理的事列在 `docs/07-roadmap.md` 文末，不要自行假設或代為決定。
 
 ## 指令
 
@@ -50,5 +50,7 @@ npm run test:worker                 # 只跑雲端版：本機的 Workers 執行
 npm run data:d1                     # build/taigi.sqlite → build/d1.sql，供匯入 D1
 npm run data:check -- --local       # 核對 D1 的筆數與建置報告一致；正式環境用 --remote
 npm run dev                         # 在本機模擬雲端版（要先匯入資料，見 docs/10-deploy.md）
-npm run deploy                      # 部署。需要維護者的帳號，不要自行執行
+npm run deploy                      # 部署，之後自動檢查線上的服務。部署前須經維護者同意
+node scripts/check-live.ts          # 從外面檢查正式服務（GitHub 每小時也會跑）
+node scripts/check-moe.ts           # 比對教育部官方檔有沒有更新（GitHub 每月也會跑）
 ```

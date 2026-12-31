@@ -132,7 +132,8 @@
 
 ## 需要維護者處理的事（彙整）
 
-開發代理不能自行決定或代辦，遇到時先繼續做其他不相依的項目：
+開發代理不能自行決定，遇到時先繼續做其他不相依的項目：
 
-1. 部署，以及 Cloudflare 與 Google 的帳號設定（[10-deploy.md](10-deploy.md)、[11-accounts.md](11-accounts.md) 第 7 節）。
-2. 審閱俗寫候選（持續）。
+1. 同意部署與合併。經同意後，開發代理可以代為執行（[10-deploy.md](10-deploy.md)）。
+2. Cloudflare 與 Google 的帳號設定（[10-deploy.md](10-deploy.md)、[11-accounts.md](11-accounts.md) 第 7 節）。
+3. 審閱俗寫候選（持續）。

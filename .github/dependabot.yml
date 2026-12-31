@@ -1,0 +1,23 @@
+# 每月檢查一次套件更新，小版本併成一個 PR。安全性更新不受這個時間表限制，會另外開。
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+      timezone: Asia/Taipei
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # 型別要跟著執行的 Node 版本（22），不跟最新版
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/setup]
+    schedule:
+      interval: monthly
+      timezone: Asia/Taipei
+    groups:
+      actions:
+        patterns: ["*"]

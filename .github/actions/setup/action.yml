@@ -1,0 +1,26 @@
+name: 準備環境
+description: 安裝 Node 與套件，下載並核對來源檔；需要時建置資料
+inputs:
+  build:
+    description: 是否建置資料
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 22
+        cache: npm
+    - name: 快取第三方來源檔
+      uses: actions/cache@v6
+      with:
+        path: data/sources/chhoetaigi
+        key: sources-${{ hashFiles('data/sources/SOURCES.tsv') }}
+    - name: 下載並核對來源檔
+      shell: bash
+      run: ./scripts/fetch-sources.sh
+    - shell: bash
+      run: npm ci
+    - if: inputs.build == 'true'
+      shell: bash
+      run: npm run data:build

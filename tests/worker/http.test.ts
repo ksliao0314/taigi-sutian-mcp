@@ -1,5 +1,6 @@
 /** 雲端版的 HTTP 行為：路徑、跨來源、大小上限，以及匯入 D1 的資料是否完整。 */
 import { expect, inject, test } from 'vitest';
+import { SERVER_INFO } from '../../src/mcp/server.ts';
 import { sender } from '../support/worker.ts';
 
 const send = sender(inject('workerUrl') ?? '');
@@ -30,7 +31,7 @@ test('健康檢查回報資料版本', async () => {
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({
     status: 'ok',
-    version: '0.1.0',
+    version: SERVER_INFO.version,
     data_version: inject('report').data_version,
   });
 });

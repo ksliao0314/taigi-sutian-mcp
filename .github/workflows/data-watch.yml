@@ -1,0 +1,49 @@
+# 每月比對一次教育部官方辭典檔（scripts/check-moe.ts）。內容有變動就開 issue，版本庫更新後自動關閉。
+# 只通知，不自動更新：更新要重跑全部測試、換資料庫、重新部署（docs/10-deploy.md）。
+name: data-watch
+
+on:
+  schedule:
+    # 每月 3 日，台灣時間上午 11:41
+    - cron: "41 3 3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: data-watch
+
+jobs:
+  compare:
+    # 別人複製（fork）這個專案時不執行
+    if: github.repository == 'ksliao0314/taigi-sutian-mcp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - id: compare
+        name: 比對內容
+        # 結束代碼 3 是有變動；其他非 0 的是檢查本身失敗，讓整個工作失敗，GitHub 會另外通知
+        run: |
+          code=0
+          node scripts/check-moe.ts > result.txt || code=$?
+          cat result.txt
+          case $code in
+            0) echo 'outcome=success' >> "$GITHUB_OUTPUT" ;;
+            3) echo 'outcome=failure' >> "$GITHUB_OUTPUT" ;;
+            *) exit "$code" ;;
+          esac
+      - name: 開 issue，或在更新後關閉
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OUTCOME: ${{ steps.compare.outputs.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: ./scripts/report-issue.sh 資料更新 '教育部辭典資料有更新' result.txt

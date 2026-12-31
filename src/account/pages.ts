@@ -14,7 +14,7 @@ export function page(title: string, body: string, status = 200, headers = new He
   // 沒有設 form-action：瀏覽器會連送出後的轉址一起檢查，登入就到不了 Google 和 AI 工具
   headers.set(
     'Content-Security-Policy',
-    "default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'",
   );
   headers.set('X-Frame-Options', 'DENY');
   headers.set('X-Content-Type-Options', 'nosniff');
@@ -27,6 +27,8 @@ export function page(title: string, body: string, status = 200, headers = new He
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
 <title>${safe(title)}｜台語正字查詢</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>

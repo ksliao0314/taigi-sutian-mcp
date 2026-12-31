@@ -1,6 +1,6 @@
 # 10 部署
 
-把服務放到 Cloudflare 的步驟。需要維護者的帳號，開發代理不代為執行。
+把服務放到 Cloudflare 的步驟。開發代理可以代為執行，但每次部署前須經維護者同意。
 
 ## 事前準備
 
@@ -136,7 +136,7 @@ GitHub 每小時從外面檢查一次正式服務（`.github/workflows/monitor.y
 - 每一項失敗後，隔 20 秒、60 秒各再試一次，還是不行才算故障。
 - 故障時開一則標籤為「線上監控」的 issue，指派給專案擁有者，GitHub 會依個人的通知設定寄信或推播。已經有一則開著就不重複開；恢復後自動關閉。
 - 檢查不登入、不查詞，不碰任何使用者的資料。所以查得出「服務停了、資料庫連不上、登入設定壞了」，查不出「某個工具的答案不對」。
-- GitHub 的排程可能延後幾分鐘到幾十分鐘，忙的時候也可能跳過一次。公開專案連續 60 天沒有任何更動，[排程會自動停用](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-a-workflow)，要到 Actions 頁面重新啟用。
+- GitHub 的排程可能延後幾分鐘到幾十分鐘，忙的時候也可能跳過一次。公開專案連續 60 天沒有任何更動，[排程會自動停用](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)，要到 Actions 頁面重新啟用。
 
 收到通知時，先在自己的電腦跑一次：
 
@@ -189,11 +189,23 @@ node scripts/check-live.ts
 
 ## 更新教育部資料
 
+GitHub 每月 3 日比對一次官方檔（`.github/workflows/data-watch.yml`，`scripts/check-moe.ts`）。內容有變動時，開一則標籤為「資料更新」的 issue 指派給專案擁有者，列出哪些工作表、哪些詞目變了；版本庫的快照更新之後自動關閉。官方檔每天重新產生，位元組每次都不同，所以比的是內容。
+
+資料表的結構改變時（增減資料表或欄位），也照下面的步驟換新的資料庫。
+
 1. 照 [06-architecture.md](06-architecture.md) 第 9 節取得新快照、重跑建置與全部測試。
 2. 建立**新的**資料庫，名稱加上日期（例如 `taigi-sutian-20270401`），把 `wrangler.jsonc` 的 `database_name` 與 `database_id` 換成新的，再照上面第 3 到 5 步做。
 3. 確認正常後，舊資料庫再留一版，以便回復。
 
 詞表打包在程式裡，資料庫則是另外匯入，兩者必須是同一次建置的產物，所以更新時一定要一起換。
+
+## 發布版本
+
+每次上線都編一個版本，`/healthz` 會顯示，查問題時才知道線上跑的是哪一版。
+
+1. 在要上線的提交裡改版本：`npm version 0.3.0 --no-git-tag-version`，再把 `src/mcp/server.ts` 的 `SERVER_INFO.version` 改成一樣（測試會核對）。修錯加第三個數字，有新功能或換資料加第二個。
+2. 合併、部署，確認部署後檢查全部通過。
+3. 在 GitHub 新增標籤與 Release（`v0.3.0`），寫這一版改了什麼、用哪一版教育部資料。
 
 ## 回復
 

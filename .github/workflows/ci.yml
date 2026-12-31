@@ -14,24 +14,63 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  static:
+    name: 程式碼與型別
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          build: "false"
+      - run: npm run lint
+      - run: npm run typecheck
+
   test:
+    name: 測試（${{ matrix.name }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 本機版
+            command: npx vitest run
+          - name: 雲端版
+            command: npm run test:worker
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: ./.github/actions/setup
+      - run: ${{ matrix.command }}
+
+  reference:
+    name: 參考實作
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
         with:
-          node-version: 22
-          cache: npm
-      - name: 快取第三方來源檔
-        uses: actions/cache@v6
-        with:
-          path: data/sources/chhoetaigi
-          key: sources-${{ hashFiles('data/sources/SOURCES.tsv') }}
-      - name: 下載並核對來源檔
-        run: ./scripts/fetch-sources.sh
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm run data:build
-      - run: npm test
+          build: "false"
+      - name: 俗寫對照表對得上教育部詞目
+        run: python3 reference/validate_seed.py
+      - name: 正字檢查題庫
+        run: python3 reference/check.py
+      - name: 以音找字題庫是用現在的對照表產生的
+        run: |
+          python3 reference/make_golden.py
+          git diff --exit-code -- tests/golden
+
+  # main 的分支保護只看這一項，以後增減上面的工作不必改設定
+  passed:
+    name: 全部通過
+    if: always()
+    needs: [static, test, reference]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+        run: |
+          echo '${{ toJSON(needs) }}'
+          test "$FAILED" = false
