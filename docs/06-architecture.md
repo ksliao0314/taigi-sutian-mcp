@@ -72,6 +72,7 @@ scripts/
   check-live.ts      從外面檢查正式服務：每小時監控、部署後檢查
   check-moe.ts       比對教育部官方檔有沒有更新
   report-issue.sh    把排程檢查的結果開成 issue
+  release.sh         新版上線後發布 GitHub Release
 data/
   sources/           教育部官方檔快照（在版控內）、其他來源的清單（檔案不進版控）
   variants/          俗寫對照表
@@ -83,7 +84,8 @@ tests/
   fixtures/          測試字幕
   unit/ integration/ worker/
 site/                說明頁的樣板、圖示、網站地圖
-.github/workflows/   ci（測試）、monitor（每小時監控）、data-watch（每月比對官方檔）
+.github/workflows/   ci（測試）、monitor（每小時監控）、data-watch（每月比對官方檔）、release（上線後發布版本）
+CHANGELOG.md         每一版改了什麼，也是 Release 的說明
 wrangler.jsonc       Cloudflare 部署設定
 docs/
 ```

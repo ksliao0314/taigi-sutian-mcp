@@ -37,4 +37,8 @@ test('只有登入流程會對外連線，而且只連到 Google', () => {
 test('線上顯示的版本和 package.json 一致', () => {
   const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
   expect(SERVER_INFO.version).toBe(version);
+  // 上線後自動發布 Release，說明從這裡來
+  const sections = readFileSync('CHANGELOG.md', 'utf8').split(/^## /m);
+  const notes = sections.find((section) => section.startsWith(`${version}\n`));
+  expect(notes).toMatch(/^.+\n\n教育部資料版本：moe@\d{4}-\d\d-\d\d\n\n- /);
 });
