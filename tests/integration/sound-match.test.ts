@@ -165,9 +165,15 @@ describe('意思提示', () => {
 
   test('把握不高又沒有提示時，建議填 hint', async () => {
     const advice = '填 hint 再查一次';
-    expect((await match({ query: '俗拉' })).text).toContain(advice);
-    expect((await match({ query: '俗拉', hint: '膽小' })).text).not.toContain(advice);
-    expect((await match({ query: '母湯' })).text).not.toContain(advice);
+    const unsure = await match({ query: '俗拉' });
+    expect(unsure.text).toContain(advice);
+    // 有些 AI 工具只看結構化資料
+    expect(unsure.data.meta.notice).toContain(advice);
+    for (const args of [{ query: '俗拉', hint: '膽小' }, { query: '母湯' }]) {
+      const reply = await match(args);
+      expect(reply.text).not.toContain(advice);
+      expect(reply.data.meta.notice).not.toContain(advice);
+    }
   });
 
   test('沒有提示時，提醒排序沒有考慮意思', async () => {
@@ -176,12 +182,14 @@ describe('意思提示', () => {
     // 只看聲音排第一的是別的詞
     expect(plain.data.candidates[0].han).toBe('豬哥');
     expect(plain.text).toContain(reminder);
+    expect(plain.data.meta.notice).toContain(reminder);
     const hinted = await match({ query: '度估', hint: '打瞌睡' });
     expect(hinted.data.candidates[0].han).toBe('盹龜');
-    expect(hinted.text).not.toContain(reminder);
     // 對照表有的寫法不需要提醒；把握不高時已經有另一句
-    expect((await match({ query: '母湯' })).text).not.toContain(reminder);
-    expect((await match({ query: '俗拉' })).text).not.toContain(reminder);
+    for (const reply of [hinted, await match({ query: '母湯' }), await match({ query: '俗拉' })]) {
+      expect(reply.text).not.toContain(reminder);
+      expect(reply.data.meta.notice).not.toContain(reminder);
+    }
   });
 });
 
