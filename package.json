@@ -25,7 +25,7 @@
     "measure": "node --expose-gc --disable-warning=ExperimentalWarning scripts/measure.ts",
     "stats": "node scripts/live-stats.ts",
     "stdio": "node --disable-warning=ExperimentalWarning src/stdio.ts",
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --infer-origin-from-routes=false",
     "predeploy": "node --disable-warning=ExperimentalWarning scripts/check-deploy.ts",
     "deploy": "wrangler deploy",
     "postdeploy": "node scripts/check-live.ts --deployed"
