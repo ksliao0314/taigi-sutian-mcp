@@ -87,7 +87,6 @@ test('網站圖示與網站地圖：檔案都在，頁面有標出來，網址�
   }
   expect(read('favicon.svg')).toContain('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">');
   expect(readFileSync(join(dirname(inject('database')), 'site/favicon.ico')).readUInt16LE(2)).toBe(1);
-  expect(read('_headers')).toContain("img-src 'self'");
   const locations = [...read('sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   expect(locations).toEqual([`${origin}/`, `${origin}/privacy`]);
   expect(read('robots.txt')).toBe(`Sitemap: ${origin}/sitemap.xml\n`);

@@ -57,6 +57,7 @@ src/
     account-page.ts  /account：看用量、刪除資料
     pages.ts         登入與帳號頁面的 HTML
   limits.ts          還不知道是誰的請求，依來源計數
+  pages.ts           說明頁、隱私權說明、圖示等固定的檔案
   env.ts             Cloudflare 的綁定、變數、密鑰
   worker.ts          Cloudflare 進入點
   stdio.ts           本機進入點
@@ -138,7 +139,7 @@ interface DictStore {
 
 - 傳輸：MCP 的 Streamable HTTP，**無狀態**（不建立工作階段、不需要持久物件）。端點 `/mcp`。
 - `/mcp` 要登入才能用，流程與程式庫見 [11-accounts.md](11-accounts.md)。部署步驟見 [10-deploy.md](10-deploy.md)。
-- 所有請求都先進程式：正式網址以外的一律轉址；頁面由程式向靜態檔取用。
+- 所有請求都先進程式：正式網址以外的一律轉址；說明頁、隱私權說明與圖示也打包進程式（`build/site.json`，由 `src/pages.ts` 回傳），不用平台的靜態檔服務（P48）。
 - 詞表以文字打包進程式（`#data/*`），每個執行個體在第一次用到時解析一次，不放在啟動階段（[09-decisions.md](09-decisions.md) 的 P43）。
 - 主資料庫在亞太區，開啟唯讀複本；程式用 `withSession('first-unconstrained')` 讀離使用者最近的一份（D26）。
 - 其他路徑：`/` 說明頁（連線方式、資料來源與授權）；`/privacy` 隱私權說明；`/account` 看用量與刪除資料；`/healthz` 健康檢查（回資料版本）；`/share.png` 社群分享時的預覽圖（原稿 `scripts/share/share.html`）。登入用的路徑見 11-accounts。

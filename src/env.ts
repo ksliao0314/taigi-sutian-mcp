@@ -10,7 +10,6 @@ export interface RateLimiter {
 export interface Env {
   /** 對外的網址，例如 https://example.com。登入憑證綁定這個網址，其他網址一律轉過來 */
   PUBLIC_ORIGIN: string;
-  ASSETS: { fetch(request: Request | string): Promise<Response> };
   /** 辭典 */
   DB: D1Database;
   ENTRY_URL_TEMPLATE?: string;

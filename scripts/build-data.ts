@@ -1,6 +1,6 @@
 /**
  * 來源檔 → build/taigi.sqlite、build/lexicon.json（記憶體詞表）、build/extended.json（擴充詞庫的詞表）、
- * build/hanzi-pinyin.json（漢字的華語拼音）、build/report.json 與 build/site/（說明頁）。
+ * build/hanzi-pinyin.json（漢字的華語拼音）、build/report.json 與 build/site.json（說明頁，另在 build/site/ 放一份方便打開來看）。
  *
  * 環境變數：
  *   INCLUDE_MANDARIN_GLOSS=0  不建對應華語（預設建）
@@ -386,7 +386,7 @@ export function build({
     problems: moe.problems,
   };
   writeFileSync(join(options.outDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
-  writeSite(join(options.outDir, 'site'), {
+  writeSite(options.outDir, {
     DATA_DATE: snapshot.downloaded,
     DATA_VERSION: report.data_version,
     SERVER_VERSION: SERVER_INFO.version,

@@ -65,21 +65,20 @@ test('平台的請求紀錄是關閉的', () => {
 
 test('還沒登入時，同一個位址超過上限回 429 與中文說明；其他位址與登入過的帳號不受影響', async () => {
   const statuses: number[] = [];
-  // 以分鐘為單位計數，跨過整分鐘時會重新計，所以送兩倍的量
+  let blocked: Response | undefined;
+  // 以分鐘為單位計數，跨過整分鐘時會重新計，所以送兩倍的量。被擋的回應也從這裡取：
+  // 送完再試一次的話，剛好跨過整分鐘就會被放行
   for (let i = 0; i < 2 * limit + 1; i += 25) {
     const batch = await Promise.all(Array.from({ length: 25 }, () => lookup('毋通', '203.0.113.8')));
     statuses.push(...batch.map((r) => r.status));
-    await Promise.all(batch.map((r) => r.body?.cancel()));
+    blocked ??= batch.find((r) => r.status === 429);
+    await Promise.all(batch.map((r) => r !== blocked && r.body?.cancel()));
   }
   expect(statuses.slice(0, 25)).not.toContain(429);
   expect(statuses).toContain(429);
 
-  const blocked = await lookup('毋通', '203.0.113.8');
-  expect(blocked.status).toBe(429);
-  expect(blocked.headers.get('Retry-After')).toBe('60');
-  expect(((await blocked.json()) as { error: { message: string } }).error.message).toBe(
-    '使用太頻繁，請等一分鐘再試。',
-  );
+  expect(blocked?.headers.get('Retry-After')).toBe('60');
+  expect(await blocked?.json()).toMatchObject({ error: { message: '使用太頻繁，請等一分鐘再試。' } });
   expect((await lookup('毋通', '203.0.113.9')).status).toBe(401);
   expect((await lookup('毋通', '203.0.113.8', `Bearer ${token}`)).status).toBe(200);
 });
@@ -91,8 +90,4 @@ test('長的請求算多次：900 KB 算 46 次', async () => {
   while ((await lookup(text, '203.0.113.10')).status === 401) accepted++;
   expect(accepted).toBeGreaterThanOrEqual(Math.floor(limit / 46));
   expect(accepted).toBeLessThanOrEqual(2 * Math.ceil(limit / 46));
-});
-
-test('說明頁不准平台改寫，流量分析的追蹤程式才不會被自動插入', () => {
-  expect(readFileSync('build/site/_headers', 'utf8')).toMatch(/^ {2}Cache-Control: .*no-transform$/m);
 });
