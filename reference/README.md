@@ -41,7 +41,7 @@ python3 reference/validate_seed.py
 ```
 
 ```
-490 / 490 列通過
+494 / 494 列通過
 單字對照表 143 / 143 列通過
 ```
 

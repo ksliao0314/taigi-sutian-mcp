@@ -23,7 +23,7 @@
 | `tests/golden/sound_match.tl.jsonl` | 489 | 同上，每個目標詞出三種寫法 | `{ q, kind, expect: { id, han, tl } }`，`kind` 為 `exact`、`toneless`、`degraded` |
 | `tests/golden/sound_match_more.hanzi.jsonl` | 211 | 同樣的做法，由對照表第 207 到 480 列產生，題目固定。只記錄基線、防退步 | 同上 |
 | `tests/golden/sound_match_more.tl.jsonl` | 471 | 同上 | 同上 |
-| `tests/golden/sound_match_new.hanzi.jsonl` | 10 | 同樣的做法，由第 481 列起的列產生，會隨對照表增加。題數少，只記錄每一題的名次，不算百分比 | 同上 |
+| `tests/golden/sound_match_new.hanzi.jsonl` | 12 | 同樣的做法，由第 481 列起的列產生，會隨對照表增加。題數少，只記錄每一題的名次，不算百分比 | 同上 |
 | `tests/golden/sound_match_new.tl.jsonl` | 21 | 同上 | 同上 |
 | `tests/golden/sound_match.hints.jsonl` | 138 | 人工編寫，每題一個華語意思，用來量測 `hint` 的效果 | `{ q, hint }` |
 | `tests/golden/check_text.jsonl` | 45 | 人工編寫 | `{ id, mode, format?, text, expect: [{ found, suggest, confidence?, count?, cue?, line? }], needs?, note? }` |
@@ -94,7 +94,7 @@
 | `tests/golden/check_text.jsonl` | 45 題全部通過 | 第一層 40 / 40（`reference/check.py`，跳過要斷詞的 5 題） |
 | 華語文字的誤報：把辭典的華語文字（例句的華語翻譯加義項解說，41,205 句）逐句以 `scan` 模式檢查，信心為 `high` 的回報數 | 0 | 0 |
 | 同上，信心為 `medium` 的回報數 | 記錄，不設門檻 | 1（「雞婆」）；`low` 為 191，其中「合作夥伴」的「作夥」是斷詞從 `high` 降下來的 |
-| 對照表每一列的寫法，放進句子「這個○○」後以 `taigi` 模式檢查，都能回報出對應的建議 | 100% | 490 / 490 |
+| 對照表每一列的寫法，放進句子「這個○○」後以 `taigi` 模式檢查，都能回報出對應的建議 | 100% | 494 / 494 |
 | 已經是正字的文字：把辭典全部例句（17,907 句）以 `scan` 模式檢查，信心為 `high` 或 `medium` 的回報數 | 0 | 0；`low` 為 64 處，上限 64 |
 | 單字借音，沒看過的正字例句：一半例句用來統計、另一半用來測，再對調，每 100 句的誤報 | 不到 1 處 | 17,907 句共 133 處（0.7 處） |
 | 同上，把正字隨機換成單字對照表的借音字，建議裡有原來的字 | ≥ 92% | 13,989 處，兩半各 93.1%、93.9% |
