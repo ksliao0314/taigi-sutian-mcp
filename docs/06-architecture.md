@@ -73,6 +73,8 @@ scripts/
   check-deploy.ts    部署前檢查設定有沒有填好
   check-live.ts      從外面檢查正式服務：每小時監控、部署後檢查
   check-moe.ts       比對教育部官方檔有沒有更新
+  measure.ts         量尺：每種呼叫第一次花多久、載入什麼、留住多少記憶體
+  live-stats.ts      讀 Cloudflare 的統計：正式服務花多久、佔多少記憶體
   report-issue.sh    把排程檢查的結果開成 issue
   check-idle.sh      專案太久沒有更動、排程快要被 GitHub 停用時提醒
   grade-ai.ts        AI 實測：印出題目、替回答評分
@@ -136,7 +138,7 @@ interface DictStore {
 
 擴充詞庫另外放在 `build/extended.json`，只供以音找字使用：52,886 個詞（與教育部詞條相同的不放；漢字與讀音都相同的併成一筆），3.5 MB，壓縮後 1.2 MB。和教育部詞表分開，不會影響教育部候選的排序；`INCLUDE_EXTENDED=0` 時沒有這個檔。
 
-載入時間與佔用的記憶體（在開發容器的 Node 量測）：教育部詞表約 0.16 秒、37 MB，擴充詞庫約 0.07 秒、25 MB。Workers 每個執行個體的記憶體上限是 128 MB、啟動時間上限 1 秒；在本機的 Workers 執行環境量到約 57 MB、0.33 秒，那時還是在啟動時載入（[09-decisions.md](09-decisions.md) 的 M3 紀錄）。
+載入時間與佔用的記憶體（`npm run measure`，開發容器）：詞表約 0.18 秒、42 MB，擴充詞庫約 0.08 秒、24 MB，加上三個資料檔的文字 12 MB，各種呼叫都做過之後一共約 116 MB（Node；含協定與資料庫程式）。正式環境的兩份詞表都載入之後是 72 到 79 MB（`npm run stats`，2026-12-31）。Workers 每個執行個體的記憶體上限是 128 MB。
 
 另一個打包檔 `build/hanzi-pinyin.json`：漢字 → 華語拼音（第一個讀音帶聲調），建置時由華語拼音套件產生，涵蓋 CJK 基本區。
 

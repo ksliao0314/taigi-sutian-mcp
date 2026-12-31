@@ -273,9 +273,23 @@ npx wrangler d1 execute ACCOUNTS --remote --command "SELECT day, calls, points F
 
 平常就接近 50,000 點，表示使用的人變多了，不是攻擊：把 `src/account/accounts.ts` 的 `BUSY_LIMITS` 調高再部署。
 
+## 看效能
+
+```bash
+export CLOUDFLARE_ACCOUNT_ID=帳號代號 CLOUDFLARE_API_TOKEN=金鑰
+npm run stats        # 最近 7 天
+npm run stats -- 1   # 最近 1 天
+```
+
+印出三張表：每種結果各幾次、花多久、佔多少記憶體；成功的請求依機房分；匿名次數。只讀不寫，金鑰只要「Account Analytics：Read」權限。
+
+- 「運算」是真正在算的時間，「等待」是從收到到回完的時間，包括等資料庫與網路。
+- 剛啟動的執行個體第一次用到詞表時，運算時間會多出載入的部分，看 P90 以上就看得出來。
+- `clientDisconnected` 是對方先斷線。等待時間有三到五分鐘的，是 AI 工具把連線開著等通知。
+
 ## 看匿名次數
 
-次數存在 Workers Analytics Engine 的 `taigi_sutian_counts`，保留三個月。登入的結果是 `login`，第二欄是 `ok`、`declined`（使用者取消）、`google`（Google 沒有確認）、`too_many`（這個帳號登入太多次）等。每個執行個體每分鐘最多記 200 筆，被灌量時的數字會偏低。需要一個只有「Account Analytics：Read」權限的 API 權杖：
+次數存在 Workers Analytics Engine 的 `taigi_sutian_counts`，保留三個月。登入的結果是 `login`，第二欄是 `ok`、`declined`（使用者取消）、`google`（Google 沒有確認）、`too_many`（這個帳號登入太多次）等。每個執行個體每分鐘最多記 200 筆，被灌量時的數字會偏低。`npm run stats` 的第三張表就是這些次數。要自己下條件時，用一個只有「Account Analytics：Read」權限的 API 權杖：
 
 ```bash
 curl "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/analytics_engine/sql" -H "Authorization: Bearer $API_TOKEN" -d "SELECT blob1 AS tool, blob2 AS outcome, blob3 AS error, blob4 AS size, SUM(_sample_interval) AS calls FROM taigi_sutian_counts WHERE timestamp > NOW() - INTERVAL '30' DAY GROUP BY tool, outcome, error, size ORDER BY calls DESC"
