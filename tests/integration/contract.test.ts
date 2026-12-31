@@ -275,6 +275,14 @@ describe.each(CALLS)('%s %j', (name, args) => {
   });
 });
 
+test('工具清單固定不變：不宣告會通知，硬要訂閱的連線也立刻結束', async () => {
+  expect(client.getServerCapabilities()?.tools).toEqual({ listChanged: false });
+  // 開著等通知的連線，每一條會佔住三到五分鐘
+  const subscription = await client.listen({ toolsListChanged: true });
+  expect(subscription.honoredFilter).toEqual({});
+  expect(await subscription.closed).toBe('graceful');
+});
+
 test.skipIf(onWorker)('每次呼叫的讀取列數在預算內（docs/06-architecture.md 第 6 節）', async () => {
   const runner = new CountingRunner(database);
   const counted = await connectTo(new SqlDictStore(runner));

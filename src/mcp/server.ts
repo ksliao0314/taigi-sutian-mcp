@@ -26,7 +26,11 @@ const INSTRUCTIONS = `本伺服器提供教育部《臺灣台語常用詞辭典�
 - 只要處理的是台語歌詞，不管用哪個工具、是改寫還是標音，回答都一定要附上這句警語：「${LYRICS_NOTICE}」。`;
 
 export function createServer(context: ToolContext): McpServer {
-  const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
+  const server = new McpServer(SERVER_INFO, {
+    instructions: INSTRUCTIONS,
+    // 五個工具固定不變。程式庫預設宣告「清單會變」，AI 工具就會一直開著連線等通知，每次佔住三到五分鐘
+    capabilities: { tools: { listChanged: false } },
+  });
   registerTool(server, lookupTool, context);
   registerTool(server, searchTool, context);
   registerTool(server, soundMatchTool, context);
