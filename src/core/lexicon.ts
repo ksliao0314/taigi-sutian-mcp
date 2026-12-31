@@ -1,11 +1,13 @@
 /**
  * 記憶體詞表：以音找字、正字檢查、漢字標音用。內容由 scripts/lib/lexicon.ts 產生，文字一律是來源原文。
+ * 每種工具只用到其中幾種索引，所以每一種都等第一次用到才建：剛啟動的執行個體少等，也少佔記憶體。
  * 規格：docs/06-architecture.md 第 4 節。
  */
 import type { WordReading } from './annotate.ts';
 import { Borrowed, type BorrowedFile } from './borrowed.ts';
 import type { QuerySyllable } from './distance.ts';
 import { ALTERNATIVE, HanziReader, type PinyinFile } from './hanzi.ts';
+import { lazy } from './lazy.ts';
 import { Likeness, type SoundsFile } from './likeness.ts';
 import { LongestMatch } from './longest.ts';
 import { COMMON_DIALECTS, closeness, phrases } from './mandarin.ts';
@@ -109,114 +111,170 @@ export interface Variant {
   targets: { entryId: number; han: string; tl: string }[];
 }
 
+/** 每個讀法一個 */
+function wordsOf(entries: readonly RawEntry[]): Iterable<Word> {
+  return {
+    *[Symbol.iterator]() {
+      for (const [owner, [, , , , , readings]] of entries.entries()) {
+        for (const [reading, [, , , , syllables]] of readings.entries()) yield { owner, reading, syllables };
+      }
+    },
+  };
+}
+
 function without(words: ReadonlyMap<string, unknown>, excluded: readonly string[]): Map<string, unknown> {
   const rest = new Map(words);
   for (const word of excluded) rest.delete(word);
   return rest;
 }
 
+type ScanTarget = 'headword' | 'hanVariant' | 'mandarin' | 'variant' | 'spelled';
+
 export class Lexicon {
-  /** 俗寫 → 對照表的一列 */
-  readonly variants: ReadonlyMap<string, Variant>;
-  /** 對照表以外、華語裡夾台語時找得出來的寫法 → 詞條編號 */
-  readonly spelled: ReadonlyMap<string, Spelled>;
-  readonly syllables: readonly Syllable[];
-  /** 整詞比對；命中結果的 owner 就是詞條位置 */
-  readonly matcher: Matcher;
-  /** 掃描文字用。詞目、異用字、對應華語的比對對象要先經過 searchText，對照表用原文 */
-  readonly scan: Readonly<
-    Record<'headword' | 'hanVariant' | 'mandarin' | 'variant' | 'spelled', LongestMatch>
-  >;
-  readonly hanzi: HanziReader;
-  readonly singles: Singles;
-  readonly borrowed: Borrowed;
   readonly #file: LexiconFile;
-  readonly #indexOfId = new Map<number, number>();
-  /** 詞目的查詢鍵 → 詞條位置，類型與常用度優先的在前 */
-  readonly #headwords: ReadonlyMap<string, number[]>;
-  readonly #hanVariants: ReadonlyMap<string, number[]>;
-  readonly #glosses: ReadonlyMap<string, number[]>;
+  readonly #pinyin: PinyinFile;
+  /** 掃描文字用。詞目、異用字、對應華語的比對對象要先經過 searchText，對照表用原文 */
+  readonly scan: Readonly<Record<ScanTarget, LongestMatch>>;
   /** #glosses 裡已經排過順序的鍵 */
   readonly #ranked = new Set<string>();
-  readonly #usual: ReadonlyMap<string, readonly [entryId: number, reading: number]>;
-  /** 對應華語 → 詞條編號 → 幾個腔調這樣說 */
-  readonly #survey: ReadonlyMap<string, ReadonlyMap<number, number>>;
   /** 可以拿來比對意思提示的文字：對應華語與釋義 */
   readonly #meanings = new Map<number, string>();
 
-  constructor(file: LexiconFile, pinyin: PinyinFile) {
-    this.#file = file;
-    this.syllables = file.syllables.map((text): Syllable => {
+  readonly #syllables = lazy(() =>
+    this.#file.syllables.map((text): Syllable => {
       const syllable = parseSyllable(text, { acceptPoj: false });
       if (!syllable) throw new Error(`lexicon: invalid syllable ${text}`);
       return syllable;
+    }),
+  );
+  readonly #matcher = lazy(() => {
+    const { entries, sounds } = this.#file;
+    const priors = Float64Array.from(entries, ([, , type, freq]) => prior(freq, type));
+    return new Matcher(this.syllables, wordsOf(entries), priors, {
+      likeness: new Likeness(sounds, this.syllables),
+      han: (owner) => stripHanMarks(entries[owner]?.[1] ?? ''),
     });
-
-    const words: Word[] = [];
-    file.entries.forEach(([id, , , , , readings], owner) => {
-      this.#indexOfId.set(id, owner);
-      readings.forEach(([, , , , syllables], reading) => {
-        words.push({ owner, reading, syllables });
-      });
-    });
-    const priors = Float64Array.from(file.entries, ([, , type, freq]) => prior(freq, type));
-    this.matcher = new Matcher(this.syllables, words, priors, {
-      likeness: new Likeness(file.sounds, this.syllables),
-      han: (owner) => stripHanMarks(file.entries[owner]?.[1] ?? ''),
-    });
-    const maxFrequency = file.entries.reduce(
+  });
+  readonly #hanzi = lazy(() => new HanziReader(this.#pinyin, (char) => this.#syllablesOf(char)));
+  readonly #singles = lazy(() => {
+    const maxFrequency = this.#file.entries.reduce(
       (max, [, han, , freq]) => (han.length > 1 ? Math.max(max, freq) : max),
       0,
     );
-    this.singles = new Singles(file.singles, maxFrequency);
-
-    this.#headwords = this.#index(([, han]) => [han], searchKey);
-    this.#hanVariants = this.#index((e) => e[8], searchKey);
-    this.#glosses = this.#index((e) => e[6], searchText);
-    this.#usual = new Map(file.usual.map(([key, entryId, reading]) => [key, [entryId, reading]]));
+    return new Singles(this.#file.singles, maxFrequency);
+  });
+  readonly #borrowed = lazy(() => new Borrowed(this.#file.borrowed, this.scan.headword));
+  readonly #variants = lazy(
+    (): ReadonlyMap<string, Variant> =>
+      new Map(
+        this.#file.variants.map(([variant, type, scanSafe, alsoMandarin, note, targets]) => [
+          variant,
+          {
+            variant,
+            type,
+            scanSafe: scanSafe === 1,
+            alsoMandarin: alsoMandarin === 1,
+            note,
+            targets: targets.map(([entryId, han, tl]) => ({ entryId, han, tl })),
+          },
+        ]),
+      ),
+  );
+  readonly #spelled = lazy(
+    (): ReadonlyMap<string, Spelled> =>
+      new Map(
+        this.#file.spelled.map(([written, type, sure, entryIds]) => [
+          written,
+          { type, sure: sure === 1, entryIds },
+        ]),
+      ),
+  );
+  readonly #indexOfId = lazy(() => new Map(this.#file.entries.map(([id], owner) => [id, owner])));
+  /** 詞目的查詢鍵 → 詞條位置，類型與常用度優先的在前 */
+  readonly #headwords = lazy(() => this.#ordered(this.#index(([, han]) => [han], searchKey)));
+  readonly #hanVariants = lazy(() => this.#ordered(this.#index((e) => e[8], searchKey)));
+  /** 順序等 byMandarin 用到那個詞才排 */
+  readonly #glosses = lazy(() => this.#index((e) => e[6], searchText));
+  readonly #usual = lazy(
+    (): ReadonlyMap<string, readonly [entryId: number, reading: number]> =>
+      new Map(this.#file.usual.map(([key, entryId, reading]) => [key, [entryId, reading]])),
+  );
+  /** 對應華語 → 詞條編號 → 幾個腔調這樣說 */
+  readonly #survey = lazy(() => {
     const survey = new Map<string, Map<number, number>>();
-    for (const [term, id, dialects] of file.survey) {
+    for (const [term, id, dialects] of this.#file.survey) {
       survey.set(term, (survey.get(term) ?? new Map<number, number>()).set(id, dialects));
     }
-    this.#survey = survey;
-    this.variants = new Map(
-      file.variants.map(([variant, type, scanSafe, alsoMandarin, note, targets]) => [
-        variant,
-        {
-          variant,
-          type,
-          scanSafe: scanSafe === 1,
-          alsoMandarin: alsoMandarin === 1,
-          note,
-          targets: targets.map(([entryId, han, tl]) => ({ entryId, han, tl })),
-        },
-      ]),
-    );
+    return survey;
+  });
 
-    this.spelled = new Map(
-      file.spelled.map(([written, type, sure, entryIds]) => [written, { type, sure: sure === 1, entryIds }]),
-    );
-
+  constructor(file: LexiconFile, pinyin: PinyinFile) {
+    this.#file = file;
+    this.#pinyin = pinyin;
+    const headword = lazy(() => new LongestMatch(this.#headwords()));
+    const hanVariant = lazy(() => new LongestMatch(this.#hanVariants()));
+    const mandarin = lazy(() => new LongestMatch(without(this.#glosses(), file.shared)));
+    const variant = lazy(() => new LongestMatch(this.variants));
+    const spelled = lazy(() => new LongestMatch(this.spelled));
     this.scan = {
-      headword: new LongestMatch(this.#headwords),
-      hanVariant: new LongestMatch(this.#hanVariants),
-      mandarin: new LongestMatch(without(this.#glosses, file.shared)),
-      variant: new LongestMatch(this.variants),
-      spelled: new LongestMatch(this.spelled),
+      get headword() {
+        return headword();
+      },
+      get hanVariant() {
+        return hanVariant();
+      },
+      get mandarin() {
+        return mandarin();
+      },
+      get variant() {
+        return variant();
+      },
+      get spelled() {
+        return spelled();
+      },
     };
-    this.borrowed = new Borrowed(file.borrowed, this.scan.headword);
-    this.hanzi = new HanziReader(pinyin, (char) => this.#syllablesOf(char));
   }
 
-  #index(textsOf: (entry: RawEntry) => readonly string[], key: (text: string) => string) {
+  /** 音節總表 */
+  get syllables(): readonly Syllable[] {
+    return this.#syllables();
+  }
+  /** 整詞比對；命中結果的 owner 就是詞條位置 */
+  get matcher(): Matcher {
+    return this.#matcher();
+  }
+  get hanzi(): HanziReader {
+    return this.#hanzi();
+  }
+  get singles(): Singles {
+    return this.#singles();
+  }
+  get borrowed(): Borrowed {
+    return this.#borrowed();
+  }
+  /** 俗寫 → 對照表的一列 */
+  get variants(): ReadonlyMap<string, Variant> {
+    return this.#variants();
+  }
+  /** 對照表以外、華語裡夾台語時找得出來的寫法 → 詞條編號 */
+  get spelled(): ReadonlyMap<string, Spelled> {
+    return this.#spelled();
+  }
+
+  #index(textsOf: (entry: RawEntry) => readonly string[], keyOf: (text: string) => string) {
     const index = new Map<string, number[]>();
     this.#file.entries.forEach((entry, owner) => {
       for (const text of textsOf(entry)) {
-        const list = index.get(key(text));
-        if (!list) index.set(key(text), [owner]);
+        const key = keyOf(text);
+        const list = index.get(key);
+        if (!list) index.set(key, [owner]);
         else if (!list.includes(owner)) list.push(owner);
       }
     });
+    return index;
+  }
+
+  #ordered(index: Map<string, number[]>): ReadonlyMap<string, readonly number[]> {
     const order = (owner: number) => {
       const [, , type = 0, freq = 0] = this.#file.entries[owner] ?? [];
       return type * 1e6 - freq;
@@ -256,7 +314,7 @@ export class Lexicon {
 
   /** 詞條在詞表裡的位置 */
   indexOf(id: number): number | undefined {
-    return this.#indexOfId.get(id);
+    return this.#indexOfId().get(id);
   }
 
   /** 詞條在例句裡出現幾次 */
@@ -309,14 +367,14 @@ export class Lexicon {
 
   /** 詞目相同（「台」「臺」視為同一字）的詞條位置 */
   byHan(han: string): readonly number[] {
-    return this.#headwords.get(searchKey(han)) ?? [];
+    return this.#headwords().get(searchKey(han)) ?? [];
   }
 
   /** 詞目的全部讀音，含同形的各個詞條；例句裡最常用的排第一。key 必須先經過 searchKey。 */
   readingsOf(key: string): WordReading[] {
-    const usual = this.#usual.get(key);
+    const usual = this.#usual().get(key);
     const list: WordReading[] = [];
-    for (const owner of this.#headwords.get(key) ?? []) {
+    for (const owner of this.#headwords().get(key) ?? []) {
       const [entryId = 0, , type, , , readings = [], , definitions = []] = this.#file.entries[owner] ?? [];
       readings.forEach(([tl, , register], index) => {
         const first = usual?.[0] === entryId && usual[1] === index;
@@ -329,20 +387,20 @@ export class Lexicon {
 
   /** 教育部收錄的異用字相同的詞條位置 */
   byHanVariant(han: string): readonly number[] {
-    return this.#hanVariants.get(searchKey(han)) ?? [];
+    return this.#hanVariants().get(searchKey(han)) ?? [];
   }
 
   /** 對應華語完全相同的詞條位置，意思最貼近的在前（順序和用華語找台語相同） */
   byMandarin(term: string): readonly number[] {
     const key = searchText(term);
-    const owners = this.#glosses.get(key) ?? [];
+    const owners = this.#glosses().get(key) ?? [];
     if (owners.length < 2 || this.#ranked.has(key)) return owners;
     const ranks = new Map(
       owners.map((owner) => {
         const [id = 0, han = '', type = 0, freq = 0, , , mandarin = [], definitions = []] =
           this.#file.entries[owner] ?? [];
         const sense = definitions.findIndex((d) => [...phrases(d)].some((p) => searchText(p) === key)) + 1;
-        const dialects = this.#survey.get(key)?.get(id) ?? 0;
+        const dialects = this.#survey().get(key)?.get(id) ?? 0;
         const score = closeness(key, { han, freq, meanings: mandarin.length, sense, dialects });
         return [owner, [dialects >= COMMON_DIALECTS ? 0 : type, score]] as const;
       }),

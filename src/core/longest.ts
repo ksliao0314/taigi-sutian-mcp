@@ -9,10 +9,10 @@ export class LongestMatch {
   constructor(words: { keys(): Iterable<string>; has(word: string): boolean }) {
     this.#words = words;
     for (const word of words.keys()) {
-      const [first, ...rest] = word;
+      const first = firstChar(word);
       if (first === undefined) continue;
       const lengths = this.#lengths.get(first);
-      const length = rest.length + 1;
+      const length = charCount(word);
       if (!lengths) this.#lengths.set(first, [length]);
       else if (!lengths.includes(length)) lengths.push(length);
     }
@@ -40,4 +40,16 @@ export class LongestMatch {
     }
     return this.#beginnings.has(`${first}${second}`);
   }
+}
+
+/** 開頭的一個字，罕用字佔兩個編碼單位；空字串沒有 */
+function firstChar(word: string): string | undefined {
+  const code = word.codePointAt(0);
+  return code === undefined ? undefined : String.fromCodePoint(code);
+}
+
+function charCount(word: string): number {
+  let count = 0;
+  for (const _ of word) count++;
+  return count;
 }

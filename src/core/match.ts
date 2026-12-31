@@ -105,6 +105,7 @@ export class Matcher {
   readonly #tables = new Map<string, Float64Array>();
   readonly #preference: Preference | null;
 
+  /** words 會走兩遍：先數各有幾個，再填進去 */
   constructor(
     syllables: readonly Syllable[],
     words: Iterable<Word>,
@@ -123,19 +124,25 @@ export class Matcher {
       return index;
     });
 
-    const byLength = new Map<number, Word[]>();
-    for (const word of words) {
-      const list = byLength.get(word.syllables.length);
-      if (list) list.push(word);
-      else byLength.set(word.syllables.length, [word]);
-    }
-    for (const [length, list] of byLength) {
+    const counts = new Map<number, number>();
+    for (const word of words) counts.set(word.syllables.length, (counts.get(word.syllables.length) ?? 0) + 1);
+    for (const [length, count] of counts) {
       this.#buckets.set(length, {
         length,
-        owners: Int32Array.from(list, (w) => w.owner),
-        readings: Uint8Array.from(list, (w) => w.reading),
-        syllables: Uint16Array.from(list.flatMap((w) => w.syllables)),
+        owners: new Int32Array(count),
+        readings: new Uint8Array(count),
+        syllables: new Uint16Array(count * length),
       });
+      counts.set(length, 0);
+    }
+    for (const { owner, reading, syllables: ids } of words) {
+      const w = counts.get(ids.length) ?? 0;
+      const bucket = this.#buckets.get(ids.length);
+      if (!bucket) continue;
+      bucket.owners[w] = owner;
+      bucket.readings[w] = reading;
+      bucket.syllables.set(ids, w * ids.length);
+      counts.set(ids.length, w + 1);
     }
   }
 
