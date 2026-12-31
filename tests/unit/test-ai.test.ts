@@ -14,12 +14,20 @@ describe('讀一次作答的紀錄', () => {
       line({ type: 'system', subtype: 'init' }),
       use('ToolSearch', 'mcp__taigi__taigi_lookup'),
       use('mcp__taigi__taigi_lookup', 'mcp__taigi__taigi_sound_match'),
-      done('=== A1 ===\n毋通\n=== A1 工具 ===\n無'),
+      done('=== A1 ===\n毋通\n=== A1 工具 ===\n無', { duration_ms: 1_500, usage: { output_tokens: 20 } }),
       '',
     ].join('\n');
     const session = readSession(log);
     expect(session?.answers.get('A1')?.answer).toBe('毋通');
     expect(Object.fromEntries(session?.calls ?? [])).toEqual({ lookup: 2, sound_match: 1 });
+    expect(session).toMatchObject({ seconds: 1.5, written: 20 });
+  });
+
+  test('送給工具的字數：文字參數加起來，選項也算', () => {
+    const input = { text: '這件事母湯', mode: 'scan', max_findings: 5 };
+    const part = { type: 'tool_use', name: 'mcp__taigi__taigi_check_text', input };
+    const log = [line({ type: 'assistant', message: { content: [part, part] } }), done('好')].join('\n');
+    expect(Object.fromEntries(readSession(log)?.sent ?? [])).toEqual({ check_text: 18 });
   });
 
   test.each([
@@ -43,8 +51,11 @@ test('統計：每一輪答對幾題、平均、標準差、每一題答對幾�
   const session = (answers: Record<string, string>, lookups: number): Session => ({
     answers: new Map(Object.entries(answers).map(([id, answer]) => [id, { answer, tools: '' }])),
     calls: new Map([['lookup', lookups]]),
+    sent: new Map([['lookup', lookups * 10]]),
+    seconds: lookups,
+    written: 0,
   });
-  const { scores, mean, deviation, passed, calls } = summarize(
+  const { scores, mean, deviation, passed, calls, sent, seconds } = summarize(
     [task('A1', '毋通'), task('B1', '歹勢')],
     [[session({ A1: '毋通' }, 1), session({ B1: '歹勢' }, 2)], [session({ A1: '毋通', B1: '拍謝' }, 3)]],
   );
@@ -53,4 +64,6 @@ test('統計：每一輪答對幾題、平均、標準差、每一題答對幾�
   expect(deviation).toBeCloseTo(Math.SQRT1_2);
   expect(Object.fromEntries(passed)).toEqual({ A1: 2, B1: 1 });
   expect(calls.get('lookup')).toBe(3);
+  expect(sent.get('lookup')).toBe(30);
+  expect(seconds).toBe(3);
 });
