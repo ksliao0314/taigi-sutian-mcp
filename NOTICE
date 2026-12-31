@@ -71,4 +71,16 @@ taigi-sutian-mcp 使用的第三方資料與授權
 建置時用 pinyin-pro（MIT 授權，Copyright (c) 2022-present zh-lx，https://github.com/zh-lx/pinyin-pro）
 產生漢字與華語拼音的對照表 build/hanzi-pinyin.json。
 
+量測用的語料（不含在本專案內）
+
+   正字檢查與漢字標音在正確台語文字上的表現，用教育部閩南語語音語料庫（TAT_MOE）的文字檔量測，
+   該檔由國家教育研究院提供。本專案的版本庫與服務都不含語料內容，只在文件裡記錄量到的數字
+   （docs/08-testing.md 第 7 節）。感謝教育部。
+
+   Liao, Y.-F. (2022). TAT_MOE Corpus [2022]. Ministry of Education.
+   (Available online at https://tggl.naer.edu.tw . Retrieved on 2026-12-31)
+   相關論文：Taiwanese Across Taiwan Corpus And Its Applications
+   https://ieeexplore.ieee.org/document/9997977
+
+
 相依的軟體套件列在 package.json 與 package-lock.json，各依其授權條款。

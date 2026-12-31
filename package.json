@@ -21,6 +21,7 @@
     "data:check": "node --disable-warning=ExperimentalWarning scripts/check-d1.ts",
     "test:ai": "node --disable-warning=ExperimentalWarning scripts/test-ai.ts",
     "score": "node --disable-warning=ExperimentalWarning scripts/scorecard.ts",
+    "exam": "node --disable-warning=ExperimentalWarning scripts/corpus-exam.ts",
     "stdio": "node --disable-warning=ExperimentalWarning src/stdio.ts",
     "dev": "wrangler dev",
     "predeploy": "node --disable-warning=ExperimentalWarning scripts/check-deploy.ts",
