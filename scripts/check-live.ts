@@ -1,5 +1,6 @@
 /**
- * 從外面檢查正式服務有沒有正常運作。不登入、不查詞，所以不碰任何使用者的資料，也不留下紀錄。
+ * 從外面檢查正式服務有沒有正常運作。不登入、不送任何查詢內容，所以不碰任何使用者的資料，也不留下紀錄；
+ * 詞表與兩個資料庫由伺服器的 /healthz 自己用固定的一筆資料查一次。
  *   node scripts/check-live.ts             每小時的監控（.github/workflows/monitor.yml）
  *   node scripts/check-live.ts --deployed  部署之後：等新版同步，再核對程式與資料的版本
  * 只用 Node 內建的功能，監控時不必安裝套件。規格：docs/10-deploy.md「監控」。
@@ -27,6 +28,8 @@ export interface Options {
 }
 
 const TIMEOUT_MS = 15_000;
+/** /healthz 回報出問題的部分（src/health.ts） */
+const PARTS: Record<string, string> = { lexicon: '詞表', dictionary: '辭典資料庫', accounts: '帳號資料庫' };
 
 function must(ok: boolean, message: string): asserts ok {
   if (!ok) throw new Error(message);
@@ -52,8 +55,12 @@ export async function checkLive(options: Options): Promise<{ name: string; probl
       '服務與辭典資料庫',
       async () => {
         const response = await get(`${origin}/healthz`);
-        status(response, 200);
-        const body = (await response.json()) as Record<string, unknown>;
+        const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+        const part = PARTS[String(body.failed)];
+        must(
+          response.status === 200,
+          `應該回 200，實際回 ${response.status}${part ? `，${part}有問題` : ''}`,
+        );
         must(body.status === 'ok', `狀態是 ${body.status}`);
         must(/^moe@\d{4}-\d\d-\d\d$/.test(String(body.data_version)), `資料版本是 ${body.data_version}`);
         if (!expected) return;

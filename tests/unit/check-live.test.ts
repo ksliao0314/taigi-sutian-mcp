@@ -49,7 +49,25 @@ describe('找得出故障', () => {
     [
       '辭典資料庫不能用',
       `${origin}/healthz`,
-      () => Response.json({ status: 'error' }, { status: 503 }),
+      () => Response.json({ status: 'error', failed: 'dictionary' }, { status: 503 }),
+      '服務與辭典資料庫：應該回 200，實際回 503，辭典資料庫有問題',
+    ],
+    [
+      '詞表載不起來',
+      `${origin}/healthz`,
+      () => Response.json({ status: 'error', failed: 'lexicon' }, { status: 503 }),
+      '服務與辭典資料庫：應該回 200，實際回 503，詞表有問題',
+    ],
+    [
+      '帳號資料庫不能用',
+      `${origin}/healthz`,
+      () => Response.json({ status: 'error', failed: 'accounts' }, { status: 503 }),
+      '服務與辭典資料庫：應該回 200，實際回 503，帳號資料庫有問題',
+    ],
+    [
+      '整個服務掛掉，回的不是 JSON',
+      `${origin}/healthz`,
+      () => new Response('error code: 1102', { status: 503 }),
       '服務與辭典資料庫：應該回 200，實際回 503',
     ],
     [

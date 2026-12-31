@@ -58,6 +58,7 @@ src/
     pages.ts         登入與帳號頁面的 HTML
   limits.ts          還不知道是誰的請求，依來源計數
   pages.ts           說明頁、隱私權說明、圖示等固定的檔案
+  health.ts          健康檢查：詞表、辭典資料庫、帳號資料庫各實際用一次
   env.ts             Cloudflare 的綁定、變數、密鑰
   worker.ts          Cloudflare 進入點
   stdio.ts           本機進入點
@@ -144,7 +145,7 @@ interface DictStore {
 - 所有請求都先進程式：正式網址以外的一律轉址；說明頁、隱私權說明與圖示也打包進程式（`build/site.json`，由 `src/pages.ts` 回傳），不用平台的靜態檔服務（P48）。
 - 詞表以文字打包進程式（`#data/*`），每個執行個體在第一次用到時解析一次，不放在啟動階段（[09-decisions.md](09-decisions.md) 的 P43）。
 - 主資料庫在亞太區，開啟唯讀複本；程式用 `withSession('first-unconstrained')` 讀離使用者最近的一份（D26）。
-- 其他路徑：`/` 說明頁（連線方式、資料來源與授權）；`/privacy` 隱私權說明；`/account` 看用量與刪除資料；`/healthz` 健康檢查（回資料版本）；`/share.png` 社群分享時的預覽圖（原稿 `scripts/share/share.html`）。登入用的路徑見 11-accounts。
+- 其他路徑：`/` 說明頁（連線方式、資料來源與授權）；`/privacy` 隱私權說明；`/account` 看用量與刪除資料；`/healthz` 健康檢查（詞表、辭典資料庫、帳號資料庫各實際用一次，回程式與資料的版本；有問題回 503 並指出是哪一部分，P50）；`/share.png` 社群分享時的預覽圖（原稿 `scripts/share/share.html`）。登入用的路徑見 11-accounts。
 - 跨來源請求：允許任何來源對 `/mcp` 與登入端點發出請求；憑證由呼叫端帶在標頭裡，不靠 Cookie。
 - 工具不發出任何對外請求。只有登入流程會連到 Google，以及讀取 AI 工具公開的身分文件。
 
