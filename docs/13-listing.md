@@ -6,8 +6,8 @@
 
 | 平台 | 誰動手 | 現況 |
 |---|---|---|
-| MCP 官方登錄處（MCP Registry） | 自動，發版時由 GitHub 登錄 | 檔案與流程備妥，0.3.2 上線後第一次登錄 |
-| Claude 連接器目錄 | 維護者用自己的 Claude 帳號送件 | 內容備妥（第 3 節）。英文頁上線後才能送 |
+| MCP 官方登錄處（MCP Registry） | 自動，發版時由 GitHub 登錄 | 已登錄（2027-01-01，0.3.2） |
+| Claude 連接器目錄 | 維護者用自己的 Claude 帳號送件 | 內容備妥（第 3 節），英文頁已上線，等維護者送件 |
 | ChatGPT 的目錄 | 還沒決定 | 先看前兩個的用量。缺什麼見第 5 節 |
 
 ## 2. MCP 官方登錄處
@@ -17,7 +17,7 @@
 - 登錄的資料在 `server.json`。名稱是 `io.github.ksliao0314/taigi-sutian-mcp`，前半段代表 GitHub 帳號，登錄處只認這個帳號的專案。**名稱不要改**，改了就是另一筆。
 - 合併到 `main`、部署上線之後，`release.yml` 先發布 Release，再登錄。身分由 GitHub 當場證明，沒有密鑰要保管。
 - 登錄過的版本不能改內容。要改說明或網址，就要跟著發一個新版本。測試會核對 `server.json` 的版本、網址與圖示。
-- 登錄失敗時，到 Actions 頁面按 Re-run failed jobs。
+- 登錄失敗時，到 Actions 頁面按 Re-run failed jobs。紀錄裡的 `inconclusive` 是對方的選用檢查逾時，不影響登錄，第一次登錄時就有三則。
 - 換新版的登錄工具：改 `release.yml` 裡的版本與雜湊值，雜湊值在該版的 `registry_版本_checksums.txt`。
 
 在自己的電腦檢查 `server.json`（[工具的安裝方式](https://modelcontextprotocol.io/registry/quickstart)）：
