@@ -134,7 +134,6 @@ function print({ scores, timing }: ReturnType<typeof measure>): void {
   row('標出來但第一個建議不是', `${different}　沒標出來 ${silent}`);
   row('至少找到一句的寫法', rate(...fresh.rows));
   row('本來就是正字，回報了幾處', String(fresh.falseAlarms));
-  row('請呼叫端自己查的', `沒標出來的指到 ${fresh.unread[0]} 句　本來就是正字卻指到 ${fresh.unread[1]} 處`);
   console.log('\n驗收用（只看總數）');
   row('單一詞，沒有提示', tops(unseen.single));
   row('單一詞，有提示', tops(unseen.hinted));

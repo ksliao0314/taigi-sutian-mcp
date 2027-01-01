@@ -58,7 +58,10 @@ export class LongestMatch {
     if (!known) return 0;
     const mask = this.#mask(chars, at, known);
     // 最常見的情形：後面那個字接不上，只可能是單字。長度由長到短，所以最後一個才會是 1
-    if (mask === 0) return known.lengths.at(-1) === 1 && accept?.(at + 1) !== false ? 1 : 0;
+    if (mask === 0) {
+      const single = known.lengths.at(-1) === 1 && this.#has(chars, at, 1, mask);
+      return single && accept?.(at + 1) !== false ? 1 : 0;
+    }
     for (const length of known.lengths) {
       // 條件（例如斷詞）比查表貴得多，有收錄的才判斷
       if (this.#has(chars, at, length, mask) && accept?.(at + length) !== false) return length;

@@ -120,32 +120,3 @@ describe('幾個單字合起來像另一個詞', () => {
     expect(reported).toBeLessThanOrEqual(179);
   });
 });
-
-describe('看不出是不是借音的，只指出位置', () => {
-  const read = (text: string, options = {}) =>
-    checkText(lexicon, parseText(text, 'plain'), {
-      mode: 'taigi',
-      minConfidence: 'low',
-      customTerms: [],
-      ...options,
-    });
-  const places = (text: string, options = {}) => read(text, options).unread.map(({ found }) => found);
-
-  test('例句沒有這樣接過、聲音又有點像某個詞的，不放進 findings', () => {
-    const result = read('伊真歡喜\n心內的話謀地講');
-    expect(result.unread).toMatchObject([{ found: '謀地', cue: null, line: 2 }]);
-    expect(result.findings).toEqual([]);
-    expect(places('這擺漏溝好幾个人')).toContain('漏溝');
-  });
-
-  test('同一個寫法只列第一次；已經回報的、例句這樣接過的不列', () => {
-    expect(places('心內的話謀地講\n我嘛謀地講')).toEqual(['謀地']);
-    expect(places('阮兜真三赤')).not.toContain('三赤');
-    expect(places('我欲去買菜')).toEqual([]);
-  });
-
-  test('只要信心中等以上的，或 scan 模式，都不列', () => {
-    expect(places('心內的話謀地講', { minConfidence: 'medium' })).toEqual([]);
-    expect(places('心內的話謀地講', { mode: 'scan' })).toEqual([]);
-  });
-});

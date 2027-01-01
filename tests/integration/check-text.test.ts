@@ -336,16 +336,6 @@ describe('信心低的建議附上辭典釋義', () => {
   });
 });
 
-test('看不出是不是借音的，請 AI 工具自己查，不說像哪個詞；結構化資料與文字都有', async () => {
-  const { data, text } = await call('taigi_check_text', { text: '伊真歡喜\n心內的話謀地講', mode: 'taigi' });
-  for (const place of [data.meta.notice, text]) {
-    expect(place).toContain('借音字：第 2 行「謀地」。請逐一用 taigi_sound_match 查');
-    expect(place).not.toContain('無底');
-  }
-  const clean = await call('taigi_check_text', { text: '我欲去買菜', mode: 'taigi' });
-  expect(clean.data.meta.notice).not.toContain('沒有這樣接過');
-});
-
 test('建議只換了其中一個字時，讀音與釋義寫明是哪個字的', async () => {
   const { data, text } = await call('taigi_check_text', { text: '伊每天攏真早起來', mode: 'taigi' });
   expect(text).toContain('每天 → 每工（工 kang〔白讀〕）');

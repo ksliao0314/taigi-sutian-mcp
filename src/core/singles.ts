@@ -117,11 +117,6 @@ export class Singles {
   }
 }
 
-/** 例句裡，單獨成詞的 a 後面接過 b，或單獨成詞的 b 前面接過 a */
-function adjacent(singles: Singles, a: string, b: string): boolean {
-  return timesIn(singles.around(a)?.after ?? '', b) > 0 || timesIn(singles.around(b)?.before ?? '', a) > 0;
-}
-
 /**
  * 這個詞跟旁邊那個字接在一起，比照巧合多幾倍（對數）。share 是那個字佔例句的幾分之幾。
  * 句子的頭尾不算：辭典的例句是完整的句子，字幕常常斷在半句，使用者也會只送一個詞
@@ -236,16 +231,6 @@ export class SingleRuns {
       if (kept.every((k) => alike.to <= k.from || alike.from >= k.to)) kept.push(alike);
     }
     return kept;
-  }
-
-  /**
-   * 這兩個字看不出是不是借音：例句裡沒有這樣接過，聲音又有點像某個詞，但不到回報的門檻。越大越像，不像時是 null。
-   * 用 find 比對過的才知道。folded 是經過 searchText 的字
-   */
-  unread(a: string, b: string): number | null {
-    const scored = this.#fragments.get(a + b);
-    if (!scored?.length || adjacent(this.#context.singles, a, b)) return null;
-    return Math.max(...scored.map(({ score }) => score));
   }
 
   /** 這幾個字合起來像哪個詞；folded 是經過 searchText 的字，known 是每個字都是詞目，around 是前後的字 */
