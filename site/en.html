@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taigi Dictionary (台語正字查詢): help your AI write correct Taiwanese</title>
+<meta name="description" content="A free MCP server. Once connected, AI tools can look up Taiwanese (Taigi) in the dictionary published by Taiwan's Ministry of Education. Unofficial.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+
+<h1>Help your AI write correct Taiwanese</h1>
+<p class="lead">Connect this free service and your AI tool can look words up in the Taiwanese (Taigi) dictionary published by Taiwan's Ministry of Education, <span lang="zh-Hant-TW">《臺灣台語常用詞辭典》</span>, replace sound-alike characters with the standard ones, and give the romanization and the source.</p>
+<p class="soft">The code is open source on <a href="https://github.com/ksliao0314/taigi-sutian-mcp">GitHub</a>. <a href="/" lang="zh-Hant-TW">中文說明</a></p>
+
+<div class="specimen">
+  <div class="pair"><s lang="zh-Hant-TW">母湯</s><b lang="nan-Hant-TW">毋通</b><i lang="nan-Latn-TW">m̄-thang</i></div>
+  <p lang="zh-Hant-TW">不可以、不要。是一種語氣較委婉的勸說或請求。</p>
+  <p>People often write this word, “don't”, with characters that only sound like it. The dictionary has the standard ones.</p>
+  <p class="soft">Source: Ministry of Education, <span lang="zh-Hant-TW">《臺灣台語常用詞辭典》</span> (CC BY-ND 3.0 TW), <a href="https://sutian.moe.edu.tw/zh-hant/su/1060/">entry 1060</a></p>
+</div>
+
+<h2 id="connect">Connect your AI tool</h2>
+<p>You need a Google account. Add a custom connector in your AI tool, paste this address, and sign in with Google:</p>
+<div class="url"><code data-endpoint>https://taigi.taiwandreamer.com.tw/mcp</code></div>
+
+<details open>
+  <summary>Claude (web, desktop, mobile)</summary>
+  <ol>
+    <li>Open <a href="https://claude.ai/customize/connectors">Connectors in Claude</a>.</li>
+    <li>Choose “Add”, then “Add custom connector”.</li>
+    <li>Paste the address above and choose “Add”.</li>
+    <li>Choose “Connect” and sign in with Google on the page that opens.</li>
+    <li>Start a new chat and ask: “How do you pronounce <span lang="nan-Hant-TW">毋通</span>?”</li>
+  </ol>
+  <p class="soft">Free accounts can add one custom connector. In a team or company account, an owner adds it in the organization settings.</p>
+</details>
+<details>
+  <summary>ChatGPT (web)</summary>
+  <ol>
+    <li>Open <a href="https://chatgpt.com/plugins">Plugins in ChatGPT</a>.</li>
+    <li>Press the plus sign and choose “Add custom MCP server”.</li>
+    <li>Give it a name, paste the address above into “Server URL”, choose “OAuth”, and leave the other fields empty.</li>
+    <li>Read the risk notice, choose “Create as a plugin”, install it, and sign in with Google on the page that opens.</li>
+    <li>Type @ in the message box, pick the plugin, and ask: “How do you pronounce <span lang="nan-Hant-TW">毋通</span>?”</li>
+  </ol>
+</details>
+<details>
+  <summary>Claude Code</summary>
+  <pre><code>claude mcp add --transport http taigi <span data-endpoint>https://taigi.taiwandreamer.com.tw/mcp</span></code></pre>
+  <p>Then type <code>/mcp</code> in Claude Code and choose taigi to sign in.</p>
+</details>
+<details>
+  <summary>Other tools that support MCP</summary>
+  <p>Choose “Streamable HTTP” as the transport, use the same address, and choose OAuth for sign-in. Tools with a configuration file usually take something like this and open the sign-in page on first use:</p>
+  <pre><code>{
+  "mcpServers": {
+    "taigi": { "url": "<span data-endpoint>https://taigi.taiwandreamer.com.tw/mcp</span>" }
+  }
+}</code></pre>
+</details>
+
+<p>The sign-in page is in Chinese. The button <span lang="zh-Hant-TW">「用 Google 登入」</span> means “Sign in with Google”, and <span lang="zh-Hant-TW">「取消」</span> means “Cancel”. Signing in is only used to count usage. Your email address and what you look up are not stored (<a href="/privacy-en">privacy policy</a>).</p>
+
+<h2>What you can ask</h2>
+<ul class="ask">
+  <li>How do you say “sorry” in Taiwanese?</li>
+  <li>What are the standard characters for <span lang="zh-Hant-TW">金拍謝</span>?</li>
+  <li>Add romanization to <span lang="nan-Hant-TW">我欲去臺北食飯</span>.</li>
+  <li>Convert <span lang="nan-Latn-TW">Guá m̄-thang khì</span> to Pe̍h-ōe-jī.</li>
+  <li>Check the Taiwanese in these subtitles. List the problems first and don't change anything yet.</li>
+</ul>
+
+<h2 id="tools">The five tools</h2>
+<p>Your AI picks the tool. All five only read data.</p>
+<dl>
+  <dt><code>taigi_lookup</code></dt>
+  <dd>Finds the full entry for a word from its characters, romanization or entry number: readings, definitions, examples, synonyms.</dd>
+  <dt><code>taigi_search</code></dt>
+  <dd>Finds Taiwanese words from a Mandarin word, or searches definitions and examples.</dd>
+  <dt><code>taigi_sound_match</code></dt>
+  <dd>Finds the standard characters for something written by sound, such as <span lang="zh-Hant-TW">母湯</span> or “m thang”.</dd>
+  <dt><code>taigi_check_text</code></dt>
+  <dd>Checks a passage or a subtitle file and lists suggestions. It never rewrites your text.</dd>
+  <dt><code>taigi_convert</code></dt>
+  <dd>Converts between Tâi-lô, Pe̍h-ōe-jī and tone numbers, and adds romanization to characters.</dd>
+</dl>
+
+<h2>Reading the results</h2>
+<dl>
+  <dt>Results are in Chinese</dt>
+  <dd>Definitions and examples come back exactly as the dictionary publishes them, in Chinese. Your AI can explain them in your language.</dd>
+  <dt><span lang="zh-Hant-TW">〔文讀〕〔白讀〕</span></dt>
+  <dd>Literary and colloquial readings. The same character often has one reading for formal or literary words and another for everyday speech: <span lang="nan-Hant-TW">食</span> is <span lang="nan-Latn-TW">si̍t</span> in the first and <span lang="nan-Latn-TW">tsia̍h</span> in the second. Every reading the dictionary marks is shown with its mark.</dd>
+  <dt><span lang="zh-Hant-TW">教育部學科術語對譯</span></dt>
+  <dd>A school-subject term, such as “photosynthesis”, from the Ministry's list of Taiwanese terminology. It is the Ministry's wording but not a dictionary entry.</dd>
+  <dt><span lang="zh-Hant-TW">非教育部用字</span></dt>
+  <dd>The Ministry's dictionary does not have this word. It comes from iTaigi or the Taihoa dictionary, and the characters are not the Ministry's recommendation.</dd>
+  <dt><span lang="zh-Hant-TW">信心：高、中、低</span></dt>
+  <dd>Confidence: high, medium, low. Matching by sound is approximate. With nothing but a sound-alike spelling to go on, the right word is among the first five about nine times in ten, so check before you use it.</dd>
+</dl>
+
+<h2>Limits</h2>
+<ul>
+  <li>It makes suggestions only. It does not change your text or subtitles.</li>
+  <li>It does not translate whole sentences or handle audio.</li>
+  <li>No list of sound-alike spellings is complete. A word that is not flagged is not necessarily right.</li>
+  <li>Song lyrics are written in many inconsistent ways. Go by the actual pronunciation and treat the results as reference only.</li>
+  <li>Readings follow the dictionary's main and alternate pronunciations. Tone sandhi and regional accents are not covered.</li>
+  <li>The Ministry's data was downloaded on {{DATA_DATE}}. Later revisions appear after the next update.</li>
+</ul>
+
+<h3>Usage limits</h3>
+<p>Each account has 5,000 points a day and 120 points a minute. Each lookup costs 1 point, plus 1 point for every 6,000 characters of text sent. Checking the subtitles of a half-hour episode takes about 140 points, so ordinary use stays well within the limit. When the whole service is unusually busy, the limit for every account is lowered until the next day. See your usage on the <a href="/account">account page</a> (in Chinese). If you need more, write to us.</p>
+
+<h2 id="sources">Data sources and licences</h2>
+<dl>
+  <dt><a href="https://sutian.moe.edu.tw/">Ministry of Education, <span lang="zh-Hant-TW">《臺灣台語常用詞辭典》</span></a></dt>
+  <dd>{{ENTRIES}} entries. Copyright belongs to the Ministry of Education, Taiwan. Used under <a href="https://creativecommons.org/licenses/by-nd/3.0/tw/">CC BY-ND 3.0 TW</a>, with the text unchanged.</dd>
+  <dt>Mandarin equivalents from the dictionary's earlier edition</dt>
+  <dd>Compiled by <a href="https://github.com/ChhoeTaigi/ChhoeTaigiDatabase">ChhoeTaigi</a>, CC BY-ND 3.0 TW. Used to find Taiwanese words from Mandarin. Not part of the Ministry's current download.</dd>
+  <dt><a href="https://stti.moe.edu.tw/">Ministry of Education, Taiwanese terminology for school subjects</a></dt>
+  <dd>Copyright belongs to the Ministry of Education. Used under the site's <a href="https://stti.moe.edu.tw/website-information-opening-announcement/?lang=sutgi">open data notice</a>, with the text unchanged.</dd>
+  <dt><a href="https://itaigi.tw/">iTaigi</a></dt>
+  <dd>CC0 1.0, compiled by ChhoeTaigi.</dd>
+  <dt><a href="http://ip194097.ntcu.edu.tw/ungian/soannteng/chil/Taihoa.asp">Taihoa dictionary (<span lang="zh-Hant-TW">台華線頂對照典</span>)</a></dt>
+  <dd>Based on data from Prof. Tēⁿ Liông-úi (<span lang="zh-Hant-TW">鄭良偉</span>), extended and edited by Prof. Iûⁿ Ún-giân (<span lang="zh-Hant-TW">楊允言</span>) and volunteers. <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, compiled by ChhoeTaigi.</dd>
+  <dt>Table of sound-alike spellings</dt>
+  <dd>{{VARIANTS}} common spellings collected by this project, CC BY-SA 4.0.</dd>
+</dl>
+
+<h2 id="privacy">Privacy</h2>
+<ul>
+  <li>What you look up, the text you send to be checked, and the results are never logged or stored.</li>
+  <li>To count usage, we store a code that stands for your Google account and how many times you use the service each day. We do not store your email address or name.</li>
+  <li>You can see or delete this at any time on the <a href="/account">account page</a>.</li>
+</ul>
+<p>The <a href="/privacy-en">privacy policy</a> says how long data is kept, who uses it, and what your rights are.</p>
+
+<h2 id="report">Support</h2>
+<!-- email_off：理由見 index.html -->
+<p>Found a mistake or a missing word? Write to <!--email_off--><a href="mailto:liao@taiwandreamer.com.tw">liao@taiwandreamer.com.tw</a><!--/email_off--> with the word you looked up and the result you saw. Please do not send whole subtitle files or personal data.</p>
+<p class="soft">For errors in the dictionary itself, contact the <a href="https://sutian.moe.edu.tw/">Ministry's dictionary site</a>.</p>
+
+</main>
+<footer><p class="soft"><a href="/privacy-en">Privacy policy</a>. Data version {{DATA_VERSION}}, server version {{SERVER_VERSION}}. Code under the MIT licence.</p></footer>
+
+<script>
+const endpoint = `${location.origin}/mcp`;
+for (const el of document.querySelectorAll('[data-endpoint]')) el.textContent = endpoint;
+if (navigator.clipboard) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Copy address';
+  button.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(endpoint);
+    button.textContent = 'Copied';
+    setTimeout(() => { button.textContent = 'Copy address'; }, 2000);
+  });
+  document.querySelector('.url').append(button);
+}
+</script>
+</body>
+</html>

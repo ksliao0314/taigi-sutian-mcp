@@ -2,6 +2,8 @@
 
 讓 AI 寫對台語字。
 
+> **English:** a free, unofficial MCP server that lets AI tools look up written Taiwanese (Taigi) in the dictionary published by Taiwan's Ministry of Education. [Setup and usage in English](https://taigi.taiwandreamer.com.tw/en)
+
 AI 寫台語時，常把字寫成聲音相近的借音字，因為它沒有可靠的地方可以查證。接上這個免費服務，它就能查教育部《臺灣台語常用詞辭典》，寫出正字，並附上拼音和出處：
 
 | 常見的寫法 | 教育部的用字 | 臺羅拼音 |
@@ -175,4 +177,5 @@ npm test
 | 部署到 Cloudflare | [10-deploy.md](docs/10-deploy.md) |
 | 登入、用量上限、保存哪些資料 | [11-accounts.md](docs/11-accounts.md) |
 | 怎麼持續改進而不靠人逐項判斷 | [12-optimization.md](docs/12-optimization.md) |
+| 登錄到 MCP 目錄 | [13-listing.md](docs/13-listing.md) |
 | 給 AI 開發代理的規則 | [CLAUDE.md](CLAUDE.md) |

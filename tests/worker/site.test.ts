@@ -5,9 +5,12 @@ import { sender } from '../support/worker.ts';
 
 const send = sender(inject('workerUrl') ?? '');
 const PAGES: Record<string, [path: string, type: string]> = {
+  'en.html': ['/en', 'text/html; charset=utf-8'],
   'favicon.ico': ['/favicon.ico', 'image/x-icon'],
   'favicon.svg': ['/favicon.svg', 'image/svg+xml'],
+  'icon.png': ['/icon.png', 'image/png'],
   'index.html': ['/', 'text/html; charset=utf-8'],
+  'privacy-en.html': ['/privacy-en', 'text/html; charset=utf-8'],
   'privacy.html': ['/privacy', 'text/html; charset=utf-8'],
   'robots.txt': ['/robots.txt', 'text/plain; charset=utf-8'],
   'share.png': ['/share.png', 'image/png'],
@@ -59,6 +62,7 @@ test.each([
   ['/index.html', '/'],
   ['/privacy.html', '/privacy'],
   ['/privacy/', '/privacy'],
+  ['/en/', '/en'],
   ['//', '/'],
 ])('%s 帶到 %s', async (path, target) => {
   const response = await send(path);
