@@ -149,8 +149,9 @@ CREATE TABLE dialect_word (
   PRIMARY KEY (term_key, seq)
 ) WITHOUT ROWID;
 
--- 擴充詞庫：非教育部用字。每列一個讀音；readings 是同一筆資料的全部讀音（JSON 字串陣列）。
--- 只收 docs/02-data.md 第 5 節的條件都符合的列。
+-- 辭典以外的詞，每列一個讀音；readings 是同一筆資料的全部讀音（JSON 字串陣列）。
+-- 來源是教育部學科術語（moe-terms，教育部的對譯，但不是辭典詞目）與擴充詞庫（iTaigi、台華線頂，非教育部用字），
+-- 用 source_id 分開。只收 docs/02-data.md 第 5、6 節的條件都符合的。gloss 是來源附的華語解釋，只有學科術語有。
 CREATE TABLE ext_entry (
   id            INTEGER PRIMARY KEY,
   source_id     TEXT NOT NULL REFERENCES source(id),
@@ -163,6 +164,7 @@ CREATE TABLE ext_entry (
   key_toneless  TEXT NOT NULL,
   mandarin      TEXT,
   mandarin_key  TEXT,
+  gloss         TEXT,
   moe_entry_id  INTEGER REFERENCES entry(id)
 );
 CREATE INDEX ext_han ON ext_entry(han_key);

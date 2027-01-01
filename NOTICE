@@ -32,7 +32,22 @@ taigi-sutian-mcp 使用的第三方資料與授權
    在資料庫裡獨立存放並標示來源，建置時可以關閉（INCLUDE_MANDARIN_GLOSS=0）。
 
 
-3. 本專案編寫的俗寫對照表（data/variants/）
+3. 教育部學科術語臺灣台語對譯
+
+   著作權人：中華民國教育部
+   來源：教育部學科術語資源交流平台 https://stti.moe.edu.tw/
+   下載處：https://stti.moe.edu.tw/.galleries/file-download/ttg_20241219.ods
+   授權：網站資料開放宣告（無償、非專屬、得再授權；可重製、改作、編輯、公開傳輸，使用時應註明出處）
+         https://stti.moe.edu.tw/website-information-opening-announcement/?lang=sutgi
+   檔案：data/sources/moe-terms/ttg_20241219.ods（原檔，未修改；版本與雜湊值見同目錄的 SNAPSHOT.txt）
+
+   本專案把試算表轉成資料庫，並建立查詢用的索引與鍵。術語、台語寫法、讀音、參考解釋照原文保存與
+   回傳；寫法與讀音對不起來的不收，不做修補。這是教育部發布的對譯，但不是《臺灣台語常用詞辭典》
+   的詞目，在資料庫裡獨立存放（ext_entry，來源 moe-terms），回傳時標示「教育部學科術語對譯，
+   不是辭典詞目」並附出處。依該宣告，本專案的利用不代表教育部建議、認可或贊同。
+
+
+4. 本專案編寫的俗寫對照表（data/variants/）
 
    授權：創用 CC 姓名標示－相同方式分享 4.0 國際（CC BY-SA 4.0）
          https://creativecommons.org/licenses/by-sa/4.0/
@@ -43,7 +58,7 @@ taigi-sutian-mcp 使用的第三方資料與授權
 每一列都標明來源，建置時可以關閉（INCLUDE_EXTENDED=0）。漢字、拼音、對應華語照原文保存，
 只挑出拼音可以解析、漢字沒有夾雜拼音的列。整理者與檔案版本同第 2 項。
 
-4. iTaigi 華台對照典
+5. iTaigi 華台對照典
 
    提供者：iTaigi 團隊與眾多貢獻者
    來源：https://itaigi.tw/
@@ -55,7 +70,7 @@ taigi-sutian-mcp 使用的第三方資料與授權
    來源檔有貢獻者名稱欄，本專案不讀取，也不會出現在資料庫與回傳裡。
 
 
-5. 台華線頂對照典（台文華文線頂辭典）
+6. 台華線頂對照典（台文華文線頂辭典）
 
    基礎資料提供：鄭良偉教授
    資料增加與編修：楊允言教授，以及輸入與校對的義工

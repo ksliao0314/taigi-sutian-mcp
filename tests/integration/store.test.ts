@@ -135,6 +135,10 @@ const scan = (query: string, fields: readonly (keyof typeof corpus)[]) => {
   }
   return ids;
 };
+/** 學科術語的對譯剛好是辭典詞條的：術語或寫法完全相同時，那個詞條也算命中 */
+const translated = all(
+  "SELECT moe_entry_id AS id, mandarin_key AS term, han_key AS han FROM ext_entry WHERE source_id = 'moe-terms' AND moe_entry_id IS NOT NULL",
+).map((r) => ({ id: Number(r.id), term: String(r.term), han: String(r.han) }));
 /** 「詞彙比較」只比對完全相同的華語詞 */
 const surveyed = all('SELECT entry_id AS id, term AS t FROM dialect_term').map((r) => ({
   id: Number(r.id),
@@ -168,10 +172,18 @@ describe('搜尋', () => {
       ...new Set([...fragments, '不要', '臺灣', '台灣', '不可以', '歇後語', '的意思', '小孩子', 'X光']),
     ];
     for (const query of queries) {
-      const { hits, total, relaxed } = await store.search({ ...OFFICIAL, query, scope, limit: 10_000 });
+      const found = await store.search({ ...OFFICIAL, query, scope, limit: 10_000 });
+      // 辭典沒收的學科術語對譯（沒有編號）另外算，這裡只核對辭典詞條
+      const hits = found.hits.filter((h) => h.id !== null);
+      const total = found.total === null ? null : found.total - (found.hits.length - hits.length);
+      const { relaxed } = found;
       const expected = scan(query, fields);
       if (fields.includes('gloss')) {
         for (const { id, terms } of surveyed) if (terms.includes(searchText(query))) expected.add(id);
+        for (const { id, term } of translated) if (term === searchText(query)) expected.add(id);
+      }
+      if (fields.includes('han')) {
+        for (const { id, han } of translated) if (han === searchKey(query)) expected.add(id);
       }
       if (relaxed.length > 0) {
         // 改用別的華語詞找到的另外列；包含查詢字串的一樣不可以少

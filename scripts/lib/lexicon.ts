@@ -11,7 +11,7 @@ import { MAX_CHARS, MIN_CHARS, SingleRuns } from '../../src/core/singles.ts';
 import { searchKey, searchText } from '../../src/core/text.ts';
 import { keyTonal, parseWord } from '../../src/core/tl.ts';
 import type { GlossData } from '../adapters/chhoetaigi-moe.ts';
-import type { ExtendedData, ExtendedSource } from '../adapters/extended.ts';
+import { EXTENDED_SOURCES, type ExtendedData, type ExtendedSource } from '../adapters/extended.ts';
 import type { ExampleRow, MoeData } from '../adapters/types.ts';
 import { TYPE_RANK } from '../adapters/types.ts';
 import type { SingleRow, VariantRow } from '../adapters/variants.ts';
@@ -368,15 +368,21 @@ export function nearbyReadings(
 }
 
 /**
- * 擴充詞庫的記憶體詞表，寫成 extended.tsv（格式見 src/core/extended.ts）。與教育部詞條相同的不放；同一來源裡漢字與讀音都相同的併成一筆，
- * 兩個來源都有的只留前一個來源的。
+ * 學科術語與擴充詞庫的記憶體詞表，寫成 extended.tsv（格式見 src/core/extended.ts）。與教育部詞條相同的不放；
+ * 同一來源裡漢字與讀音都相同的併成一筆，兩個來源都有的只留前一個來源的（學科術語排第一）。
  */
 export function buildExtended(extended: readonly [ExtendedSource, ExtendedData][]): ExtendedFile {
   const { syllables, indexOf } = syllableTable();
   const entries = new Map<string, RawExtended>();
-  extended.forEach(([, data], source) => {
+  /** 學科術語已經有的寫法與讀音：擴充詞庫同一個寫法、同一個讀音的不放，免得教育部的寫法又被標成不是教育部用字 */
+  const translated = new Set<string>();
+  const spoken = (han: string, readings: readonly { keyTonal: string }[]) =>
+    readings.map((r) => `${searchKey(han)}|${r.keyTonal}`);
+  extended.forEach(([id, data], source) => {
     for (const { han, readings, mandarin, moeEntryId } of data.entries) {
       if (moeEntryId !== null) continue;
+      if (EXTENDED_SOURCES[id].isMoe) for (const word of spoken(han, readings)) translated.add(word);
+      else if (spoken(han, readings).some((word) => translated.has(word))) continue;
       const key = `${searchKey(han)}|${readings.map((r) => r.keyTonal).join('/')}`;
       let entry = entries.get(key);
       if (!entry) {

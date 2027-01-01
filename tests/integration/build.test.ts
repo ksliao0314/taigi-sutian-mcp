@@ -230,6 +230,7 @@ test('來源表帶授權與版本', () => {
     { id: 'itaigi', license: 'CC0 1.0', is_moe: 0 },
     { id: 'moe', license: 'CC BY-ND 3.0 TW', version: '2026-12-30', is_moe: 1 },
     { id: 'moe-gloss', license: 'CC BY-ND 3.0 TW', is_moe: 1 },
+    { id: 'moe-terms', license: '教育部網站資料開放宣告', version: '2024-12-19', is_moe: 1 },
     { id: 'taihoa', license: 'CC BY-SA 4.0', is_moe: 0 },
     { id: 'variants', license: 'CC BY-SA 4.0', is_moe: 0 },
   ]);

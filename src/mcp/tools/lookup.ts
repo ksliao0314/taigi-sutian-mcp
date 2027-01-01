@@ -4,7 +4,7 @@ import type { Variant } from '../../core/lexicon.ts';
 import { bareText, officialMatches } from '../../core/sound.ts';
 import { hanKey, hasHan, searchKey } from '../../core/text.ts';
 import { hasToneInfo, keyTonal, keyToneless, parseWord } from '../../core/tl.ts';
-import type { Entry } from '../../store/types.ts';
+import type { Entry, ExtendedKey } from '../../store/types.ts';
 import { formatBrief, formatEntry, formatFooter } from '../format.ts';
 import { presenter, related, sense } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, relatedListSchema, senseSchema } from '../schemas.ts';
@@ -62,7 +62,7 @@ interface Suggestion {
 
 type Match = z.infer<typeof output>['results'][number]['match'];
 
-/** 找到的詞：教育部詞條，或擴充詞庫的詞（非教育部用字） */
+/** 找到的詞：教育部詞條；沒有時是教育部學科術語的對譯，再沒有才是擴充詞庫的詞（非教育部用字） */
 interface Found {
   official: Entry[];
   extended: ExtEntry[];
@@ -87,7 +87,30 @@ async function byId({ store }: ToolContext, query: string): Promise<Found> {
   return found({ official: Number.isSafeInteger(id) ? await store.getEntries([id]) : [] }, 'exact', 1);
 }
 
-/** 詞目 → 教育部異用字 → 俗寫對照表 → 擴充詞庫，前一層有結果就不往下 */
+/**
+ * 辭典沒有收的詞：學科術語有就只列學科術語，沒有才列擴充詞庫。學科術語是教育部的寫法，
+ * 怎麼找到的照實標：「台灣」找到「臺灣」是另一種寫法
+ */
+async function beyond(
+  { store }: ToolContext,
+  by: ExtendedKey,
+  key: string,
+  limit: number,
+  query = '',
+): Promise<Found | undefined> {
+  const words = await store.findExtended(by, key);
+  if (words.length === 0) return undefined;
+  const { sources } = await store.meta();
+  const terms = words.filter((word) => sources.get(word.sourceId)?.isMoe);
+  if (terms.length === 0) return found({ extended: words }, 'extended', limit);
+  if (by === 'toneless') return found({ extended: terms }, 'toneless', limit);
+  const exact = by === 'han' ? terms.filter((word) => hanKey(word.han) === hanKey(query)) : terms;
+  return exact.length > 0
+    ? found({ extended: exact }, 'exact', limit)
+    : found({ extended: terms }, 'han_variant', limit);
+}
+
+/** 詞目 → 教育部異用字 → 俗寫對照表 → 學科術語 → 擴充詞庫，前一層有結果就不往下 */
 async function byHan(context: ToolContext, query: string, limit: number): Promise<Found> {
   const { store } = context;
   const key = searchKey(query);
@@ -105,11 +128,12 @@ async function byHan(context: ToolContext, query: string, limit: number): Promis
     const official = await store.getEntries(variant.targets.map((t) => t.entryId));
     return { ...found({ official }, 'colloquial_spelling', MAX_LIMIT), variant };
   }
-  return found({ extended: await store.findExtended('han', key) }, 'extended', limit);
+  return (await beyond(context, 'han', key, limit, query)) ?? found({}, 'extended', limit);
 }
 
-/** 教育部詞條（聲調相同 → 不計聲調）→ 擴充詞庫（同樣的順序） */
-async function byReading({ store }: ToolContext, query: string, limit: number): Promise<Found> {
+/** 教育部詞條（聲調相同 → 不計聲調）→ 學科術語與擴充詞庫（同樣的順序） */
+async function byReading(context: ToolContext, query: string, limit: number): Promise<Found> {
+  const { store } = context;
   const syllables = parseWord(query, { acceptPoj: true });
   if (!syllables) {
     throw new InputError(
@@ -125,8 +149,8 @@ async function byReading({ store }: ToolContext, query: string, limit: number): 
     if (official.length > 0) return found({ official }, by === 'tonal' ? 'exact' : 'toneless', limit);
   }
   for (const [by, key] of keys) {
-    const extended = await store.findExtended(by, key);
-    if (extended.length > 0) return found({ extended }, 'extended', limit);
+    const words = await beyond(context, by, key, limit);
+    if (words) return words;
   }
   return found({}, 'exact', limit);
 }
@@ -221,8 +245,10 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       ...extended.map((e) => ({ ...present.extended(e), match, matched_variant })),
     ];
     let suggested: Suggestion[] = [];
+    // 學科術語是教育部自己的寫法，不必再建議改用辭典裡同音的詞
+    const terms = extended.length > 0 && extended.every((e) => present.isMoe(e.sourceId));
     if (extended.length > 0) {
-      const same = await officialSpellings(context, extended);
+      const same = terms ? [] : await officialSpellings(context, extended);
       const meant = han ? await context.store.findByMandarin(query, SUGGESTIONS) : [];
       const others = meant.filter((id) => !same.some((e) => e.id === id));
       suggested = [
@@ -269,7 +295,11 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         const note = variant.note ? `備註：${variant.note}。` : '';
         sections.push(`「${query}」是俗寫，正字是「${word}」（${tl}）。${note}`);
       }
-      if (extended.length > 0) {
+      if (terms) {
+        sections.push(
+          `教育部辭典沒有收「${query}」。以下出自教育部學科術語的對譯，不是辭典的詞目，沒有例句；引用時請寫明出處。`,
+        );
+      } else if (extended.length > 0) {
         sections.push(`教育部辭典沒有收「${query}」。以下出自擴充詞庫，不是教育部用字，引用時請說明。`);
       }
       sections.push(...results.map((e) => (detail === 'full' ? formatEntry(e) : formatBrief(e))));

@@ -196,7 +196,7 @@ export function extendedMatch(
       via: 'sound',
       reading,
       distance,
-      // 不是教育部用字，再像也不給「高」
+      // 不在辭典的詞表裡（擴充詞庫不是教育部用字，學科術語不是辭典詞目），再像也不給「高」
       confidence: distance <= CLOSE ? 'medium' : 'low',
     }));
 }

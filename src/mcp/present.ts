@@ -9,6 +9,8 @@ import type { ToolContext } from './tool.ts';
 
 export const GLOSS_LIMIT = 60;
 const EXTENDED_TYPE = '擴充詞庫，非教育部用字';
+/** 教育部自己的對譯，但不在《常用詞辭典》裡：沒有詞目編號、例句與文白註記 */
+const TERMS_TYPE = '教育部學科術語對譯，不是辭典詞目';
 
 export function clip(text: string, limit: number): string {
   const chars = [...text];
@@ -33,7 +35,9 @@ export async function presenter({ store, entryUrlTemplate }: ToolContext) {
       const { name, license, upstream } = sourceOf(id);
       return { name, license, url: upstream };
     },
-    /** 擴充詞庫的詞：沒有詞目編號與釋義，明確標示不是教育部用字 */
+    /** 這個來源是不是教育部的 */
+    isMoe: (id: string): boolean => sourceOf(id).isMoe,
+    /** 辭典以外的詞，沒有詞目編號。擴充詞庫的明確標示不是教育部用字；學科術語標示不是辭典詞目 */
     extended(entry: ExtEntry): EntryBrief {
       const { name, license, upstream, isMoe } = sourceOf(entry.sourceId);
       return {
@@ -42,9 +46,9 @@ export async function presenter({ store, entryUrlTemplate }: ToolContext) {
         is_substitute: false,
         tl: entry.readings[0]?.tl ?? '',
         readings: entry.readings,
-        type: EXTENDED_TYPE,
+        type: isMoe ? TERMS_TYPE : EXTENDED_TYPE,
         categories: [],
-        gloss: null,
+        gloss: entry.gloss ? clip(entry.gloss, GLOSS_LIMIT) : null,
         mandarin: entry.mandarin,
         is_moe: isMoe,
         source: { name, license, url: upstream },

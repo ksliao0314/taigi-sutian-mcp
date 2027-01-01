@@ -156,7 +156,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       sections.push(
         ...results.map((e) => {
           // 教育部詞條經由別的來源的華語找到時，註明那段文字的出處
-          const from = e.is_moe && e.snippet_source;
+          const from = e.id !== null && e.is_moe && e.snippet_source;
           const credit = from ? `（出自${from.name}，${from.license}）${from.url}` : '';
           return formatBrief(e, [`命中${MATCHED_IN_LABEL[e.matched_in]}：${e.snippet}${credit}`]);
         }),

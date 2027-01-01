@@ -52,7 +52,7 @@ function load(): Material {
     dialects: counts('SELECT entry_id AS id, max(dialects) AS n FROM mandarin_term GROUP BY entry_id'),
     examples: counts('SELECT entry_id AS id, count(*) AS n FROM example GROUP BY entry_id'),
     extended: counts(
-      'SELECT moe_entry_id AS id, count(DISTINCT source_id) AS n FROM ext_entry WHERE moe_entry_id IS NOT NULL GROUP BY moe_entry_id',
+      "SELECT moe_entry_id AS id, count(DISTINCT source_id) AS n FROM ext_entry WHERE moe_entry_id IS NOT NULL AND source_id != 'moe-terms' GROUP BY moe_entry_id",
     ),
   };
   db.close();

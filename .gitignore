@@ -1,9 +1,11 @@
 # 第三方來源檔：由 scripts/fetch-sources.sh 依 SOURCES.tsv 下載，不進版控
-# 例外：教育部官方檔的快照（網址沒有版本，無法鎖定，所以快照進版控）
+# 例外：教育部官方檔的快照（辭典的網址沒有版本，無法鎖定；學科術語只有一個檔，一起放進版控）
 /data/sources/*
 !/data/sources/SOURCES.tsv
 !/data/sources/README.md
+!/data/sources/ERRATA.md
 !/data/sources/moe-official/
+!/data/sources/moe-terms/
 
 # 建置產物
 /build/

@@ -17,6 +17,16 @@
 
 更新後要重跑對照表檢查與全部測試，流程見 `docs/06-architecture.md` 第 9 節。
 
+## `moe-terms/`：教育部學科術語臺灣台語對譯（在版本庫內）
+
+- 檔案：`ttg_20241219.ods`，教育部「學科術語臺灣台語／臺灣客語對譯查詢」網站的臺灣台語彙整檔，4,650 個術語
+- 取得處：<https://stti.moe.edu.tw/.galleries/file-download/ttg_20241219.ods>（網站「檔案下載」頁 <https://stti.moe.edu.tw/file-download/newsData/?lang=sutgi>）
+- 快照資訊：見 `moe-terms/SNAPSHOT.txt`（版本日期、下載日、位元組數、雜湊值）；建置時核對雜湊值
+- 授權：教育部學科術語資源交流平台「網站資料開放宣告」<https://stti.moe.edu.tw/website-information-opening-announcement/?lang=sutgi>（2027-01-01 查證）：無償、非專屬、得再授權，可重製、改作、編輯、公開傳輸，使用時應註明出處；不得惡意變更資訊
+- 著作權人：教育部
+
+這個檔案原封不動保存，**不可修改**。它是教育部的寫法，但不是《臺灣台語常用詞辭典》的詞目，在資料庫裡另立來源 `moe-terms`。怎麼讀進來、怎麼更新，見 `docs/02-data.md` 第 7 節。
+
 ## `chhoetaigi/`：ChhoeTaigi 資料庫（不在版本庫內）
 
 取得處：<https://github.com/ChhoeTaigi/ChhoeTaigiDatabase>，提交 `b33c6a1fcc2d11a2962e76b6055d528d11677c3b`。依 `SOURCES.tsv` 下載並逐檔核對 SHA-256：
@@ -42,5 +52,5 @@
 
 ## 規則
 
-- 不要手動修改來源檔。發現資料有錯，記在 `ERRATA.md`（尚未建立，第一次需要時再建）。
+- 不要手動修改來源檔。發現資料有錯，記在 `ERRATA.md`。
 - 新增來源前，先確認授權不含「非商業性」條款，並把授權寫進這裡與 `docs/02-data.md`。
