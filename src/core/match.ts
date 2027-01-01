@@ -333,7 +333,7 @@ export class Matcher {
     return this.#merge(
       readings.map((reading) => {
         const { initial, vowel, nasal, coda, penalty } = reading;
-        const key = [initial, vowel, nasal, coda, penalty].join();
+        const key = `${initial},${vowel},${nasal},${coda},${penalty}`;
         let base = this.#tables.get(key);
         if (!base) {
           base = this.#base({ ...reading, tone: null }, true);

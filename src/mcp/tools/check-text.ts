@@ -1,5 +1,5 @@
 import * as z from 'zod/v4';
-import { checkText, type Suggestion } from '../../core/check.ts';
+import { checkText, type Suggestion, type Unread } from '../../core/check.ts';
 import type { Lexicon } from '../../core/lexicon.ts';
 import { parseText } from '../../core/subtitle.ts';
 import { stripHanMarks } from '../../core/text.ts';
@@ -134,7 +134,18 @@ const SPELLINGS: ReadonlySet<string> = new Set(['homophone', 'semantic', 'varian
 const SCAN_MISSES =
   '沒列出來不代表沒有：scan 模式只找得到收錄過的寫法。讀起來不像華語的詞，請逐個用 taigi_sound_match 查，並在 hint 填意思；整句都是台語的，用 taigi 模式再查一次。只換借音字，原本是華語的字詞不要翻成台語。';
 const TAIGI_MISSES =
-  '沒列出來不代表沒有：taigi 模式也會漏。讀起來不對的詞，用 taigi_sound_match 單獨查，並在 hint 填意思。';
+  '沒列出來不代表沒有：taigi 模式也會漏。把整段從頭再讀一次，每個詞都要說得出意思；說不出來、或照字面解釋很奇怪的，用 taigi_sound_match 單獨查，並在 hint 填意思。';
+
+/** 看不出是不是借音的地方最多列幾處 */
+const MAX_UNREAD = 10;
+
+/** 只說在哪裡，不說像哪個詞：把握不夠的猜測列出來，AI 會照著改（docs/09-decisions.md 的 P90） */
+function explainUnread(unread: readonly Unread[]): string {
+  const listed = unread
+    .slice(0, MAX_UNREAD)
+    .map(({ found, cue, line }) => `第 ${cue ?? line} ${cue === null ? '行' : '句'}「${found}」`);
+  return `這幾處的字辭典都有，例句裡卻沒有這樣接過，工具看不出是不是照聲音寫的借音字：${listed.join('、')}${unread.length > MAX_UNREAD ? '等' : ''}。請逐一用 taigi_sound_match 查，並在 hint 填那句的意思；查到的詞放回句子說得通才改，說不通就保留原文。`;
+}
 
 /** 一個建議的釋義最多附幾個字。整條照錄，放不下的那一條起不列 */
 const MAX_DEFINITION_CHARS = 60;
@@ -210,6 +221,7 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
       findings: all,
       belowMinimum,
       soundSkipped,
+      unread,
     } = checkText(lexicon, parsed, {
       mode,
       minConfidence: min_confidence ?? (mode === 'scan' ? 'medium' : 'low'),
@@ -280,6 +292,7 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
           ]
         : []),
       mode === 'scan' ? SCAN_MISSES : TAIGI_MISSES,
+      ...(unread.length > 0 && offset === 0 ? [explainUnread(unread)] : []),
       LYRICS_REMINDER,
     ];
     const meta = present.meta(omitted > 0 || soundSkipped, advice.join(''));

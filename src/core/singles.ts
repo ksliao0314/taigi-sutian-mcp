@@ -117,6 +117,11 @@ export class Singles {
   }
 }
 
+/** 例句裡，單獨成詞的 a 後面接過 b，或單獨成詞的 b 前面接過 a */
+function adjacent(singles: Singles, a: string, b: string): boolean {
+  return timesIn(singles.around(a)?.after ?? '', b) > 0 || timesIn(singles.around(b)?.before ?? '', a) > 0;
+}
+
 /**
  * 這個詞跟旁邊那個字接在一起，比照巧合多幾倍（對數）。share 是那個字佔例句的幾分之幾。
  * 句子的頭尾不算：辭典的例句是完整的句子，字幕常常斷在半句，使用者也會只送一個詞
@@ -167,19 +172,27 @@ const MAX_HITS = 3;
 /** 一次最多比對幾個不同的片段 */
 const MAX_FRAGMENTS = 20000;
 /**
- * 有幾個讀音的字，距離表約 7 KB（只有一個讀音的字共用 Matcher 留著的那一份，不另外佔），超過這個數量就清掉重算。
+ * 有幾個讀音的字，距離表約 7 KB（只有一個讀音的字共用 Matcher 留著的那一份，不另外佔），超過這個數量就丟掉較久沒用到的一半。
  * 一份半小時的字幕約有 1,200 個不同的字；上限太小會一直清掉重算
  */
 const MAX_TABLES = 1400;
+
+/** 沒有前後的字時，至少要幾分才有機會 */
+const lowestOf = (known: boolean): number =>
+  (known ? MIN_SCORE : MIN_SCORE_UNKNOWN) + CONTEXT_MARGIN - MAX_CONTEXT;
 
 /** 一次檢查用一個；快取不留到下一次 */
 export class SingleRuns {
   readonly #context: SinglesContext;
   readonly #limits: { fragments: number; tables: number };
   /** 字 → 與音節總表每個音節的距離；沒有讀音時是 null */
-  readonly #tables = new Map<string, Float64Array | null>();
+  #tables = new Map<string, Float64Array | null>();
+  /** 上一批的 #tables。滿了只丟這一批，常用的字會搬到新的一批，不必重算 */
+  #olderTables: ReadonlyMap<string, Float64Array | null> = new Map();
   /** 片段 → 聲音像的詞與分數，還沒算前後的字 */
   readonly #fragments = new Map<string, Scored[]>();
+  /** 字 → #alone 算出來的機率 */
+  readonly #chances = new Map<string, number>();
   /** 片段太多，後面的沒有比對 */
   skipped = false;
 
@@ -201,9 +214,16 @@ export class SingleRuns {
     const found: SoundAlike[] = [];
     for (let from = 0; from < chars.length; from++) {
       for (let to = from + MIN_CHARS; to <= Math.min(chars.length, from + MAX_CHARS); to++) {
-        const inside = known.slice(from, to);
-        if (!inside.includes(true)) continue;
-        const best = this.match(chars.slice(from, to), folded.slice(from, to), !inside.includes(false), [
+        // 先做便宜的判斷，大部分的片段到這裡就不必切出來比了
+        let apart = 0;
+        let knowns = 0;
+        for (let i = from; i < to; i++) {
+          apart += this.#alone(folded[i] ?? '');
+          if (known[i]) knowns++;
+        }
+        const all = knowns === to - from;
+        if (knowns === 0 || this.#spare(apart, all) <= 0) continue;
+        const best = this.match(chars.slice(from, to), folded.slice(from, to), all, [
           from > 0 ? neighbour(folded, from - 1) : outside[0],
           to < chars.length ? neighbour(folded, to) : outside[1],
         ]);
@@ -218,6 +238,16 @@ export class SingleRuns {
     return kept;
   }
 
+  /**
+   * 這兩個字看不出是不是借音：例句裡沒有這樣接過，聲音又有點像某個詞，但不到回報的門檻。越大越像，不像時是 null。
+   * 用 find 比對過的才知道。folded 是經過 searchText 的字
+   */
+  unread(a: string, b: string): number | null {
+    const scored = this.#fragments.get(a + b);
+    if (!scored?.length || adjacent(this.#context.singles, a, b)) return null;
+    return Math.max(...scored.map(({ score }) => score));
+  }
+
   /** 這幾個字合起來像哪個詞；folded 是經過 searchText 的字，known 是每個字都是詞目，around 是前後的字 */
   match(
     chars: readonly string[],
@@ -230,10 +260,7 @@ export class SingleRuns {
     if (singles.seen.has(key)) return null;
     const least = known ? MIN_SCORE : MIN_SCORE_UNKNOWN;
     const apart = folded.reduce((sum, char) => sum + this.#alone(char), 0);
-    /** 沒有前後的字時，至少要幾分才有機會 */
-    const lowest = least + CONTEXT_MARGIN - MAX_CONTEXT;
-    // 最常用的詞還能扣幾分：扣到 0 的不必比對聲音
-    const spare = singles.topWord - apart - lowest;
+    const spare = this.#spare(apart, known);
     if (spare <= 0) return null;
     let scored = this.#fragments.get(key);
     if (scored === undefined) {
@@ -242,7 +269,7 @@ export class SingleRuns {
         return null;
       }
       const limit = Math.min(MAX_DISTANCE * chars.length, spare / DISTANCE_WEIGHT);
-      scored = this.#compare(chars, apart, limit, lowest);
+      scored = this.#compare(chars, apart, limit, lowestOf(known));
       this.#fragments.set(key, scored);
     }
     if (scored.length === 0) return null;
@@ -269,13 +296,23 @@ export class SingleRuns {
     );
   }
 
+  /** 最常用的詞還能扣幾分：扣到 0 的不必比對聲音 */
+  #spare(apart: number, known: boolean): number {
+    return this.#context.singles.topWord - apart - lowestOf(known);
+  }
+
   /** 這個字單獨成詞的機率；也可能是單字借音，「我ㄟ」是「我＋的」，不是「母的」 */
   #alone(char: string): number {
-    const { singles, borrowed } = this.#context;
-    return (borrowed.targets.get(char) ?? []).reduce(
-      (best, { han }) => Math.max(best, singles.alone(han) - BORROWED_COST),
-      singles.alone(char),
-    );
+    let best = this.#chances.get(char);
+    if (best === undefined) {
+      const { singles, borrowed } = this.#context;
+      best = singles.alone(char);
+      for (const { han } of borrowed.targets.get(char) ?? []) {
+        best = Math.max(best, singles.alone(han) - BORROWED_COST);
+      }
+      this.#chances.set(char, best);
+    }
+    return best;
   }
 
   #compare(chars: readonly string[], apart: number, limit: number, least: number): Scored[] {
@@ -296,13 +333,24 @@ export class SingleRuns {
   #table(char: string): Float64Array | null {
     let table = this.#tables.get(char);
     if (table === undefined) {
+      table = this.#olderTables.get(char);
+      if (table !== undefined) this.#keep(char, table);
+    }
+    if (table === undefined) {
       const { hanzi, matcher } = this.#context;
       // 這裡的字多半本來就是正字，不把 ㄣ、ㄥ 讀成 ng：「紅毛城」的「毛城」會變成「眠床」
       const readings = [...hanzi.read(char, false), ...this.#context.usualReadings(char)];
       table = matcher.table(readings);
-      if (this.#tables.size >= this.#limits.tables) this.#tables.clear();
-      this.#tables.set(char, table);
+      this.#keep(char, table);
     }
     return table;
+  }
+
+  #keep(char: string, table: Float64Array | null): void {
+    if (this.#tables.size >= Math.ceil(this.#limits.tables / 2)) {
+      this.#olderTables = this.#tables;
+      this.#tables = new Map();
+    }
+    this.#tables.set(char, table);
   }
 }

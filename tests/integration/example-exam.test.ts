@@ -10,7 +10,7 @@ test('沒看過的例句換成借音寫法：第一個建議就是正字的句�
   const db = new DatabaseSync(inject('database'), { readOnly: true });
   const examples = db.prepare('SELECT han FROM example ORDER BY id').all() as { han: string }[];
   db.close();
-  const { spelled, rows, falseAlarms } = exampleExam(
+  const { spelled, rows, falseAlarms, unread } = exampleExam(
     readBuilt<LexiconFile>('lexicon.json'),
     readBuilt<PinyinFile>('hanzi-pinyin.json'),
     examples.map(({ han }) => han),
@@ -19,4 +19,7 @@ test('沒看過的例句換成借音寫法：第一個建議就是正字的句�
   expect(spelled[0]).toBeGreaterThanOrEqual(1052);
   expect(rows[0]).toBeGreaterThanOrEqual(173);
   expect(falseAlarms).toBeLessThanOrEqual(322);
+  // 請呼叫端自己查的：沒標出來的 370 句裡指到幾句，正字例句卻指到幾處
+  expect(unread[0]).toBeGreaterThanOrEqual(229);
+  expect(unread[1]).toBeLessThanOrEqual(1560);
 }, 60_000);

@@ -58,11 +58,23 @@ export interface Finding {
   occurrences: Occurrence[];
 }
 
+/** 工具看不出是不是借音的地方：只說在哪裡，不說像哪個詞 */
+export interface Unread {
+  found: string;
+  /** 聲音有多像某個詞，只用來排序 */
+  score: number;
+  /** 第一次出現的位置 */
+  cue: number | null;
+  line: number;
+}
+
 export interface CheckResult {
   /** 信心高的在前，同信心依第一次出現的位置 */
   findings: Finding[];
   /** 信心低於 minConfidence、沒有放進 findings 的處數 */
   belowMinimum: number;
+  /** minConfidence 是 low 的 taigi 模式才有；越可能是借音的越前面，不重複 */
+  unread: Unread[];
   /** 不同的片段太多，後面的沒有做聲音比對 */
   soundSkipped: boolean;
 }
@@ -94,7 +106,12 @@ export function checkText(lexicon: Lexicon, { lines }: ParsedText, options: Chec
   const checker = new Checker(lexicon, options);
   for (const line of lines) checker.check(line);
   const { belowMinimum, soundSkipped } = checker;
-  return { findings: checker.sorted(), belowMinimum, soundSkipped };
+  return {
+    findings: checker.sorted(),
+    belowMinimum,
+    unread: [...checker.unread.values()].sort((a, b) => b.score - a.score),
+    soundSkipped,
+  };
 }
 
 class Checker {
@@ -111,6 +128,7 @@ class Checker {
   #folded: { chars: readonly string[]; keys: readonly string[] } = { chars: [], keys: [] };
   #soundSkipped = false;
   belowMinimum = 0;
+  readonly unread = new Map<string, Unread>();
 
   constructor(lexicon: Lexicon, { mode, minConfidence, customTerms }: CheckOptions) {
     this.#lexicon = lexicon;
@@ -302,6 +320,8 @@ class Checker {
     const to = from + known.length;
     const borrowed = this.#lexicon.borrowed.read(written, from, to);
     const rest = known.map((k) => !k);
+    /** 已經回報過的字 */
+    const told = [...rest];
     for (const { from: start, to: end, hits } of this.#singles.find(
       line.chars.slice(from, to),
       folded.slice(from, to),
@@ -310,6 +330,7 @@ class Checker {
     )) {
       borrowed.fill(null, start, end);
       rest.fill(false, start, end);
+      told.fill(true, start, end);
       this.#report(line, from + start, end - start, {
         category: 'sound_guess',
         confidence: 'low',
@@ -323,14 +344,35 @@ class Checker {
     borrowed.forEach((reading, i) => {
       if (!reading) return;
       rest[i] = false;
+      told[i] = true;
       this.#reportBorrowed(line, from + i, reading.targets);
     });
+    if (this.#floor === RANK.low) this.#collectUnread(line, folded, from, told);
     for (let i = 0; i < rest.length; i++) {
       if (!rest[i]) continue;
       let end = i;
       while (rest[end]) end++;
       this.#checkUnknown(line, folded, from + i, from + end);
       i = end;
+    }
+  }
+
+  /** 沒有回報的字裡，連在一起看不出是不是借音的；接連幾個字都是的合成一段 */
+  #collectUnread(line: TextLine, folded: readonly string[], from: number, told: readonly boolean[]): void {
+    const pair = (i: number) =>
+      told[i] === false && told[i + 1] === false
+        ? this.#singles.unread(folded[from + i] ?? '', folded[from + i + 1] ?? '')
+        : null;
+    for (let i = 0; i < told.length; i++) {
+      let score = pair(i);
+      if (score === null) continue;
+      const start = i;
+      for (let next = pair(i + 1); next !== null; next = pair(i + 1)) {
+        score = Math.max(score, next);
+        i++;
+      }
+      const found = line.chars.slice(from + start, from + i + 2).join('');
+      if (!this.unread.has(found)) this.unread.set(found, { found, score, cue: line.cue, line: line.line });
     }
   }
 
