@@ -220,6 +220,89 @@ describe('用華語找台語', () => {
     const found = data.results.map((r: Result) => r.han);
     expect(found).toContain('便所');
     expect(found).toContain('佗位');
+    // 每一段輪流列，前三筆就看得到三段各怎麼說
+    expect(found.slice(0, 3)).toEqual(['便所', '佗位', '咧']);
+  });
+
+  test('一整句長的也拆開來找', async () => {
+    const { data } = await search('明天早上八點要去學校，記得帶便當', { scope: 'mandarin' });
+    const found = data.results.map((r: Result) => r.han);
+    for (const han of ['明仔早起', '會記得', '便當', '紮']) expect(found).toContain(han);
+  });
+
+  test('整句裡的程度副詞也找', async () => {
+    const top = async (query: string) =>
+      (await search(query, { scope: 'mandarin' })).data.results.map((r: Result) => r.han);
+    expect(await top('這件衣服太貴了，我買不起。')).toContain('傷');
+    expect(await top('他最喜歡吃魚')).toContain('上');
+  });
+
+  test.each(['guá m̄ tsai', 'Tse m̄ sī siánn-mih tuā tāi-tsì.', 'hello world how are you'])(
+    '一串拼音或英文不拆成字母，改提醒用查詞：%s',
+    async (query) => {
+      const { data } = await search(query, { scope: 'mandarin' });
+      expect(data.results).toEqual([]);
+      expect(data.meta.notice).toContain('已知拼音時請用 taigi_lookup');
+      expect(data.meta.notice).not.toContain('改用「');
+      expect(data.meta.notice).not.toContain('用字最像');
+    },
+  );
+
+  describe('沒有單一詞條可以對應的，附上辭典裡最像的例句', () => {
+    const LEAD = '用字最像的有這幾句，意思不一定相同';
+    /** 從提示裡讀出每一句：台語、拼音、華語、詞條編號 */
+    const quoted = (notice: string) =>
+      [...notice.matchAll(/\d\. (.+?)\u3000(.+?)（(.+?)）\u3000出自詞條「.+?」\S+\/su\/(\d+)\/ 。/gu)].map(
+        ([, han, tl, mandarin, id]) => ({ han, tl, mandarin, id: Number(id) }),
+      );
+
+    test.each([
+      ['我不知道', '阮毋知啦！'],
+      ['聽不懂', '我聽攏無！'],
+      ['再說一次', '你閣講一遍。'],
+      ['太貴了', '我嫌傷貴'],
+      ['好喝', '好啉'],
+    ])('「%s」→「%s」，結構化資料與文字版都有', async (query, expected) => {
+      const { data, text } = await search(query, { scope: 'mandarin' });
+      expect(data.meta.notice).toContain(LEAD);
+      expect(data.meta.notice).toContain(expected);
+      expect(text).toContain(expected);
+      expect(quoted(data.meta.notice)).toHaveLength(3);
+    });
+
+    test('台語、拼音、華語逐字照錄，連到那一句所在的詞條；長句列五句', async () => {
+      const whole = '他說他明天早上要去買菜，叫我不要等他。';
+      for (const query of ['我很累', '幾點了', '不要吵', '下雨了', whole]) {
+        const { data } = await search(query, { scope: 'mandarin' });
+        const sentences = quoted(data.meta.notice);
+        expect(sentences, query).toHaveLength(query === whole ? 5 : 3);
+        expect(new Set(sentences.map(({ han }) => han)).size, query).toBe(sentences.length);
+        for (const { id, ...sentence } of sentences) {
+          const { data: entry } = await call('taigi_lookup', { query: String(id) });
+          const examples = entry.results[0].senses.flatMap((s: { examples: unknown[] }) => s.examples);
+          expect(examples, `${query} ${sentence.han}`).toContainEqual(sentence);
+        }
+      }
+    });
+
+    test('查的就是一個詞時不附；翻頁、只查詞目時也不附', async () => {
+      for (const query of ['知道', '很快', '不好意思', '毋通', '你']) {
+        const { data } = await search(query, { scope: 'mandarin' });
+        expect(data.meta.notice, query).not.toContain(LEAD);
+      }
+      expect((await search('好喝', { scope: 'mandarin', offset: 10 })).data.meta.notice).not.toContain(LEAD);
+      expect((await search('好喝', { scope: 'headword' })).data.meta.notice).not.toContain(LEAD);
+    });
+
+    test('查不到詞條時，可能是借音字的提醒排在例句前面', async () => {
+      const { data } = await search('幼咪咪', { scope: 'mandarin' });
+      expect(data.results).toEqual([]);
+      const { notice } = data.meta;
+      expect(notice).toContain('taigi_sound_match');
+      expect(notice.indexOf('taigi_sound_match')).toBeLessThan(notice.indexOf(LEAD));
+      // 例句的華語翻譯裡沒有一樣的字的，就不附
+      expect((await search('哇災影', { scope: 'mandarin' })).data.meta.notice).not.toContain(LEAD);
+    });
   });
 
   test('單字可以搜尋', async () => {

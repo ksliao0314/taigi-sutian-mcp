@@ -79,10 +79,9 @@ const DEGREE_LONG = /^(?:真的|真|好|最|更)/;
 /** 不會是別的詞開頭的程度副詞：「很快」是「很」加「快」，「超車」不是「超」加「車」 */
 const DEGREE_SURE = /^(?:非常|有夠|有點兒|有點|十分|很|太)/;
 const TAIL = /(?:死了|極了|得很|一點兒|一點|一下|起來|了|的|著|嗎|呢|啊|呀|吧|啦|喔|哦)$/;
-/** 拆開來找時不單獨查的字 */
-const FILLER = /^[很真好太最更了的]$/;
-/** 拆開來找時，查詢最長幾個字 */
-const MAX_SPLIT = 12;
+/** 拆開來找時不單獨查的字。程度副詞要查：「太貴」的「太」是「傷」，不說的話會寫成別的 */
+const FILLER = /^[了的]$/;
+/** 拆開來找時，一段最長幾個字 */
 const MAX_PIECE = 6;
 
 /** 去掉「很」「真」「了」「一點」之類的字以後的說法，去得少的在前 */
@@ -105,10 +104,16 @@ export function isPlainer(query: string, alternative: string): boolean {
   return DEGREE_SURE.test(text) && text.replace(DEGREE_SURE, '').startsWith(alternative);
 }
 
+/** 拆開來找的單位：一個漢字算一個，連在一起的拼音、英文、數字整串算一個，不拆成字母 */
+const units = (query: string) =>
+  searchText(query)
+    .replace(/[\p{P}\p{S}\p{Z}\s]+/gu, '')
+    .match(/[\p{Script=Han}\p{Co}]|[^\p{Script=Han}\p{Co}]+/gu) ?? [];
+
 /** 可以拿去查的每一個片段，長的在前 */
 export function pieces(query: string): string[] {
-  const chars = [...searchText(query).replace(/[\p{P}\p{S}\p{Z}\s]+/gu, '')];
-  if (chars.length < 2 || chars.length > MAX_SPLIT) return [];
+  const chars = units(query);
+  if (chars.length < 2) return [];
   const out = new Set<string>();
   for (let n = Math.min(MAX_PIECE, chars.length - 1); n >= 1; n--) {
     for (let i = 0; i + n <= chars.length; i++) out.add(chars.slice(i, i + n).join(''));
@@ -116,9 +121,9 @@ export function pieces(query: string): string[] {
   return [...out].filter((piece) => !FILLER.test(piece));
 }
 
-/** 用查得到的片段把查詢拆開：段數最少的拆法，查不到的字略過。全是單字時不算，那只是逐字查 */
+/** 用查得到的片段把查詢拆開：段數最少的拆法，查不到的字略過。全是單字時不算，那可能是人名或借音字（趴趴走） */
 export function split(query: string, known: ReadonlySet<string>): string[] {
-  const chars = [...searchText(query).replace(/[\p{P}\p{S}\p{Z}\s]+/gu, '')];
+  const chars = units(query);
   /** 每個起點：略過的字數、段數、這一段多長（0 是略過這個字） */
   const best: { skipped: number; parts: number; length: number }[] = [];
   best[chars.length] = { skipped: 0, parts: 0, length: 0 };

@@ -299,6 +299,31 @@ describe('讀取列數上限', () => {
     expect(most.rows).toBeLessThanOrEqual(3_000);
   });
 
+  test('搜尋：最費力的長句', async () => {
+    // 把最常見的字組、對應最多詞條的華語詞接成 50 個字（查詢長度的上限）
+    const common = all(
+      "SELECT gram AS text FROM gram_common WHERE field = 'exm' ORDER BY entries DESC LIMIT 400",
+    );
+    const words = all(
+      'SELECT term_key AS text FROM mandarin_term WHERE length(term_key) <= 2 GROUP BY 1 ORDER BY count(*) DESC LIMIT 400',
+    );
+    let most = { rows: 0, query: '' };
+    for (const pool of [common, words]) {
+      for (let from = 0; from < pool.length; from += 16) {
+        const texts = [...pool.slice(from), ...pool].slice(0, 50).map((r) => String(r.text));
+        for (const mark of ['', '，']) {
+          const query = [...texts.join(mark)].slice(0, 50).join('');
+          runner.reset();
+          await store.search({ ...ALL, query, limit: 50 });
+          if (runner.rows > most.rows) most = { rows: runner.rows, query };
+          expect(runner.roundTrips).toBeLessThanOrEqual(5);
+        }
+      }
+    }
+    console.info(`長句讀取最多：「${most.query}」${most.rows} 列`);
+    expect(most.rows).toBeLessThanOrEqual(3_000);
+  });
+
   test('找例句：不論查什麼，都只看最少見的那個字組出現的詞條', () => {
     // 沒有找到的時候才會全部看完：索引的每一列，加上那些詞條的每一句例句（索引與原文各一列）
     const [worst] = all(`SELECT p.gram, count(*) + 2 * sum(
