@@ -104,9 +104,15 @@ export function isPlainer(query: string, alternative: string): boolean {
   return DEGREE_SURE.test(text) && text.replace(DEGREE_SURE, '').startsWith(alternative);
 }
 
+/** 拆開來找的單位：一個漢字算一個，連在一起的拼音、英文、數字整串算一個，不拆成字母 */
+const units = (query: string) =>
+  searchText(query)
+    .replace(/[\p{P}\p{S}\p{Z}\s]+/gu, '')
+    .match(/[\p{Script=Han}\p{Co}]|[^\p{Script=Han}\p{Co}]+/gu) ?? [];
+
 /** 可以拿去查的每一個片段，長的在前 */
 export function pieces(query: string): string[] {
-  const chars = [...searchText(query).replace(/[\p{P}\p{S}\p{Z}\s]+/gu, '')];
+  const chars = units(query);
   if (chars.length < 2) return [];
   const out = new Set<string>();
   for (let n = Math.min(MAX_PIECE, chars.length - 1); n >= 1; n--) {
@@ -117,7 +123,7 @@ export function pieces(query: string): string[] {
 
 /** 用查得到的片段把查詢拆開：段數最少的拆法，查不到的字略過。全是單字時不算，那可能是人名或借音字（趴趴走） */
 export function split(query: string, known: ReadonlySet<string>): string[] {
-  const chars = [...searchText(query).replace(/[\p{P}\p{S}\p{Z}\s]+/gu, '')];
+  const chars = units(query);
   /** 每個起點：略過的字數、段數、這一段多長（0 是略過這個字） */
   const best: { skipped: number; parts: number; length: number }[] = [];
   best[chars.length] = { skipped: 0, parts: 0, length: 0 };

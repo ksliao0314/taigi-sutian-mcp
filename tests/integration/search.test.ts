@@ -237,6 +237,17 @@ describe('用華語找台語', () => {
     expect(await top('他最喜歡吃魚')).toContain('上');
   });
 
+  test.each(['guá m̄ tsai', 'Tse m̄ sī siánn-mih tuā tāi-tsì.', 'hello world how are you'])(
+    '一串拼音或英文不拆成字母，改提醒用查詞：%s',
+    async (query) => {
+      const { data } = await search(query, { scope: 'mandarin' });
+      expect(data.results).toEqual([]);
+      expect(data.meta.notice).toContain('已知拼音時請用 taigi_lookup');
+      expect(data.meta.notice).not.toContain('改用「');
+      expect(data.meta.notice).not.toContain('用字最像');
+    },
+  );
+
   describe('沒有單一詞條可以對應的，附上辭典裡最像的例句', () => {
     const LEAD = '用字最像的有這幾句，意思不一定相同';
     /** 從提示裡讀出每一句：台語、拼音、華語、詞條編號 */

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { isDefinedAs } from '../../src/core/mandarin.ts';
+import { isDefinedAs, pieces, split } from '../../src/core/mandarin.ts';
 
 test.each([
   ['不可以、不要。', '不要', true],
@@ -9,4 +9,17 @@ test.each([
   ['形容人很客氣。', '客氣', false],
 ])('釋義「%s」是不是就在說「%s」：%s', (definition, term, expected) => {
   expect(isDefinedAs(definition, term)).toBe(expected);
+});
+
+test('拆開來找：拼音與英文整串算一段，不拆成字母', () => {
+  expect(pieces('guá m̄ tsai')).toEqual([]);
+  expect(split('guá m̄ tsai', new Set(['uá', 'tsa', 'm̄']))).toEqual([]);
+  expect(pieces('買3C產品')).toContain('3c產品');
+  expect(pieces('買3C產品')).not.toContain('3');
+  expect(split('我想唱KTV', new Set(['我', '想', '唱', 'ktv', 'k', 't', 'v']))).toEqual([
+    '我',
+    '想',
+    '唱',
+    'ktv',
+  ]);
 });

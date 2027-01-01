@@ -11,7 +11,9 @@ const REPEATED = 0.3;
 /** 查詢裡的每個二字組有多少見：越少見越能代表這句話在說什麼。common 是常見的字組在幾個詞條的例句翻譯裡出現 */
 export function gramWeights(query: string, common: ReadonlyMap<string, number>): Map<string, number> {
   const weight = (gram: string) => Math.log(ENTRIES / (common.get(`exm ${gram}`) ?? RARE));
-  return new Map([...bigrams(searchText(query))].map((gram) => [gram, weight(gram)]));
+  // 只看有漢字的：拿拼音或英文的字母去比，挑出來的句子沒有關係
+  const grams = [...bigrams(searchText(query))].filter((gram) => /\p{Script=Han}/u.test(gram));
+  return new Map(grams.map((gram) => [gram, weight(gram)]));
 }
 
 /** 依序挑出最像的幾句：同樣的字組越多、越少見的越前面，一樣時挑短的。台語完全相同的只列一次 */
