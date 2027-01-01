@@ -79,6 +79,27 @@ describe('看前後的字判斷', () => {
     expect(check('伊是不是欲來').find((f) => f.found === '是不是')?.suggestions[0]?.han).toBe('是毋是');
   });
 
+  test.each([
+    ['伊每天攏真早起來', '每天', ['逐工', '逐日', '每日']],
+    ['這不行啦', '不行', ['袂使', '袂使得', '袂當']],
+    ['伊不小心跋倒', '不小心', ['無細膩', '生狂', '無張持']],
+    ['伊正在食飯', '正在', ['當咧', '咧', '佇']],
+    // 例句「伊處罰」不是「伊處」
+    ['去他處揣頭路', '他處', ['別位', '別搭']],
+  ])('辭典有詞條的，自己拼的寫法不能排在前面：%s', (text, found, wanted) => {
+    const finding = check(text).find((f) => f.found === found);
+    expect(finding?.suggestions.map(({ han }) => han)).toEqual(wanted);
+  });
+
+  test('辭典有詞條、拼的寫法例句也有但比較少用，排在後面；例句更常用的排在前面', () => {
+    const wordings = (text: string, found: string) =>
+      check(text)
+        .find((f) => f.found === found)
+        ?.suggestions.map(({ han }) => han);
+    expect(wordings('這沒用啦', '沒用')).toEqual(['下痟', '無用']);
+    expect(wordings('伊的錢較多', '較多')?.[0]).toBe('較濟');
+  });
+
   test('不是漢字的俗寫也認得', () => {
     expect(firsts('這是我ㄟ冊')).toEqual({ ㄟ: '的' });
   });

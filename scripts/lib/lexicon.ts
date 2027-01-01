@@ -2,11 +2,13 @@
 
 import { splitWords } from '../../src/core/annotate.ts';
 import { context, neighbour } from '../../src/core/borrowed.ts';
+import { MAX_SUGGESTIONS } from '../../src/core/check.ts';
 import type { ExtendedFile, RawExtended } from '../../src/core/extended.ts';
 import { HanziReader, type PinyinFile } from '../../src/core/hanzi.ts';
 import { EDGE, Lexicon, type LexiconFile, READING_KINDS, type VariantType } from '../../src/core/lexicon.ts';
 import { queryRime, type SoundsFile, wordRime } from '../../src/core/likeness.ts';
 import { LongestMatch } from '../../src/core/longest.ts';
+import { occursIn } from '../../src/core/phrase.ts';
 import { MAX_CHARS, MIN_CHARS, packAround, SingleRuns } from '../../src/core/singles.ts';
 import { searchKey, searchText } from '../../src/core/text.ts';
 import { keyTonal, parseWord } from '../../src/core/tl.ts';
@@ -68,6 +70,7 @@ export function buildLexicon(
       .filter((t) => t.kind === 'gloss' && t.dialects > 0)
       .map((t) => [t.key, t.entryId, t.dialects]),
     usage: usageOrder(terms),
+    spoken: [],
     syllables: [...syllables.keys()],
     types: Object.keys(TYPE_RANK),
     entries,
@@ -97,7 +100,36 @@ export function buildLexicon(
   file.borrowed = borrowedChars(file, pinyin, moe.examples);
   // 要用到上一行算好的「每個字在例句裡出現幾次」
   file.singles = singleWords(file, pinyin, moe.examples);
+  file.spoken = spokenPhrases(new Lexicon(file, pinyin), terms, moe.examples);
   return file;
+}
+
+/**
+ * 辭典有對應詞條的華語詞，換掉借義的字也拼得出一個寫法（每天 → 每工），哪一個才是平常講的：
+ * 看例句的華語寫這個詞時，台語那一句用哪一個。「每天」的例句有 35 句用「逐工」，1 句用「每工」。
+ * 拼出來的寫法比列出來的每個詞條都常用，才排在前面；例句沒有這樣講的不收，檢查時就不列。
+ */
+export function spokenPhrases(
+  lexicon: Lexicon,
+  terms: readonly Pick<MandarinTerm, 'key'>[],
+  examples: readonly Pick<ExampleRow, 'han' | 'mandarin'>[],
+): LexiconFile['spoken'] {
+  const spoken: LexiconFile['spoken'] = [];
+  for (const key of new Set(terms.map((t) => t.key))) {
+    const chars = [...key];
+    const entries = lexicon.byMandarin(key).slice(0, MAX_SUGGESTIONS);
+    // 本身也是台語詞目的（要點），檢查時不當成華語詞
+    if (chars.length < 2 || entries.length === 0 || lexicon.byHan(key).length > 0) continue;
+    const phrase = lexicon.borrowed.phrase(chars, 0, chars.length);
+    if (!phrase) continue;
+    const sentences = examples.filter(({ mandarin }) => searchText(mandarin).includes(key));
+    const times = (han: string) =>
+      sentences.filter((e) => e.han.includes(han) && occursIn(lexicon, e.han, han)).length;
+    const written = times(phrase.han);
+    const own = Math.max(...entries.map((owner) => times(lexicon.entry(owner).han)));
+    if (written > 0) spoken.push([key, written > own ? 1 : 0]);
+  }
+  return spoken.sort(([a], [b]) => (a < b ? -1 : 1));
 }
 
 /** 順序照例句調整過的華語詞：對應華語的詞條（含例句補進來的）依序列出，其他的華語詞記憶體裡自己排 */

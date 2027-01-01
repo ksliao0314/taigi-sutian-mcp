@@ -337,7 +337,7 @@ describe('信心低的建議附上辭典釋義', () => {
 });
 
 test('建議只換了其中一個字時，讀音與釋義寫明是哪個字的', async () => {
-  const { data, text } = await call('taigi_check_text', { text: '伊每天攏真早起來', mode: 'taigi' });
-  expect(text).toContain('每天 → 每工（工 kang〔白讀〕）');
-  expect(data.findings[0].note).toContain('辭典釋義　工：');
+  const { data, text } = await call('taigi_check_text', { text: '伊是不是欲來', mode: 'taigi' });
+  expect(text).toContain('是不是 → 是毋是（毋 m̄）');
+  expect(data.findings[0].note).toContain('辭典釋義　毋：');
 });

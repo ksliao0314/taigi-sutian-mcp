@@ -146,7 +146,7 @@ const MAX_DEFINITION_CHARS = 60;
 function meanings(lexicon: Lexicon, suggestions: readonly Suggestion[]): string | null {
   const listed = suggestions.flatMap(({ parts: [part, ...rest] }) => {
     if (!part || rest.length > 0) return [];
-    // 建議可能只換了其中一個字（每天 → 每工），釋義是那個詞條的（工）
+    // 建議可能只換了其中一個字（是不是 → 是毋是），釋義是那個詞條的（毋）
     const han = stripHanMarks(lexicon.entry(part.owner).han);
     let text = '';
     for (const definition of lexicon.definitions(part.owner)) {
@@ -160,7 +160,7 @@ function meanings(lexicon: Lexicon, suggestions: readonly Suggestion[]): string 
 
 function formatSuggestion(lexicon: Lexicon, { han, parts }: Suggestion): string {
   const words = parts.map(({ owner }) => stripHanMarks(lexicon.entry(owner).han));
-  // 只換了其中幾個字的（每天 → 每工），讀音只有那幾個字的，所以寫明是哪個字
+  // 只換了其中幾個字的（是不是 → 是毋是），讀音只有那幾個字的，所以寫明是哪個字
   const partial = [...words.join('')].length < [...han].length;
   const reading = parts
     .map(

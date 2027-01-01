@@ -85,6 +85,11 @@ export interface LexiconFile {
   /** 順序照辭典例句調整過的華語詞 → 詞條編號，依序（和用華語找台語的第 1、8 層相同） */
   usage: [mandarin: string, entryIds: number[]][];
   /**
+   * 辭典有對應詞條的華語詞，換掉借義的字拼出來的寫法（是不是 → 是毋是）例句也這樣講的。
+   * first 是 1：例句裡比那些詞條還常用。不在這裡的是例句沒講過的
+   */
+  spoken: [mandarin: string, first: 0 | 1][];
+  /**
    * 華語裡夾台語時找得出來的其他寫法：教育部的異用字（type 是 null），和把單字對照表的字換回去的寫法。
    * 一般華語文字會出現的已經去掉；sure 是 0 的只給低信心
    */
@@ -204,6 +209,9 @@ export class Lexicon {
   readonly #hanVariants = lazy(() => this.#ordered(this.#index((e) => e[8], searchKey)));
   /** 順序等 byMandarin 用到那個詞才排 */
   readonly #glosses = lazy(() => this.#index((e) => e[6], searchText));
+  readonly #spoken = lazy(
+    (): ReadonlyMap<string, boolean> => new Map(this.#file.spoken.map(([key, first]) => [key, first === 1])),
+  );
   readonly #usual = lazy(
     (): ReadonlyMap<string, readonly [entryId: number, reading: number]> =>
       new Map(this.#file.usual.map(([key, entryId, reading]) => [key, [entryId, reading]])),
@@ -441,6 +449,11 @@ export class Lexicon {
   /** 教育部收錄的異用字相同的詞條位置 */
   byHanVariant(han: string): readonly number[] {
     return this.#hanVariants().get(searchKey(han)) ?? [];
+  }
+
+  /** 換掉借義的字拼出來的寫法，要不要排在辭典的詞條前面；例句沒有這樣講的是 undefined */
+  spokenFirst(term: string): boolean | undefined {
+    return this.#spoken().get(searchText(term));
   }
 
   /**

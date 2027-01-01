@@ -73,7 +73,7 @@ export const MAX_OCCURRENCES = 20;
 /** 前後文各取幾個字 */
 const CONTEXT = 15;
 /** 對照表以外的各層最多給幾個建議 */
-const MAX_SUGGESTIONS = 3;
+export const MAX_SUGGESTIONS = 3;
 const SOUND_MAX_CHARS = 4;
 const SOUND_MAX_DISTANCE = 0.35;
 const SOUND_MEDIUM = 0.15;
@@ -467,8 +467,12 @@ class Checker {
     const suggestions = this.#mandarin(folded, at, length);
     const phrase = length > 1 ? this.#lexicon.borrowed.phrase(folded, at, at + length) : null;
     if (phrase && !suggestions.some(({ han }) => han === phrase.han)) {
+      // 辭典有詞條的，拼出來的寫法要例句也這樣講才列：「每天」是「逐工」，不是「每工」
+      const first =
+        suggestions.length === 0 || this.#lexicon.spokenFirst(folded.slice(at, at + length).join(''));
       const parts = phrase.targets.map(({ entryId, tl }) => this.#part(entryId, tl));
-      suggestions.unshift({ han: phrase.han, parts });
+      if (first) suggestions.unshift({ han: phrase.han, parts });
+      else if (first === false) suggestions.push({ han: phrase.han, parts });
       suggestions.splice(MAX_SUGGESTIONS);
     }
     this.#report(line, at, length, {

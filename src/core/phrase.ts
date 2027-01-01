@@ -4,6 +4,7 @@
  */
 import { type AnnotatedWord, annotateHan, splitLine, wordFrequency } from './annotate.ts';
 import type { Lexicon } from './lexicon.ts';
+import { timesIn } from './singles.ts';
 import { bareText } from './sound.ts';
 import { searchText } from './text.ts';
 
@@ -12,13 +13,18 @@ import { searchText } from './text.ts';
  * 對照表的 494 個借音寫法，在這個門檻下只有 1% 分不出來（docs/12-optimization.md）
  */
 const COMMON_ALONE = 300;
+/**
+ * 不常單獨使用的單字，跟旁邊的詞在例句裡接過這麼多次也算：「每一工」的「每」只出現 17 次，11 次後面是「一」。
+ * 4,862 個借音寫法連同前後一個字，這個門檻一個都不會放行（docs/12-optimization.md）
+ */
+const MET = 3;
 
 export interface Phrase {
   /** 去掉標點與空白的寫法 */
   text: string;
   /** 拆開來的詞，查不到的字不列 */
   words: AnnotatedWord[];
-  /** 每個詞辭典都有收，而且拆出來的單字都是平常單獨使用的 */
+  /** 每個詞辭典都有收，而且拆出來的單字都是平常單獨使用的，或例句裡就這樣跟旁邊的詞接 */
   plain: boolean;
 }
 
@@ -30,9 +36,19 @@ export function splitPhrase(lexicon: Lexicon, query: string): Phrase | null {
   const parts = lines[0] ?? [];
   if (parts.length < 2) return null;
   const words = parts.filter((part) => typeof part !== 'string');
-  const common = ({ han }: AnnotatedWord) =>
-    [...han].length > 1 || wordFrequency(lexicon, searchText(han)) >= COMMON_ALONE;
-  return { text, words, plain: unknown.length === 0 && words.every(common) };
+  const keys = words.map(({ han }) => searchText(han));
+  const common = (key: string) => [...key].length > 1 || wordFrequency(lexicon, key) >= COMMON_ALONE;
+  const met = (left: string | undefined, right: string | undefined) =>
+    left === undefined || right === undefined || haveMet(lexicon, left, right);
+  const plain = keys.every((key, i) => common(key) || (met(keys[i - 1], key) && met(key, keys[i + 1])));
+  return { text, words, plain: unknown.length === 0 && plain };
+}
+
+/** 例句裡這兩個詞前後接在一起過，而且不是偶然一兩次 */
+function haveMet({ singles }: Lexicon, left: string, right: string): boolean {
+  const after = timesIn(singles.around(left)?.after ?? '', [...right][0] ?? '');
+  const before = timesIn(singles.around(right)?.before ?? '', [...left].at(-1) ?? '');
+  return Math.min(after, before) >= MET;
 }
 
 /** 表示否定的字。後面接什麼詞用哪一個，是固定的搭配 */

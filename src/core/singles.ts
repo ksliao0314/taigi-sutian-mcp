@@ -44,7 +44,7 @@ export function packAround(
 }
 
 /** 這個字在「我12你」這種寫法裡的次數。直接在字串裡找，不展開：展開的話，一份字幕要多佔十幾 MB */
-function timesIn(packed: string, char: string): number {
+export function timesIn(packed: string, char: string): number {
   const at = packed.indexOf(char);
   return at < 0 ? 0 : Number.parseInt(packed.slice(at + char.length, at + char.length + 6), 10) || 1;
 }

@@ -225,6 +225,15 @@ describe('查無結果不是錯誤', () => {
     expect((await lookup('我袂去')).data.meta.notice).not.toContain('教育部辭典收的是');
   });
 
+  test.each(['每一工', '每一頓', '每一間'])(
+    '「%s」：「每」很少用，但例句裡常常接「一」，不能說查不到',
+    async (query) => {
+      const { notice } = (await lookup(query)).data.meta;
+      expect(notice).toContain('意思相符就可以這樣寫');
+      expect(notice).not.toContain('不要自己造一個寫法');
+    },
+  );
+
   test.each(['母湯按', '細漢仔湯', '安捏講', '歹謝喔'])('「%s」不會被當成寫法沒有問題', async (query) => {
     expect((await lookup(query)).data.meta.notice).not.toContain('意思相');
   });
