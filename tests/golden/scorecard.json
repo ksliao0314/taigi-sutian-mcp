@@ -810,14 +810,16 @@
   }
  },
  "timing": {
-  "sound": 1437,
-  "check": 704
+  "sound": 671,
+  "check": 194,
+  "machine": 284
  },
  "start": {
   "low": 191,
   "timing": {
-   "sound": 1323,
-   "check": 644
+   "sound": 671,
+   "check": 194,
+   "machine": 284
   }
  }
 }

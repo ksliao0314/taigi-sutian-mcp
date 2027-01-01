@@ -135,34 +135,57 @@ function codaCost(q: string, t: string, mandarin: boolean): number {
   return 0.8;
 }
 
-/** 不含聲調的距離。完全相同為 0，完全不像約 2。 */
-export function baseDistance(q: QuerySyllable, t: Syllable, mandarin: boolean): number {
-  const table = mandarin ? INITIAL_COST_MANDARIN : INITIAL_COST;
-  let initial = q.initial === t.initial ? 0 : (table.get(q.initial)?.get(t.initial) ?? 1);
-  let rime: number;
+/** 聲母的代價 */
+export function initialDistance(q: string, t: string, mandarin: boolean): number {
+  if (q === t) return 0;
+  return (mandarin ? INITIAL_COST_MANDARIN : INITIAL_COST).get(q)?.get(t) ?? 1;
+}
+
+/** m̄ ≈ 母 mu：韻母這樣對上、詞又沒有聲母時，聲母不算 */
+export function initialDropped(q: QuerySyllable, t: Rime & Pick<Syllable, 'initial'>): boolean {
+  return (
+    t.vowel === 'm' &&
+    t.initial === '' &&
+    (q.initial === 'm' || q.initial === 'b') &&
+    (q.vowel === 'u' || q.vowel === 'oo' || q.vowel === 'o') &&
+    q.coda === ''
+  );
+}
+
+type Rime = Pick<Syllable, 'vowel' | 'nasal' | 'coda'>;
+
+/** 韻母的代價，只看母音、鼻化與韻尾 */
+export function rimeDistance(q: QuerySyllable, t: Rime, mandarin: boolean): number {
   if (t.vowel === 'm' || t.vowel === 'ng') {
-    if (q.vowel === t.vowel && q.coda === t.coda) rime = 0;
+    if (q.vowel === t.vowel && q.coda === t.coda) return 0;
     // thng ≈ 湯 tang、疼 teng
-    else if (t.vowel === 'ng' && (q.coda === 'ng' || q.coda === 'n')) rime = 0.3;
+    if (t.vowel === 'ng' && (q.coda === 'ng' || q.coda === 'n')) return 0.3;
     // m̄ ≈ 母 mu
-    else if (t.vowel === 'm' && (q.vowel === 'u' || q.vowel === 'oo' || q.vowel === 'o') && q.coda === '') {
-      rime = 0.3;
-      if ((q.initial === 'm' || q.initial === 'b') && t.initial === '') initial = 0;
-    } else rime = 1.2;
-  } else if (q.vowel === 'm' || q.vowel === 'ng') {
-    rime = 1.2;
-  } else {
-    rime = vowelCost(q.vowel, t.vowel);
-    const nasalWrittenAsCoda =
-      (t.nasal && !q.nasal && isNasalCoda(q.coda) && t.coda === '') ||
-      (q.nasal && !t.nasal && isNasalCoda(t.coda) && q.coda === '');
-    if (nasalWrittenAsCoda) rime += 0.25;
-    else {
-      if (q.nasal !== t.nasal) rime += mandarin ? 0.1 : 0.15;
-      rime += codaCost(q.coda, t.coda, mandarin);
+    if (t.vowel === 'm' && (q.vowel === 'u' || q.vowel === 'oo' || q.vowel === 'o') && q.coda === '') {
+      return 0.3;
     }
+    return 1.2;
   }
-  return initial + rime + q.penalty;
+  if (q.vowel === 'm' || q.vowel === 'ng') return 1.2;
+  let rime = vowelCost(q.vowel, t.vowel);
+  const nasalWrittenAsCoda =
+    (t.nasal && !q.nasal && isNasalCoda(q.coda) && t.coda === '') ||
+    (q.nasal && !t.nasal && isNasalCoda(t.coda) && q.coda === '');
+  if (nasalWrittenAsCoda) rime += 0.25;
+  else {
+    if (q.nasal !== t.nasal) rime += mandarin ? 0.1 : 0.15;
+    rime += codaCost(q.coda, t.coda, mandarin);
+  }
+  return rime;
+}
+
+/**
+ * 不含聲調的距離。完全相同為 0，完全不像約 2。
+ * 聲母與韻母分開算再相加，所以整張音節表可以各算一次就好（match.ts 的 prepare）。
+ */
+export function baseDistance(q: QuerySyllable, t: Syllable, mandarin: boolean): number {
+  const initial = initialDropped(q, t) ? 0 : initialDistance(q.initial, t.initial, mandarin);
+  return initial + rimeDistance(q, t, mandarin) + q.penalty;
 }
 
 /** 本調 → 連讀變調後可能的調（docs/03-romanization.md 第 9 節） */

@@ -138,6 +138,7 @@ function print({ scores, timing }: ReturnType<typeof measure>): void {
   console.log('\n時間（毫秒，只比較前後）');
   row('以音找字', String(timing.sound));
   row('整段檢查', String(timing.check));
+  row('固定的一段運算（這台機器現在多快）', String(timing.machine));
 }
 
 function printFailures(failures: Record<string, Failure[]>): void {
@@ -187,6 +188,12 @@ interface Baseline {
   start: { low: number; timing: Timing };
 }
 type Timing = ReturnType<Scorecard['timing']>;
+
+/** 時間是開始前的百分之幾。開始前也量了機器快慢（machine）的話，先把這台機器現在比當時快或慢換算掉 */
+function percent(now: Timing, start: Partial<Timing>, key: 'sound' | 'check'): number {
+  const speed = start.machine && now.machine ? start.machine / now.machine : 1;
+  return Math.round((100 * now[key] * speed) / (start[key] ?? now[key]));
+}
 
 /** 照 docs/12-optimization.md 第 5 節，不收的理由；沒有理由就可以收（完整的測試另外跑） */
 function objections(
@@ -240,8 +247,8 @@ function objections(
     }
   }
   for (const key of ['sound', 'check'] as const) {
-    const percent = Math.round((100 * timing[key]) / start.timing[key]);
-    if (percent > 120) out.push(`${key} 的時間是開始前的 ${percent}%，上限 120%`);
+    const share = percent(timing, start.timing, key);
+    if (share > 120) out.push(`${key} 的時間是開始前的 ${share}%，上限 120%`);
   }
   return out;
 }
@@ -266,8 +273,9 @@ function main(args: readonly string[]): void {
     const list = [...changes(old.scores as unknown as Json, scores as unknown as Json)];
     console.log(`\n和基線比較：${list.length > 0 ? `${list.length} 項不同` : '完全相同'}`);
     for (const line of list) console.log(`  ${line}`);
-    const ratio = (key: keyof Timing) => `${Math.round((100 * timing[key]) / old.start.timing[key])}%`;
-    console.log(`時間是這一輪開始前的：以音找字 ${ratio('sound')}、整段檢查 ${ratio('check')}`);
+    const ratio = (key: 'sound' | 'check') => `${percent(timing, old.start.timing, key)}%`;
+    const adjusted = old.start.timing.machine ? '（已依這台機器當下的快慢換算）' : '';
+    console.log(`時間是這一輪開始前的：以音找字 ${ratio('sound')}、整段檢查 ${ratio('check')}${adjusted}`);
     const against = objections(result, old);
     console.log(
       against.length > 0 ? `不收：\n  ${against.join('\n  ')}` : '成績單這一關可以收，接著跑完整的測試',
