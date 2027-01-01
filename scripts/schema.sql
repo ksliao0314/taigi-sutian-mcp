@@ -126,6 +126,7 @@ CREATE TABLE mandarin_term (
   entry_id      INTEGER NOT NULL REFERENCES entry(id),
   kind          TEXT NOT NULL CHECK (kind IN ('gloss', 'common', 'usage', 'def', 'local', 'char')),
   dialects      INTEGER NOT NULL, -- 「詞彙比較」的十個腔調裡有幾個這樣說，沒有調查到是 0
+  example_id    INTEGER REFERENCES example(id), -- 只有 usage 有：佐證的例句裡最短的一句，搜尋結果拿它當依據
   PRIMARY KEY (term_key, seq)
 ) WITHOUT ROWID;
 

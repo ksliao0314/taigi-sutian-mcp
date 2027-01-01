@@ -36,7 +36,7 @@ import { buildExtended, buildLexicon } from './lib/lexicon.ts';
 import { examplePhrases } from './lib/phrases.ts';
 import { buildPinyinTable } from './lib/pinyin.ts';
 import { writeSite } from './lib/site.ts';
-import { buildMandarinTerms, type MandarinTerm } from './lib/terms.ts';
+import { buildMandarinTerms, type MandarinTerm, usageExamples } from './lib/terms.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SOURCES = join(ROOT, 'data/sources');
@@ -246,8 +246,9 @@ function writeDatabase(
         spoken(key, i + 1, w.term, w.han, w.tl, w.dialects, Number(w.isHeadword));
       });
   }
-  const mandarin = inserter('mandarin_term', 5);
-  for (const t of terms) mandarin(t.key, t.seq, t.entryId, t.kind, t.dialects);
+  const mandarin = inserter('mandarin_term', 6);
+  const shown = usageExamples(moe, terms);
+  for (const t of terms) mandarin(t.key, t.seq, t.entryId, t.kind, t.dialects, shown.get(t) ?? null);
   const phrase = inserter('example_phrase', 4);
   for (const p of examplePhrases(moe, terms)) phrase(p.key, p.han, p.times, p.sentences);
   const spelling = inserter('variant', 7);

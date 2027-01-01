@@ -171,8 +171,9 @@ const isPosting = (row: SqlRow): Posting => ({ id: Number(row.id), ord: Number(r
 
 /** 華語詞完全相同的詞條 */
 const termStatement = (terms: readonly string[], rows: number): Statement => ({
-  sql: `SELECT m.term_key AS term, m.seq AS ord, m.entry_id AS id, m.kind AS kind
-        FROM json_each(?1) j CROSS JOIN mandarin_term m ON m.term_key = j.value AND m.seq <= ?2`,
+  sql: `SELECT m.term_key AS term, m.seq AS ord, m.entry_id AS id, m.kind AS kind, x.mandarin AS said
+        FROM json_each(?1) j CROSS JOIN mandarin_term m ON m.term_key = j.value AND m.seq <= ?2
+        LEFT JOIN example x ON x.id = m.example_id`,
   params: [JSON.stringify(terms), rows],
 });
 
@@ -197,6 +198,8 @@ interface Ranked {
   field: Field;
   /** 用來找到它的說法和查詢不同時才有 */
   term?: string | undefined;
+  /** 照例句的用法找到的：佐證的例句的華語翻譯 */
+  said?: string | undefined;
   shared?: SearchHit;
 }
 
@@ -327,8 +330,8 @@ export class SqlDictStore implements DictStore {
       },
     );
     const own = searchText(trimmed);
-    for (const { id, ord, kind, term } of terms) {
-      if (term === own) offer(id, { ord, tier: EXACT_TIER[kind], field: FIELD_OF_KIND[kind] });
+    for (const { id, ord, kind, term, said } of terms) {
+      if (term === own) offer(id, { ord, tier: EXACT_TIER[kind], field: FIELD_OF_KIND[kind], said });
     }
     for (const { id, ord } of names) offer(id, { ord, tier: EXACT_TIER.han, field: 'han' });
     const { shared, words } = extendedHits(
@@ -350,9 +353,9 @@ export class SqlDictStore implements DictStore {
       // 學科術語有這個詞，就不再換別的說法找
     } else if (best.size === 0) {
       const found = alternatives.find((t) => terms.some((row) => row.term === t)) ?? alternatives.at(-1);
-      for (const { id, ord, kind, term } of terms) {
+      for (const { id, ord, kind, term, said } of terms) {
         const tier = kind === 'char' ? EXACT_TIER.char : SIMPLER_TIER;
-        if (term === found) offer(id, { ord, tier, field: FIELD_OF_KIND[kind], term });
+        if (term === found) offer(id, { ord, tier, field: FIELD_OF_KIND[kind], term, said });
       }
       if (found) relaxed = [found];
     } else if (![...best.values()].some(({ tier }) => tier <= EXACT_TIER.term)) {
@@ -363,7 +366,8 @@ export class SqlDictStore implements DictStore {
       );
       for (const row of terms) {
         if (row.term !== found || !direct(row)) continue;
-        offer(row.id, { ord: row.ord, tier: SIMPLER_TIER, field: FIELD_OF_KIND[row.kind], term: found });
+        const { id, ord, kind, said } = row;
+        offer(id, { ord, tier: SIMPLER_TIER, field: FIELD_OF_KIND[kind], term: found, said });
       }
       if (found) relaxed = [found];
       partial = found !== undefined;
@@ -390,8 +394,8 @@ export class SqlDictStore implements DictStore {
     if (best.size === 0 && words.length === 0 && byMandarin) {
       const parts = await this.#byPieces(trimmed);
       relaxed = parts.terms;
-      parts.rows.forEach(({ id, kind, term }, ord) => {
-        offer(id, { ord, tier: SIMPLER_TIER, field: FIELD_OF_KIND[kind], term });
+      parts.rows.forEach(({ id, kind, term, said }, ord) => {
+        offer(id, { ord, tier: SIMPLER_TIER, field: FIELD_OF_KIND[kind], term, said });
       });
     }
 
@@ -553,7 +557,7 @@ export class SqlDictStore implements DictStore {
     const texts = await this.#texts(
       fields.map((field) => ({ field, ids: own.filter(([, h]) => h.field === field).map(([id]) => id) })),
     );
-    return page.map(([id, { field, term, shared }]) => {
+    return page.map(([id, { field, term, said, shared }]) => {
       if (shared) return shared;
       const pattern = normalize(field, term ?? query);
       const candidates = texts[fields.indexOf(field)]?.get(id) ?? [];
@@ -567,7 +571,7 @@ export class SqlDictStore implements DictStore {
         extended: null,
         snippetSource: null,
         matchedIn: MATCHED_IN[field],
-        snippet: whole ? stripHanMarks(text) : excerpt(text, pattern),
+        snippet: whole && text ? stripHanMarks(text) : excerpt(text || (said ?? ''), pattern),
       };
     });
   }
@@ -614,12 +618,14 @@ type TermKind = keyof typeof FIELD_OF_KIND;
 interface TermRow extends Posting {
   term: string;
   kind: TermKind;
+  /** 照例句補的（usage）才有：佐證的例句的華語翻譯，辭典文字裡沒有這個詞時當作命中處 */
+  said?: string;
 }
 /** 華語詞索引的每一種來源要到哪一欄找摘要 */
 const FIELD_OF_KIND = {
   gloss: 'gloss',
   common: 'survey',
-  // 對應華語只是包含這個華語詞，辭典例句多半用它來說；顯示的是那個對應華語
+  // 辭典例句多半用它來說這個華語詞；對應華語包含這個詞的（小孩子）顯示對應華語，不然顯示例句的華語翻譯
   usage: 'gloss',
   def: 'def',
   local: 'survey',
@@ -630,6 +636,7 @@ const isTermRow = (row: SqlRow): TermRow => ({
   ...isPosting(row),
   term: String(row.term),
   kind: row.kind as TermKind,
+  ...(row.said && { said: String(row.said) }),
 });
 
 function extendedStatement(by: ExtendedKey, key: string): Statement {

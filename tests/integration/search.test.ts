@@ -186,6 +186,15 @@ describe('用華語找台語', () => {
     expect((await search('放在', { scope: 'headword' })).data.meta.notice).not.toContain('囥佇');
   });
 
+  test.each(['這種', '整天', '他們的', '有錢', '弟弟', '給'])(
+    '照例句補進來的「%s」，命中處是例句的華語翻譯',
+    async (query) => {
+      const { data } = await search(query, { scope: 'mandarin' });
+      expect(data.results[0].matched_in).toBe('mandarin');
+      expect(data.results[0].snippet).toContain(query);
+    },
+  );
+
   test('只有釋義這樣寫、例句幾乎都用它的排第一，命中處列得出查的詞', async () => {
     const { data } = await search('努力', { scope: 'mandarin' });
     expect(data.results[0]).toMatchObject({ han: '拍拚', matched_in: 'mandarin' });
@@ -327,6 +336,7 @@ describe('輸入不合法', () => {
   });
 });
 
+// 整份資料要重建一次，單獨跑約 20 秒，機器忙的時候更久
 test.skipIf(onWorker)('建置時關閉對應華語：華語範圍改搜釋義與例句翻譯', async () => {
   const outDir = mkdtempSync(join(tmpdir(), 'taigi-'));
   const report = build({ outDir, includeMandarinGloss: false, includeExtended: false });
@@ -341,4 +351,4 @@ test.skipIf(onWorker)('建置時關閉對應華語：華語範圍改搜釋義與
   const surveyed = await without.call('taigi_search', { query: '不好意思', scope: 'mandarin' });
   expect(surveyed.data.results[0]).toMatchObject({ han: '歹勢', matched_in: 'mandarin', mandarin: [] });
   await without.close();
-});
+}, 120_000);

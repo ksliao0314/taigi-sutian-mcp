@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, test } from 'vitest';
 import { loadDictionary } from '../../scripts/build-data.ts';
 import { type ExamplePhrase, examplePhrases, PHRASE } from '../../scripts/lib/phrases.ts';
-import { buildMandarinTerms, type MandarinTerm, usageExam } from '../../scripts/lib/terms.ts';
+import { buildMandarinTerms, type MandarinTerm, usageExam, usageExamples } from '../../scripts/lib/terms.ts';
 import { searchKey } from '../../src/core/text.ts';
 
 let source: ReturnType<typeof loadDictionary>;
@@ -316,6 +316,17 @@ describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來'
       expect(written.size, term).toBeLessThanOrEqual(1);
     }
   });
+});
+
+test('照例句補進來、提前的，每一列都有一句例句當依據', () => {
+  const terms = [...learned.values()].flat();
+  const shown = usageExamples(source.moe, terms);
+  const added = terms.filter(({ kind }) => kind === 'usage');
+  expect(shown.size).toBe(added.length);
+  for (const term of added) {
+    const example = source.moe.examples[(shown.get(term) ?? 0) - 1];
+    expect(example?.mandarin, term.key).toContain(term.key);
+  }
 });
 
 describe('沒有單一詞條可以對應的華語說法，例句多半怎麼寫', () => {

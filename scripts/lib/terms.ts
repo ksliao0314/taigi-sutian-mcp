@@ -142,6 +142,29 @@ export function buildMandarinTerms(
   return out;
 }
 
+/**
+ * 照例句補進來、提前的連結（usage），辭典文字裡不一定看得到這個華語詞：各挑一句最短的例句當依據。
+ * 值是例句的編號（在 moe.examples 裡的順序，從 1 起算，和資料庫的 example.id 相同）。
+ */
+export function usageExamples(moe: MoeData, terms: readonly MandarinTerm[]): Map<MandarinTerm, number> {
+  const wanted = Map.groupBy(
+    terms.filter(({ kind }) => kind === 'usage'),
+    ({ key }) => key,
+  );
+  const known = new LongestMatch(new Set(terms.map(({ key }) => key)));
+  const ids = new Map(moe.examples.map((example, i) => [example, i + 1]));
+  const best = new Map<MandarinTerm, ExampleRow>();
+  for (const [example, used] of usedEntries(moe)) {
+    for (const word of mandarinWords(example.mandarin, known)) {
+      for (const term of wanted.get(word) ?? []) {
+        const shortest = best.get(term)?.mandarin.length ?? Number.POSITIVE_INFINITY;
+        if (used.has(term.entryId) && example.mandarin.length < shortest) best.set(term, example);
+      }
+    }
+  }
+  return new Map([...best].map(([term, example]) => [term, ids.get(example) ?? 0]));
+}
+
 /** [第一名就是例句用的詞條, 共幾次] */
 export type UsageScore = [hits: number, times: number];
 
