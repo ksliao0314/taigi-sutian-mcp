@@ -34,6 +34,20 @@ test('只有登入流程會對外連線，而且只連到 Google', () => {
   expect(readFileSync('wrangler.jsonc', 'utf8')).not.toContain('GOOGLE_TOKEN_URL');
 });
 
+test('文字檔都是完整的 UTF-8，沒有存壞的字', () => {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const folders = ['docs', 'site', 'skills', 'src', 'scripts', 'tests', 'reference', '.github'];
+  const files = folders.flatMap((dir) =>
+    readdirSync(dir, { recursive: true, encoding: 'utf8' }).map((name) => join(dir, name)),
+  );
+  for (const file of [...files, ...readdirSync('.')]) {
+    if (!/\.(md|ts|py|jsonl?|jsonc|html|css|csv|txt|srt|sh|yml)$/.test(file)) continue;
+    const text = () => decoder.decode(readFileSync(file));
+    expect(text, file).not.toThrow();
+    expect(text(), file).not.toContain('\uFFFD');
+  }
+});
+
 test('線上顯示的版本和 package.json 一致', () => {
   const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
   expect(SERVER_INFO.version).toBe(version);
