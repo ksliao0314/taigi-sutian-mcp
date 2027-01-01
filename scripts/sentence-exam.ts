@@ -4,7 +4,7 @@
  *   npm run exam:sentence -- --list 20   另外列出 20 題看內容
  * 考題是辭典例句的華語翻譯，答案是同一句的台語。把例句分成兩半，用其中一半建資料庫、拿另一半來考，兩半輪流，
  * 所以考的都是資料庫裡沒有的句子。算的是字面和華語不同的詞（「知道」→「知影」），字面相同的不必查也寫得出來。
- * 做法與基線：docs/12-optimization.md 第七輪。
+ * 門檻：docs/08-testing.md 第 3 節；做法與基線：docs/12-optimization.md 第七輪。
  */
 import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -24,7 +24,7 @@ import { build, loadDictionary } from './build-data.ts';
 
 /** 每一半、每一種考題各考幾題 */
 const QUESTIONS = { 短句: 600, 整句: 400 };
-type Kind = keyof typeof QUESTIONS;
+export type Kind = keyof typeof QUESTIONS;
 const KINDS = Object.keys(QUESTIONS) as Kind[];
 
 interface Question {
@@ -64,11 +64,11 @@ function questions(half: number): Record<Kind, Question[]> {
   return { 短句: sample(short, QUESTIONS.短句), 整句: sample(whole, QUESTIONS.整句) };
 }
 
-const score = () => ({ questions: 0, nothing: 0, words: 0, given: 0, complete: 0 });
-type Score = ReturnType<typeof score>;
+const empty = () => ({ questions: 0, nothing: 0, words: 0, given: 0, complete: 0 });
+export type Score = ReturnType<typeof empty>;
 
 /** 用第 half 半的例句建資料庫，拿另一半來考 */
-async function examine(half: number, list: number): Promise<Record<Kind, Score>> {
+export async function examine(half: number, list = 0): Promise<Record<Kind, Score>> {
   const dir = mkdtempSync(join(tmpdir(), 'taigi-exam-'));
   try {
     build({
@@ -85,7 +85,7 @@ async function examine(half: number, list: number): Promise<Record<Kind, Score>>
       extended: new ExtendedLexicon(text('extended.tsv')),
       entryUrlTemplate: DEFAULT_ENTRY_URL,
     };
-    const scores = { 短句: score(), 整句: score() };
+    const scores = { 短句: empty(), 整句: empty() };
     for (const [kind, asked] of Object.entries(questions(half)) as [Kind, Question[]][]) {
       for (const [i, { mandarin, han }] of asked.entries()) {
         const { structured } = await searchTool.run(
@@ -104,7 +104,7 @@ async function examine(half: number, list: number): Promise<Record<Kind, Score>>
         total.words += words.length;
         total.given += given.length;
         total.complete += Number(given.length === words.length);
-        if (i % Math.ceil(asked.length / list) === 0) {
+        if (list > 0 && i % Math.ceil(asked.length / list) === 0) {
           const missing = words.filter((word) => !given.includes(word));
           console.error(`${mandarin} → ${han}${missing.length > 0 ? `　沒給：${missing.join('、')}` : ''}`);
         }
@@ -152,4 +152,4 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
