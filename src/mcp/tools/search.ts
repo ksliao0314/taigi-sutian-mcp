@@ -108,6 +108,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
   title: '搜尋台語辭典',
   description:
     '在教育部《臺灣台語常用詞辭典》裡搜尋。最常用的是「用華語找台語」：scope 設為 mandarin，輸入華語詞（如「不好意思」），找出對應的台語詞。' +
+    '要把整句華語翻成台語時也可以輸入整句：會拆開來找，並附上辭典裡最像的例句，照那些例句的寫法組合。' +
     '也可以找詞目裡含某些字的詞，或搜尋釋義與例句。已經知道台語寫法或讀音時請用 taigi_lookup。' +
     '引用釋義與例句時請照錄原文，並附上回傳的出處連結。',
   input,
