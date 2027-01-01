@@ -232,7 +232,7 @@ describe.each(CALLS)('%s %j', (name, args) => {
     const checked = await fromJsonSchema(schema as JsonSchemaType)['~standard'].validate(data);
     expect(checked.issues).toBeUndefined();
 
-    expect(data.meta.data_version).toBe('moe@2026-12-30');
+    expect(data.meta.data_version).toBe('moe@2027-01-01');
     // 前面可以有這次回傳要注意的事，著作權聲明一定要在
     expect(data.meta.notice.endsWith(NOTICE)).toBe(true);
     expect(typeof data.meta.truncated).toBe('boolean');

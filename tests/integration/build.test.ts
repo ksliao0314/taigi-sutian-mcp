@@ -26,9 +26,9 @@ describe('筆數', () => {
       俗唸作: 55,
       合音唸作: 48,
       異用字: 3_126,
-      義項tuì義項近義: 13_676,
+      義項tuì義項近義: 13_682,
       義項tuì義項反義: 3_028,
-      義項tuì詞目近義: 3_490,
+      義項tuì詞目近義: 3_492,
       義項tuì詞目反義: 716,
       詞目tuì詞目近義: 1_353,
       詞目tuì詞目反義: 59,
@@ -48,7 +48,7 @@ describe('筆數', () => {
       example: 17_907,
       han_variant: 3_126,
       reading: 34_058,
-      relation: 13_676 + 3_028 + 3_490 + 716 + 1_353 + 59,
+      relation: 13_682 + 3_028 + 3_492 + 716 + 1_353 + 59,
     });
   });
 
@@ -228,7 +228,7 @@ describe('二字組索引', () => {
 test('來源表帶授權與版本', () => {
   expect(all('SELECT id, license, version, is_moe FROM source ORDER BY id')).toMatchObject([
     { id: 'itaigi', license: 'CC0 1.0', is_moe: 0 },
-    { id: 'moe', license: 'CC BY-ND 3.0 TW', version: '2026-12-30', is_moe: 1 },
+    { id: 'moe', license: 'CC BY-ND 3.0 TW', version: '2027-01-01', is_moe: 1 },
     { id: 'moe-gloss', license: 'CC BY-ND 3.0 TW', is_moe: 1 },
     { id: 'moe-terms', license: '教育部網站資料開放宣告', version: '2024-12-19', is_moe: 1 },
     { id: 'taihoa', license: 'CC BY-SA 4.0', is_moe: 0 },
