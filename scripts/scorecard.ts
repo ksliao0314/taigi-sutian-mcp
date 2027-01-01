@@ -14,6 +14,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { PinyinFile } from '../src/core/hanzi.ts';
 import type { LexiconFile } from '../src/core/lexicon.ts';
 import { build, loadDictionary } from './build-data.ts';
+import { exampleExam } from './lib/example-exam.ts';
 import { type Failure, type Material, REASONS, type Reason, Scorecard } from './lib/scorecard.ts';
 import { usageExam } from './lib/terms.ts';
 
@@ -60,7 +61,8 @@ function load(): Material {
 }
 
 function measure() {
-  const card = new Scorecard(load());
+  const material = load();
+  const card = new Scorecard(material);
   const failures: Record<string, Failure[]> = {};
   const banks = Object.entries(BANKS).map(([name, title]) => {
     const { failures: failed, ...rest } = card.bank(name);
@@ -80,6 +82,7 @@ function measure() {
         原題庫有提示: card.hinted(),
         逐列拿掉: leaveOneOut,
       },
+      沒看過的例句: exampleExam(material.file, material.pinyin, material.examples),
       驗收用: card.unseen(),
       防護用: card.guard(),
       用華語找台語: { 不看例句: search.plain, 看另一半例句: search.learned },
@@ -99,7 +102,7 @@ const checks = ([correct = 0, different = 0, silent = 0]: readonly number[]) =>
   `建議正確 ${rate(correct, correct + different + silent)}　建議不同 ${different}　沒標出來 ${silent}`;
 
 function print({ scores, timing }: ReturnType<typeof measure>): void {
-  const { 調校用: tuning, 驗收用: unseen, 防護用: guard, 用華語找台語: search } = scores;
+  const { 調校用: tuning, 沒看過的例句: fresh, 驗收用: unseen, 防護用: guard, 用華語找台語: search } = scores;
   const row = (title: string, text: string) => console.log(`  ${title}：${text}`);
   console.log('\n調校用');
   row('★ 三個題庫合計，單一詞、沒有提示', tops(tuning.三個題庫合計));
@@ -116,6 +119,13 @@ function print({ scores, timing }: ReturnType<typeof measure>): void {
   row('★ 逐列拿掉，「伊講○○」', checks(tuning.逐列拿掉.fixed));
   row('逐列拿掉，建議不同但逐段換完就是正字', `${tuning.逐列拿掉.piecewise} 列`);
   row('逐列拿掉，辭典例句', checks(tuning.逐列拿掉.inExample));
+  console.log('\n沒看過的例句（一半統計、另一半考，兩半輪流；對照表的二、三字寫法都拿掉）');
+  const [first, different, silent] = fresh.spelled;
+  const sentences = first + different + silent;
+  row('★ 換成借音寫法，第一個建議就是正字', `${rate(first, sentences)}　共 ${sentences} 句`);
+  row('標出來但第一個建議不是', `${different}　沒標出來 ${silent}`);
+  row('至少找到一句的寫法', rate(...fresh.rows));
+  row('本來就是正字，回報了幾處', String(fresh.falseAlarms));
   console.log('\n驗收用（只看總數）');
   row('單一詞，沒有提示', tops(unseen.single));
   row('單一詞，有提示', tops(unseen.hinted));
@@ -201,17 +211,24 @@ function objections(
   { scores: old, start }: Baseline,
 ): string[] {
   const out: string[] = [];
-  const { 調校用: tuning, 驗收用: unseen, 防護用: guard } = scores;
+  const { 調校用: tuning, 沒看過的例句: fresh, 驗收用: unseen, 防護用: guard } = scores;
   const gainA = (tuning.三個題庫合計[0] ?? 0) - (old.調校用.三個題庫合計[0] ?? 0);
   const gainB = tuning.逐列拿掉.fixed[0] - old.調校用.逐列拿掉.fixed[0];
   const [found, times] = scores.用華語找台語.看另一半例句;
   const gainC = (100 * (found - old.用華語找台語.看另一半例句[0])) / times;
-  if (Math.max(gainA, gainB) < 2 && gainC < 1) {
+  // 存檔的基線可能還沒有這一項
+  const before = (old as Partial<typeof old>).沒看過的例句;
+  const gainD = before ? fresh.spelled[0] - before.spelled[0] : 0;
+  if (Math.max(gainA, gainB) < 2 && gainC < 1 && gainD < 17) {
     out.push(
-      `主要指標沒有進步（以音找字 ${gainA} 題、整段檢查 ${gainB} 列，要 2；用華語找台語 ${gainC.toFixed(1)} 個百分點，要 1）`,
+      `主要指標沒有進步（以音找字 ${gainA} 題、整段檢查 ${gainB} 列，要 2；用華語找台語 ${gainC.toFixed(1)} 個百分點，要 1；沒看過的例句 ${gainD} 句，要 17）`,
     );
   }
   if (gainC < -0.5) out.push(`用華語找台語退步 ${(-gainC).toFixed(1)} 個百分點`);
+  if (gainD < -8) out.push(`沒看過的例句退步 ${-gainD} 句`);
+  if (before && fresh.falseAlarms > before.falseAlarms) {
+    out.push(`沒看過的例句誤報 ${fresh.falseAlarms} 處，原本 ${before.falseAlarms}`);
+  }
 
   /** 每一項退步超過 allowed 題的。ranks、outcomes 是逐題的紀錄，不是指標 */
   const worse = function* (before: Json, after: Json, allowed: number, path: string): Generator<string> {

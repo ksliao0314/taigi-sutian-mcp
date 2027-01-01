@@ -7,7 +7,7 @@ import { HanziReader, type PinyinFile } from '../../src/core/hanzi.ts';
 import { EDGE, Lexicon, type LexiconFile, READING_KINDS, type VariantType } from '../../src/core/lexicon.ts';
 import { queryRime, type SoundsFile, wordRime } from '../../src/core/likeness.ts';
 import { LongestMatch } from '../../src/core/longest.ts';
-import { MAX_CHARS, MIN_CHARS, SingleRuns } from '../../src/core/singles.ts';
+import { MAX_CHARS, MIN_CHARS, packAround, SingleRuns } from '../../src/core/singles.ts';
 import { searchKey, searchText } from '../../src/core/text.ts';
 import { keyTonal, parseWord } from '../../src/core/tl.ts';
 import type { GlossData } from '../adapters/chhoetaigi-moe.ts';
@@ -81,7 +81,12 @@ export function buildLexicon(
     ]),
     sounds: soundCounts(variants, pinyin),
     spelled: spelledOtherwise(moe, gloss, variants, singles),
-    singles: { chars: moe.examples.reduce((sum, { han }) => sum + [...han].length, 0), alone: [], seen: [] },
+    singles: {
+      chars: moe.examples.reduce((sum, { han }) => sum + [...han].length, 0),
+      alone: [],
+      seen: [],
+      around: '',
+    },
     borrowed: {
       rows: singles.map(({ char, type, target }) => [char, target.han, type, target.entryId, target.tl]),
       chars: [],
@@ -89,8 +94,9 @@ export function buildLexicon(
       seen: { chars: [], words: [] },
     },
   };
-  file.singles = singleWords(file, pinyin, moe.examples);
   file.borrowed = borrowedChars(file, pinyin, moe.examples);
+  // 要用到上一行算好的「每個字在例句裡出現幾次」
+  file.singles = singleWords(file, pinyin, moe.examples);
   return file;
 }
 
@@ -105,7 +111,7 @@ export function usageOrder(terms: readonly MandarinTerm[]): LexiconFile['usage']
 }
 
 /**
- * 正字檢查判斷「幾個單字合起來是不是別的詞」用的統計：例句裡單獨成詞的字各有幾次，
+ * 正字檢查判斷「幾個單字合起來是不是別的詞」用的統計：例句裡單獨成詞的字各有幾次、詞的前後各接過哪些字，
  * 以及例句就這樣寫、聲音卻剛好像別的詞的片段。examples 可以只給一部分，供驗證時留下沒看過的句子。
  */
 export function singleWords(
@@ -114,17 +120,28 @@ export function singleWords(
   examples: readonly { han: string }[],
 ): LexiconFile['singles'] {
   const { headword } = new Lexicon(file, pinyin).scan;
+  const count = (counts: Map<string, number>, key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
   const alone = new Map<string, number>();
+  const around = new Map<string, { before: Map<string, number>; after: Map<string, number> }>();
   const texts = examples.map(({ han }) => [...searchText(han)]);
   for (const chars of texts) {
     for (const { from, to, key } of splitWords(chars, headword, () => true)) {
-      if (key !== null && to - from === 1) alone.set(key, (alone.get(key) ?? 0) + 1);
+      if (key === null || to - from > MAX_CHARS) continue;
+      if (to - from === 1) count(alone, key);
+      const sides = around.get(key) ?? { before: new Map(), after: new Map() };
+      count(sides.before, neighbour(chars, from - 1));
+      count(sides.after, neighbour(chars, to));
+      around.set(key, sides);
     }
   }
+  const sorted = <T>(counts: ReadonlyMap<string, T>) => [...counts].sort(([a], [b]) => (a < b ? -1 : 1));
   const singles = {
     chars: file.singles.chars,
-    alone: [...alone].sort(([a], [b]) => (a < b ? -1 : 1)),
+    alone: sorted(alone),
     seen: [],
+    around: sorted(around)
+      .map(([key, { before, after }]) => packAround(key, before, after))
+      .join('\n'),
   };
   const lexicon = new Lexicon({ ...file, singles }, pinyin);
   const unlimited = { fragments: Number.POSITIVE_INFINITY, tables: Number.POSITIVE_INFINITY };
@@ -136,7 +153,8 @@ export function singleWords(
         const fragment = chars.slice(from, to);
         const key = fragment.join('');
         const known = fragment.every((char) => lexicon.byHan(char).length > 0);
-        if (lexicon.byHan(key).length === 0 && runs.match(fragment, fragment, known)) seen.add(key);
+        const sides = [neighbour(chars, from - 1), neighbour(chars, to)] as const;
+        if (lexicon.byHan(key).length === 0 && runs.match(fragment, fragment, known, sides)) seen.add(key);
       }
     }
   }

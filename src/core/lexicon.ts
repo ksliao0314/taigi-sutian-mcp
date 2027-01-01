@@ -353,6 +353,11 @@ export class Lexicon {
     return this.#file.entries[owner]?.[3] ?? 0;
   }
 
+  /** 詞條的寫法，經過 searchText */
+  written(owner: number): string {
+    return searchText(this.#file.entries[owner]?.[1] ?? '');
+  }
+
   /** 帶調音節相同的讀法是第幾個；沒有時回第一個 */
   readingOf(owner: number, tl: string): number {
     const key = keyTonal(parseWord(tl, { acceptPoj: false }) ?? []);

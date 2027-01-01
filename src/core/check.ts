@@ -2,7 +2,7 @@
  * 正字檢查：找出借音字與其他非教育部推薦的寫法，只提建議。
  * 規格：docs/05-tools.md 第 4 節。對照表掃描的行為與 reference/check.py 一致。
  */
-import type { BorrowedTarget } from './borrowed.ts';
+import { type BorrowedTarget, neighbour } from './borrowed.ts';
 import type { Lexicon, Variant, VariantType } from './lexicon.ts';
 import { LongestMatch } from './longest.ts';
 import type { Register } from './reading.ts';
@@ -306,6 +306,7 @@ class Checker {
       line.chars.slice(from, to),
       folded.slice(from, to),
       known,
+      [neighbour(written, from - 1), neighbour(written, to)],
     )) {
       borrowed.fill(null, start, end);
       rest.fill(false, start, end);
