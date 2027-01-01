@@ -117,6 +117,9 @@ export function buildMandarinTerms(
       const { ord = 0 } = moe.entries.get(entryId) ?? {};
       return { entryId, kind: 'usage' as const, dialects: 0, main: true, ord, score: 0 };
     });
+    // 例句補進來的接在對應華語的主詞目後面、臺華共同詞前面，再依佐證移動
+    const direct = ranked.filter(({ kind, main }) => RANK[kind] === 0 && main).length;
+    const all = [...ranked.slice(0, direct), ...added, ...ranked.slice(direct)];
     /** 和這個華語詞寫法相同的，一句就算。要越過主詞目的共同詞本來就和華語同形，和其他的一樣要三句 */
     const least = ({ entryId, main, kind }: (typeof ranked)[number]) => {
       const same = searchKey(moe.entries.get(entryId)?.han ?? '') === key;
@@ -124,7 +127,7 @@ export function buildMandarinTerms(
     };
     const ordered = used
       ? promoteByUsage(
-          orderByUsage([...ranked, ...added], used.counts, (row) => RANK[row.kind], least),
+          orderByUsage(all, used.counts, (row) => RANK[row.kind], least),
           used,
           (row) => RANK[row.kind] === 0,
           least,

@@ -167,7 +167,9 @@ describe('用華語找台語', () => {
     ['很快', '緊'],
     ['很少', '少'],
     ['以前的', '較早'],
-  ])('去掉程度副詞或語尾的說法，例句也這樣用的，直接排第一：「%s」→「%s」', async (query, expected) => {
+    // 例句補進來的（這款）比臺華共同詞（這種）先列：用得一樣多時，共同詞不會超過它
+    ['這種', '這款'],
+  ])('例句多半這樣用的說法，直接排第一：「%s」→「%s」', async (query, expected) => {
     const { data } = await search(query, { scope: 'mandarin' });
     expect(data.results[0]).toMatchObject({ han: expected, matched_in: 'mandarin' });
     expect(data.meta.notice).not.toContain('另外用');
