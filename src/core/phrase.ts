@@ -35,6 +35,33 @@ export function splitPhrase(lexicon: Lexicon, query: string): Phrase | null {
   return { text, words, plain: unknown.length === 0 && words.every(common) };
 }
 
+/** 表示否定的字。後面接什麼詞用哪一個，是固定的搭配 */
+const NEGATORS = ['毋', '無', '袂', '莫', '未'];
+
+/**
+ * 拆得開，但否定的字和辭典收的不同：「毋要緊」的詞目是「無要緊」「袂要緊」。
+ * written 是短語裡的這一段，owners 是辭典收的詞條
+ */
+export function otherNegation(
+  lexicon: Lexicon,
+  words: readonly AnnotatedWord[],
+): { written: string; owners: number[] } | null {
+  for (const [at, { han }] of words.entries()) {
+    if (!NEGATORS.includes(han)) continue;
+    for (let end = words.length; end > at + 1; end--) {
+      const rest = words
+        .slice(at + 1, end)
+        .map((word) => word.han)
+        .join('');
+      const owners = NEGATORS.filter((other) => other !== han).flatMap((other) =>
+        lexicon.byHan(other + rest),
+      );
+      if (owners.length > 0) return { written: han + rest, owners };
+    }
+  }
+  return null;
+}
+
 /** 句子裡有沒有這個短語，而且頭尾都落在詞的邊界：「西安怎麼去」裡的「安怎」不算 */
 export function occursIn(lexicon: Lexicon, sentence: string, phrase: string): boolean {
   const chars = [...sentence];

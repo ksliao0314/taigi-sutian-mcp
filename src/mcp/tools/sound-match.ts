@@ -146,7 +146,7 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
     const unread = read.syllables ? '' : '有的字查不到讀音，沒有做聲音比對。可以改用拼音再查一次。';
     const several =
       !table_match && segmentation ? '也可能是多個詞相連。切開的猜測，同音字很多，請依意思挑選。' : '';
-    const spelled = phrase ? phrase.evidence + phrase.split + (phrase.quoted ? '' : DOUBTFUL) : '';
+    const spelled = phrase ? phrase.evidence + phrase.split + (phrase.kind === 'quoted' ? '' : DOUBTFUL) : '';
     const meta = present.meta(more, spelled + unread + several + advice);
 
     const sections: string[] = [`把「${query}」理解成 ${read.interpretedAs}。`];

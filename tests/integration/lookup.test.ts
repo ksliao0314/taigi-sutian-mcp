@@ -205,6 +205,26 @@ describe('查無結果不是錯誤', () => {
     expect(data.meta.notice).toContain('請用 taigi_sound_match 查，並在 hint 填意思');
   });
 
+  test.each([
+    ['毋要緊', ['無要緊', '袂要緊'], '毋要緊'],
+    ['毋一定', ['無一定'], '毋一定'],
+    ['無知影', ['毋知影'], '無知影'],
+    ['伊毋要緊', ['無要緊', '袂要緊'], '毋要緊'],
+  ])('「%s」的否定字和辭典收的不同：指出辭典收的，不說可以這樣寫', async (query, listed, written) => {
+    const { data, text } = await lookup(query);
+    const found = new Set(data.suggestions.map((s: { han: string }) => s.han.replace(/【.】/gu, '')));
+    expect([...found]).toEqual(listed);
+    expect(data.meta.notice).toContain(
+      `教育部辭典收的是${listed.map((h) => `「${h}」`).join('')}，沒有「${written}」。`,
+    );
+    expect(text).toContain('辭典收的是這幾個：');
+    expect(data.meta.notice).not.toContain('就可以這樣寫');
+  });
+
+  test('兩種否定都有人說的（袂去、無去），例句用過就不算弄錯', async () => {
+    expect((await lookup('我袂去')).data.meta.notice).not.toContain('教育部辭典收的是');
+  });
+
   test.each(['母湯按', '細漢仔湯', '安捏講', '歹謝喔'])('「%s」不會被當成寫法沒有問題', async (query) => {
     expect((await lookup(query)).data.meta.notice).not.toContain('意思相');
   });

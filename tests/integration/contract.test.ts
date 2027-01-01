@@ -78,6 +78,8 @@ const GUIDED: [string, Record<string, unknown>, string][] = [
   ['taigi_lookup', { query: 'm thang tsia' }, '可能是好幾個詞連在一起。依序拆開'],
   ['taigi_lookup', { query: '無代誌' }, '但教育部辭典的例句就這樣寫'],
   ['taigi_lookup', { query: '毋免客氣' }, '拆開來每個詞教育部辭典都有收'],
+  ['taigi_lookup', { query: '毋要緊' }, '教育部辭典收的是「無要緊」「袂要緊」，沒有「毋要緊」'],
+  ['taigi_sound_match', { query: '毋要緊' }, '教育部辭典收的是「無要緊」「袂要緊」，沒有「毋要緊」'],
   ['taigi_lookup', { query: '好食' }, '「好食」沒有釋義，辭典把它列為「歹食」的反義詞'],
   ['taigi_lookup', { query: 'ke', limit: 2 }, '可以把 limit 調大'],
   ['taigi_lookup', { query: 'ke', limit: 2 }, '請依釋義確認是哪一個詞'],

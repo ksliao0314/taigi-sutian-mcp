@@ -59,7 +59,16 @@ const output = z.object({
 /** 為什麼建議這個詞條 */
 interface Suggestion {
   entry: Entry;
-  reason: 'mandarin' | 'mentioned' | 'headword' | 'sound' | 'meaning' | 'part' | 'spoken' | 'kin';
+  reason:
+    | 'mandarin'
+    | 'mentioned'
+    | 'headword'
+    | 'sound'
+    | 'meaning'
+    | 'part'
+    | 'negation'
+    | 'spoken'
+    | 'kin';
 }
 
 type Match = z.infer<typeof output>['results'][number]['match'];
@@ -206,9 +215,10 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
     byMandarin(context, query),
     store.search({ query, scope: 'headword', limit: SUGGESTIONS, offset: 0, includeExtended: false }),
   ]);
-  if (phrase && (phrase.quoted || same.length === 0)) {
+  if (phrase && (phrase.kind === 'quoted' || same.length === 0)) {
     // 例句這樣寫，同時也是華語詞的（煮飯）：對應的台語詞也列
-    return { suggested: await listed(context, ['part', phrase.parts], ['mandarin', same]), phrase };
+    const reason = phrase.kind === 'negation' ? 'negation' : 'part';
+    return { suggested: await listed(context, [reason, phrase.parts], ['mandarin', same]), phrase };
   }
   // 已經知道是華語詞，就不必再猜聲音
   const known = same.length + mentioned.length > 0;
@@ -250,10 +260,11 @@ async function suggestOfficial(
     han ? byMandarin(context, query) : { same: [], mentioned: [] },
   ]);
   // 教育部自己就這樣寫，不必再找別的寫法。擴充詞庫當成一個詞收（日本），不列拆開來的
-  if (phrase?.quoted) return { suggested: await listed(context, ['mandarin', same]), phrase };
+  if (phrase?.kind === 'quoted') return { suggested: await listed(context, ['mandarin', same]), phrase };
   return {
     suggested: await listed(
       context,
+      ['negation', phrase?.kind === 'negation' ? phrase.parts : []],
       ['meaning', officialSpellings(context, words)],
       ['mandarin', same],
       ['mentioned', mentioned],
@@ -274,6 +285,7 @@ function explainKin({ han, listedUnder = [] }: Entry): string {
 
 const SUGGESTION_TITLE: Record<Suggestion['reason'], string> = {
   part: '拆開來的詞：',
+  negation: '辭典收的是這幾個：',
   spoken: '可能是好幾個詞連在一起。依序拆開，讀音相同的詞（同音的不只一個，請依意思確認）：',
   mandarin: '如果查的是華語詞，對應的台語詞是：',
   mentioned: '釋義裡提到這個詞的（不一定是同一個意思，請看釋義）：',
@@ -361,7 +373,7 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         ? [`還有其他相符的詞條，沒有全部列出。可以把 limit 調大（最多 ${MAX_LIMIT}），或查得更精確。`]
         : []),
       ...(bySound ? [han ? BORROWED_FOUND : READING_FOUND] : []),
-      ...(phrase && !phrase.quoted ? [PLAIN_FOUND] : []),
+      ...(phrase?.kind === 'plain' ? [PLAIN_FOUND] : []),
       ...(results.length === 0 && han && !bySound && !phrase ? [NOTHING_FOUND] : []),
     ];
     const reasons = why.length > 0 ? `suggestions 的理由：${why.join('')}` : '';
