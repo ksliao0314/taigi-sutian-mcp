@@ -134,8 +134,6 @@ export interface SoundAlike {
   score: number;
   /** 最像的在前 */
   hits: Near[];
-  /** 比門檻高幾分。大於 0 才當成建議；不到的只差一點（DOUBT 分以內），把握不夠 */
-  above: number;
 }
 
 interface Scored {
@@ -163,8 +161,6 @@ const WORD_CONTEXT = 2.5;
 const APART_CONTEXT = 2;
 const MAX_CONTEXT = 6;
 const CONTEXT_MARGIN = 1.8;
-/** 離門檻不到幾分的，不當成建議，只提醒呼叫端自己看那一句 */
-const DOUBT = 1.5;
 /** 「剛好是幾個單字」裡，照單字對照表換成正字的字扣幾分：寫成借音比直接寫正字少見 */
 const BORROWED_COST = 2;
 const MAX_HITS = 3;
@@ -214,7 +210,7 @@ export class SingleRuns {
         if (best) found.push({ from, to, ...best });
       }
     }
-    found.sort((a, b) => Number(b.above > 0) - Number(a.above > 0) || b.score - a.score || a.from - b.from);
+    found.sort((a, b) => b.score - a.score || a.from - b.from);
     const kept: SoundAlike[] = [];
     for (const alike of found) {
       if (kept.every((k) => alike.to <= k.from || alike.from >= k.to)) kept.push(alike);
@@ -228,7 +224,7 @@ export class SingleRuns {
     folded: readonly string[],
     known: boolean,
     around: readonly [before: string, after: string],
-  ): { score: number; hits: Near[]; above: number } | null {
+  ): { score: number; hits: Near[] } | null {
     const { singles } = this.#context;
     const key = folded.join('');
     if (singles.seen.has(key)) return null;
@@ -256,21 +252,12 @@ export class SingleRuns {
         const word = this.#context.written(hit.owner);
         const context = this.#beside(word, word, around) * WORD_CONTEXT - alone;
         const total = score + Math.max(0, Math.min(MAX_CONTEXT, context));
-        // 比門檻高幾分：單看聲音，或加上前後的字（要多過 CONTEXT_MARGIN）
-        return { hit, score: total, above: Math.max(score, total - CONTEXT_MARGIN) - least };
+        return { hit, score: total, enough: score > least || total > least + CONTEXT_MARGIN };
       })
-      .filter(({ above }) => above > -DOUBT)
+      .filter(({ enough }) => enough)
       .sort((a, b) => b.score - a.score || a.hit.owner - b.hit.owner);
-    const certain = ranked.filter(({ above }) => above > 0);
-    const listed = certain.length > 0 ? certain : ranked;
-    const [top] = listed;
-    return top
-      ? {
-          score: top.score,
-          hits: listed.slice(0, MAX_HITS).map(({ hit }) => hit),
-          above: top.above,
-        }
-      : null;
+    const [top] = ranked;
+    return top ? { score: top.score, hits: ranked.slice(0, MAX_HITS).map(({ hit }) => hit) } : null;
   }
 
   /** 前一個字接 first、後一個字接在 last 後面，比照巧合多幾倍（對數） */

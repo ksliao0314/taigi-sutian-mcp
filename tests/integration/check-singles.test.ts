@@ -120,33 +120,3 @@ describe('幾個單字合起來像另一個詞', () => {
     expect(reported).toBeLessThanOrEqual(179);
   });
 });
-
-describe('把握不夠的另外提醒，不當成建議', () => {
-  const read = (text: string, options = {}) =>
-    checkText(withoutTable, parseText(text, 'plain'), {
-      mode: 'taigi',
-      minConfidence: 'low',
-      customTerms: [],
-      ...options,
-    });
-  const named = ({ doubts }: ReturnType<typeof read>) =>
-    doubts.map(({ found, owner }) => [found, withoutTable.entry(owner).han]);
-
-  test('離門檻只差一點的才提醒，而且不在 findings 裡', () => {
-    const result = read('伊講風台');
-    expect(named(result)).toEqual([['風台', '風颱']]);
-    expect(result.findings).toEqual([]);
-    expect(named(read('風台欲來'))).toEqual([]);
-  });
-
-  test('同一個寫法只列一次，記最有可能的那一處', () => {
-    const { doubts } = read('伊講風台\n伊講風台');
-    expect(doubts).toHaveLength(1);
-    expect(doubts[0]).toMatchObject({ cue: null, line: 1 });
-  });
-
-  test('只要信心中等以上的，或 scan 模式，都不提醒', () => {
-    expect(read('伊講風台', { minConfidence: 'medium' }).doubts).toEqual([]);
-    expect(read('伊講風台', { mode: 'scan' }).doubts).toEqual([]);
-  });
-});

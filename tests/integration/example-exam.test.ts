@@ -10,7 +10,7 @@ test('沒看過的例句換成借音寫法：第一個建議就是正字的句�
   const db = new DatabaseSync(inject('database'), { readOnly: true });
   const examples = db.prepare('SELECT han FROM example ORDER BY id').all() as { han: string }[];
   db.close();
-  const { spelled, rows, falseAlarms, doubts } = exampleExam(
+  const { spelled, rows, falseAlarms } = exampleExam(
     readBuilt<LexiconFile>('lexicon.json'),
     readBuilt<PinyinFile>('hanzi-pinyin.json'),
     examples.map(({ han }) => han),
@@ -19,7 +19,4 @@ test('沒看過的例句換成借音寫法：第一個建議就是正字的句�
   expect(spelled[0]).toBeGreaterThanOrEqual(1052);
   expect(rows[0]).toBeGreaterThanOrEqual(173);
   expect(falseAlarms).toBeLessThanOrEqual(322);
-  // 不當成建議、只提醒「把握不夠」的
-  expect(doubts[0]).toBeGreaterThanOrEqual(109);
-  expect(doubts[1]).toBeLessThanOrEqual(291);
 }, 60_000);

@@ -784,8 +784,7 @@
   "沒看過的例句": {
    "spelled": [1052,257,370],
    "rows": [173,280],
-   "falseAlarms": 320,
-   "doubts": [109,291]
+   "falseAlarms": 322
   },
   "驗收用": {
    "single": [57,72,73,74],
@@ -816,9 +815,9 @@
   }
  },
  "timing": {
-  "sound": 686,
-  "check": 224,
-  "machine": 287
+  "sound": 683,
+  "check": 229,
+  "machine": 286
  },
  "start": {
   "low": 191,

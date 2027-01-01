@@ -58,25 +58,11 @@ export interface Finding {
   occurrences: Occurrence[];
 }
 
-/** 把握不夠、沒有放進 findings 的猜測：每個字都是詞目，合起來的聲音像別的詞 */
-export interface Doubt {
-  found: string;
-  /** 最像的詞條在詞表的位置 */
-  owner: number;
-  /** 離門檻差幾分，越接近 0 越有可能 */
-  above: number;
-  /** 最有可能的那一處 */
-  cue: number | null;
-  line: number;
-}
-
 export interface CheckResult {
   /** 信心高的在前，同信心依第一次出現的位置 */
   findings: Finding[];
   /** 信心低於 minConfidence、沒有放進 findings 的處數 */
   belowMinimum: number;
-  /** 只有 minConfidence 是 low 的 taigi 模式才有；越有可能的越前面，不重複 */
-  doubts: Doubt[];
   /** 不同的片段太多，後面的沒有做聲音比對 */
   soundSkipped: boolean;
 }
@@ -108,12 +94,7 @@ export function checkText(lexicon: Lexicon, { lines }: ParsedText, options: Chec
   const checker = new Checker(lexicon, options);
   for (const line of lines) checker.check(line);
   const { belowMinimum, soundSkipped } = checker;
-  return {
-    findings: checker.sorted(),
-    belowMinimum,
-    soundSkipped,
-    doubts: [...checker.doubts.values()].sort((a, b) => b.above - a.above),
-  };
+  return { findings: checker.sorted(), belowMinimum, soundSkipped };
 }
 
 class Checker {
@@ -130,7 +111,6 @@ class Checker {
   #folded: { chars: readonly string[]; keys: readonly string[] } = { chars: [], keys: [] };
   #soundSkipped = false;
   belowMinimum = 0;
-  readonly doubts = new Map<string, Doubt>();
 
   constructor(lexicon: Lexicon, { mode, minConfidence, customTerms }: CheckOptions) {
     this.#lexicon = lexicon;
@@ -322,18 +302,12 @@ class Checker {
     const to = from + known.length;
     const borrowed = this.#lexicon.borrowed.read(written, from, to);
     const rest = known.map((k) => !k);
-    const doubts: { start: number; end: number; owner: number; above: number }[] = [];
-    for (const { from: start, to: end, hits, above } of this.#singles.find(
+    for (const { from: start, to: end, hits } of this.#singles.find(
       line.chars.slice(from, to),
       folded.slice(from, to),
       known,
       [neighbour(written, from - 1), neighbour(written, to)],
     )) {
-      const [top] = hits;
-      if (above <= 0 && top) {
-        doubts.push({ start, end, owner: top.owner, above });
-        continue;
-      }
       borrowed.fill(null, start, end);
       rest.fill(false, start, end);
       this.#report(line, from + start, end - start, {
@@ -345,21 +319,6 @@ class Checker {
           ? '這幾個字合起來的發音像下面的詞，請看那句的意思'
           : '每個字辭典都有，但合起來的發音像下面的詞，請看那句的意思',
       });
-    }
-    for (const { start, end, owner, above } of doubts) {
-      // 裡面有字另外會回報的，看那一筆就好
-      if (
-        this.#floor > RANK.low ||
-        borrowed.slice(start, end).some(Boolean) ||
-        rest.slice(start, end).includes(true)
-      ) {
-        continue;
-      }
-      const found = line.chars.slice(from + start, from + end).join('');
-      const earlier = this.doubts.get(found);
-      if (!earlier || above > earlier.above) {
-        this.doubts.set(found, { found, owner, above, cue: line.cue, line: line.line });
-      }
     }
     borrowed.forEach((reading, i) => {
       if (!reading) return;

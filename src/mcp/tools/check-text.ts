@@ -1,10 +1,10 @@
 import * as z from 'zod/v4';
-import { checkText, type Doubt, type Suggestion } from '../../core/check.ts';
+import { checkText, type Suggestion } from '../../core/check.ts';
 import type { Lexicon } from '../../core/lexicon.ts';
 import { parseText } from '../../core/subtitle.ts';
 import { stripHanMarks } from '../../core/text.ts';
 import { formatFooter, formatReading, formatSource } from '../format.ts';
-import { clip, presenter } from '../present.ts';
+import { presenter } from '../present.ts';
 import {
   BORROWED_SOUND,
   entryBriefSchema,
@@ -136,20 +136,6 @@ const SCAN_MISSES =
 const TAIGI_MISSES =
   '沒列出來不代表沒有：taigi 模式也會漏。讀起來不對的詞，用 taigi_sound_match 單獨查，並在 hint 填意思。';
 
-/** 把握不夠的猜測最多提醒幾個 */
-const MAX_DOUBTS = 12;
-const DOUBT_GLOSS = 30;
-
-/** 聲音像別的詞、但把握不夠，不放進 findings 的：只提醒去看那一句 */
-function explainDoubts(lexicon: Lexicon, doubts: readonly Doubt[]): string {
-  const listed = doubts.slice(0, MAX_DOUBTS).map(({ found, owner, cue, line }) => {
-    const [definition] = lexicon.definitions(owner);
-    const { tl } = lexicon.reading(owner, 0);
-    return `第 ${cue ?? line} ${cue === null ? '行' : '句'}「${found}」像「${stripHanMarks(lexicon.entry(owner).han)}」（${tl}${definition ? `，${clip(definition, DOUBT_GLOSS)}` : ''}）`;
-  });
-  return `下面這幾處把握不夠，沒有列為建議：每個字辭典都有，合起來的發音卻像另一個詞。${listed.join('、')}${doubts.length > MAX_DOUBTS ? '等' : ''}。請讀那一句：原本的字說不通、換成後面的詞說得通，才是借音。`;
-}
-
 /** 一個建議的釋義最多附幾個字。整條照錄，放不下的那一條起不列 */
 const MAX_DEFINITION_CHARS = 60;
 
@@ -224,7 +210,6 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
       findings: all,
       belowMinimum,
       soundSkipped,
-      doubts,
     } = checkText(lexicon, parsed, {
       mode,
       minConfidence: min_confidence ?? (mode === 'scan' ? 'medium' : 'low'),
@@ -280,7 +265,6 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
     const advice = [
       ...(more ? [more] : []),
       ...(soundSkipped ? ['辭典查不到的片段太多，後面的沒有逐一推測發音相近的詞。請分段檢查。'] : []),
-      ...(doubts.length > 0 && offset === 0 ? [explainDoubts(lexicon, doubts)] : []),
       ...(belowMinimum > 0
         ? [`另有 ${belowMinimum} 處信心較低，沒有列出。把 min_confidence 設為 low 可以看到。`]
         : []),
