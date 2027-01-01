@@ -337,18 +337,22 @@ describe('輸入不合法', () => {
 });
 
 // 整份資料要重建一次，單獨跑約 20 秒，機器忙的時候更久
-test.skipIf(onWorker)('建置時關閉對應華語：華語範圍改搜釋義與例句翻譯', async () => {
-  const outDir = mkdtempSync(join(tmpdir(), 'taigi-'));
-  const report = build({ outDir, includeMandarinGloss: false, includeExtended: false });
-  expect(report.mandarin_gloss).toBeNull();
-  expect(report.tables.mandarin_gloss).toBe(0);
-  const without = await connectTo(openSqliteStore(join(outDir, 'taigi.sqlite')));
-  const { data } = await without.call('taigi_search', { query: '懷孕', scope: 'mandarin' });
-  const found = data.results.find((r: Result) => r.han === '懷胎');
-  expect(found).toMatchObject({ matched_in: 'definition', mandarin: [] });
-  expect(data.meta.mandarin_source).toBeNull();
-  // 「詞彙比較」在官方檔裡，不受影響
-  const surveyed = await without.call('taigi_search', { query: '不好意思', scope: 'mandarin' });
-  expect(surveyed.data.results[0]).toMatchObject({ han: '歹勢', matched_in: 'mandarin', mandarin: [] });
-  await without.close();
-}, 120_000);
+test.skipIf(onWorker)(
+  '建置時關閉對應華語：華語範圍改搜釋義與例句翻譯',
+  async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'taigi-'));
+    const report = build({ outDir, includeMandarinGloss: false, includeExtended: false });
+    expect(report.mandarin_gloss).toBeNull();
+    expect(report.tables.mandarin_gloss).toBe(0);
+    const without = await connectTo(openSqliteStore(join(outDir, 'taigi.sqlite')));
+    const { data } = await without.call('taigi_search', { query: '懷孕', scope: 'mandarin' });
+    const found = data.results.find((r: Result) => r.han === '懷胎');
+    expect(found).toMatchObject({ matched_in: 'definition', mandarin: [] });
+    expect(data.meta.mandarin_source).toBeNull();
+    // 「詞彙比較」在官方檔裡，不受影響
+    const surveyed = await without.call('taigi_search', { query: '不好意思', scope: 'mandarin' });
+    expect(surveyed.data.results[0]).toMatchObject({ han: '歹勢', matched_in: 'mandarin', mandarin: [] });
+    await without.close();
+  },
+  120_000,
+);
