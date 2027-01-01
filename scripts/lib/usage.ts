@@ -30,6 +30,9 @@ export const USAGE = {
 /** 否定的字。「不舒服」包含「舒服」，意思卻相反，這種不算辭典文字裡看得到 */
 const NEGATION = /[不沒無非未別莫勿甭免毋袂]/u;
 
+/** 接在旁邊也不改變意思的字：「忘了」還是「忘」 */
+const PARTICLE = /[了的著過]/u;
+
 export interface TermUsage {
   /** 詞條 → 幾個例句這樣用 */
   counts: Map<number, number>;
@@ -248,14 +251,32 @@ export function exampleUsage(
       const times = any.get(term)?.get(entryId) ?? 0;
       return own.some((id) => (counts.get(term)?.get(id) ?? 0) >= times);
     };
-    const stated = [...(inside.get(term) ?? [])].filter(
-      ([entryId, count]) =>
-        backed.get(term)?.has(entryId) &&
-        count >= times &&
-        count / (others(entryId).length - (rival.get(term)?.get(entryId) ?? 0)) >= USAGE.share &&
-        !compound(entryId) &&
-        !apart(entryId),
-    );
+    /** 拿掉最常接在前面或後面的那個字以後仍然這樣用：「孩」的例句多半是「女孩」，所以對到「查某囡仔」 */
+    const steady = (entryId: number) => {
+      const rows = others(entryId);
+      const using = rows.filter(({ used }) => used.has(entryId));
+      return [0, 1].every((side) => {
+        const beside = commonest(
+          using
+            .flatMap(({ around }) => around.map((pair) => pair[side] ?? ''))
+            .filter((c) => !PARTICLE.test(c)),
+        );
+        if (beside === '') return true;
+        const rest = rows.filter(({ around }) => around.every((pair) => pair[side] !== beside));
+        const still = rest.filter(({ used }) => used.has(entryId)).length;
+        return rest.length >= USAGE.least.other && still / rest.length >= USAGE.share / 2;
+      });
+    };
+    const stated = [...(inside.get(term) ?? [])].filter(([entryId, count]) => {
+      if (!backed.get(term)?.has(entryId) || compound(entryId) || apart(entryId)) return false;
+      const share = count / (others(entryId).length - (rival.get(term)?.get(entryId) ?? 0));
+      const isRare = () =>
+        count >= USAGE.rare.least &&
+        share > USAGE.share &&
+        share >= USAGE.rare.lift * usual(entryId) &&
+        steady(entryId);
+      return share >= USAGE.share && (count >= times || isRare());
+    });
     /** 去掉「很」「的」之類不會認錯的字，就是這個詞條的對應華語或釋義 */
     const plainer = (entryId: number) =>
       [...plainOf(term)].some((form) => isPlainer(term, form) && links.get(form)?.has(entryId));
@@ -299,14 +320,7 @@ export function exampleUsage(
       if (share < USAGE.share || share < USAGE.lift * usual(entryId)) return false;
       // 「曉得」的例句都是「不曉得」，所以對到「毋知」
       if (compound(entryId) || apart(entryId) || negative(term) !== negative(hanOf(entryId))) return false;
-      const using = rows.filter(({ used }) => used.has(entryId));
-      return [0, 1].every((side) => {
-        const beside = commonest(using.flatMap(({ around }) => around.map((pair) => pair[side] ?? '')));
-        if (beside === '') return true;
-        const rest = rows.filter(({ around }) => around.every((pair) => pair[side] !== beside));
-        const still = rest.filter(({ used }) => used.has(entryId)).length;
-        return rest.length >= USAGE.least.other && still / rest.length >= USAGE.share / 2;
-      });
+      return steady(entryId);
     });
     const picked = [...stated, ...unstated];
     const single = new Set(picked.map(([entryId]) => hanOf(entryId))).size === 1;
