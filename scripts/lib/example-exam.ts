@@ -4,11 +4,11 @@
  * 逐列拿掉那一項也放進辭典例句，但它的統計看過同一句，只能比較前後，不能當成績。
  */
 import { splitWords } from '../../src/core/annotate.ts';
-import { checkText, type Finding } from '../../src/core/check.ts';
+import { checkText } from '../../src/core/check.ts';
 import type { PinyinFile } from '../../src/core/hanzi.ts';
 import { Lexicon, type LexiconFile } from '../../src/core/lexicon.ts';
 import { parseText } from '../../src/core/subtitle.ts';
-import { searchText } from '../../src/core/text.ts';
+import { searchText, stripHanMarks } from '../../src/core/text.ts';
 import { borrowedChars, singleWords } from './lexicon.ts';
 
 /** 一個寫法在每一半最多考幾句 */
@@ -21,6 +21,8 @@ export interface ExampleExam {
   rows: [found: number, total: number];
   /** 例句本來就是正字，回報了幾處 */
   falseAlarms: number;
+  /** 沒有當成建議，只提醒「把握不夠」的：上面兩欄不是正解的句子裡提醒對的、例句本來就是正字卻提醒的 */
+  doubts: [right: number, wrong: number];
 }
 
 export function exampleExam(full: LexiconFile, pinyin: PinyinFile, examples: readonly string[]): ExampleExam {
@@ -33,6 +35,7 @@ export function exampleExam(full: LexiconFile, pinyin: PinyinFile, examples: rea
   const tried = new Set<string>();
   const found = new Set<string>();
   let falseAlarms = 0;
+  const doubts: ExampleExam['doubts'] = [0, 0];
   for (const half of [0, 1]) {
     const seen = examples.filter((_, i) => i % 2 !== half).map((han) => ({ han }));
     const unseen = examples.filter((_, i) => i % 2 === half);
@@ -40,10 +43,13 @@ export function exampleExam(full: LexiconFile, pinyin: PinyinFile, examples: rea
     file.borrowed = borrowedChars(file, pinyin, seen);
     file.singles = singleWords(file, pinyin, seen);
     const lexicon = new Lexicon(file, pinyin);
-    const check = (text: string): Finding[] =>
-      checkText(lexicon, parseText(text, 'plain'), { mode: 'taigi', minConfidence: 'low', customTerms: [] })
-        .findings;
-    for (const han of unseen) for (const f of check(han)) falseAlarms += f.count;
+    const check = (text: string) =>
+      checkText(lexicon, parseText(text, 'plain'), { mode: 'taigi', minConfidence: 'low', customTerms: [] });
+    for (const han of unseen) {
+      const result = check(han);
+      for (const f of result.findings) falseAlarms += f.count;
+      doubts[1] += result.doubts.length;
+    }
     for (const { variant, want } of rows) {
       if (lexicon.byHan(variant).length > 0) continue;
       const places = unseen
@@ -54,16 +60,21 @@ export function exampleExam(full: LexiconFile, pinyin: PinyinFile, examples: rea
         tried.add(variant);
         const from = before.length;
         const to = from + [...variant].length;
-        const findings = check([...before, variant, ...after].join('')).filter((f) =>
+        const result = check([...before, variant, ...after].join(''));
+        const findings = result.findings.filter((f) =>
           f.occurrences.some(({ column }) => column - 1 < to && column - 1 + [...f.found].length > from),
         );
         const right = findings.some((f) => f.found === variant && f.suggestions[0]?.han === want);
         if (right) found.add(variant);
         spelled[right ? 0 : findings.length > 0 ? 1 : 2]++;
+        const hinted = result.doubts.some(
+          (d) => d.found === variant && stripHanMarks(lexicon.entry(d.owner).han) === want,
+        );
+        if (!right && hinted) doubts[0]++;
       }
     }
   }
-  return { spelled, rows: [found.size, tried.size], falseAlarms };
+  return { spelled, rows: [found.size, tried.size], falseAlarms, doubts };
 }
 
 /** 例句裡這個詞在哪裡：切詞之後剛好是一個詞才算，只取第一處 */

@@ -335,3 +335,29 @@ describe('信心低的建議附上辭典釋義', () => {
     expect(finding.note ?? '').not.toContain('辭典釋義');
   });
 });
+
+describe('把握不夠的猜測', () => {
+  const taigi = (text: string, options: Record<string, unknown> = {}) =>
+    call('taigi_check_text', { text, mode: 'taigi', ...options });
+
+  test('寫明在第幾行、像哪個詞、讀音與釋義；結構化資料與文字都有，不算進回報', async () => {
+    const { data, text } = await taigi('伊真歡喜\n好加在，伊無代誌');
+    const hint = '第 2 行「好加在」像「好佳哉」（hó-ka-tsài，幸虧、還好。）';
+    expect(data.meta.notice).toContain(hint);
+    expect(data.meta.notice).toContain('把握不夠，沒有列為建議');
+    expect(text).toContain(hint);
+    expect(data.findings.map((f: { found: string }) => f.found)).not.toContain('好加在');
+  });
+
+  test('沒有的時候不提', async () => {
+    expect((await taigi('伊真歡喜')).data.meta.notice).not.toContain('把握不夠');
+    const { data } = await taigi('好加在，伊無代誌', { min_confidence: 'medium' });
+    expect(data.meta.notice).not.toContain('把握不夠');
+  });
+});
+
+test('建議只換了其中一個字時，讀音與釋義寫明是哪個字的', async () => {
+  const { data, text } = await call('taigi_check_text', { text: '伊每天攏真早起來', mode: 'taigi' });
+  expect(text).toContain('每天 → 每工（工 kang〔白讀〕）');
+  expect(data.findings[0].note).toContain('辭典釋義　工：');
+});

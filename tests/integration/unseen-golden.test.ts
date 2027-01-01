@@ -2,10 +2,12 @@
  * 對照表沒收的寫法：只量、不收（docs/08-testing.md「沒看過的寫法」、P53）。
  * 這裡的數字是基線，不是門檻：變差要查原因，變好就把數字往上改。
  */
-import { describe, expect, test } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import { describe, expect, inject, test } from 'vitest';
 import { checkText } from '../../src/core/check.ts';
 import { readSoundInput, soundMatch } from '../../src/core/sound.ts';
 import { parseText } from '../../src/core/subtitle.ts';
+import { searchText } from '../../src/core/text.ts';
 import { type Expected, rankOf, readGolden, topRate } from '../support/golden.ts';
 import { loadLexicon } from '../support/lexicon.ts';
 
@@ -17,10 +19,17 @@ const hints = new Map(
 const single = cases.filter((c) => c.expect.length === 1);
 const several = cases.filter((c) => c.expect.length > 1);
 
+// 擴充詞庫的對應，和工具一樣帶入（src/mcp/linked.ts）
+const db = new DatabaseSync(inject('database'), { readOnly: true });
+const links = db.prepare(
+  "SELECT DISTINCT moe_entry_id AS id FROM ext_entry WHERE mandarin_key = ? AND moe_entry_id IS NOT NULL AND source_id != 'moe-terms'",
+);
+
 const match = (q: string, hint: string) => {
   const input = readSoundInput(lexicon, q);
   if (!('text' in input)) throw new Error(q);
-  return soundMatch(lexicon, input, { limit: 10, hint, segment: true });
+  const linked = links.all(searchText(q)).flatMap(({ id }) => lexicon.indexOf(Number(id)) ?? []);
+  return soundMatch(lexicon, input, { limit: 10, hint, segment: true, linked });
 };
 
 test('題庫：85 題，都不在對照表裡，每題都有意思提示', () => {
@@ -41,7 +50,7 @@ describe('以音找字', () => {
   };
 
   test('單一詞，沒有提示：前 1、5、10 名', () => {
-    expect(rates(false)).toEqual([74, 97, 98]);
+    expect(rates(false)).toEqual([77, 97, 98]);
   });
 
   test('單一詞，有提示：前 1、5、10 名', () => {

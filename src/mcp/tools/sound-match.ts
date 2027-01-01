@@ -147,7 +147,7 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
       candidates: s.candidates.map(candidate),
     }));
     const unsure = candidates.length > 0 && candidates.every((c) => c.confidence === 'low');
-    // 沒看過的寫法只看聲音時，第一名將近三成是別的詞（docs/08-testing.md「沒看過的寫法」）。
+    // 沒看過的寫法只看聲音時，第一名有兩成多是別的詞（docs/08-testing.md「沒看過的寫法」）。
     // 有些 AI 工具只看結構化資料，所以提醒也放進 meta.notice
     const advice = candidates.length === 0 || table_match || hint ? '' : unsure ? UNSURE : UNHINTED;
     const unread = read.syllables ? '' : '有的字查不到讀音，沒有做聲音比對。可以改用拼音再查一次。';

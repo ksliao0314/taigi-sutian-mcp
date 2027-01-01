@@ -134,6 +134,7 @@ function print({ scores, timing }: ReturnType<typeof measure>): void {
   row('標出來但第一個建議不是', `${different}　沒標出來 ${silent}`);
   row('至少找到一句的寫法', rate(...fresh.rows));
   row('本來就是正字，回報了幾處', String(fresh.falseAlarms));
+  row('只提醒「把握不夠」', `另外提醒對 ${fresh.doubts[0]} 句　本來就是正字卻提醒 ${fresh.doubts[1]} 處`);
   console.log('\n驗收用（只看總數）');
   row('單一詞，沒有提示', tops(unseen.single));
   row('單一詞，有提示', tops(unseen.hinted));
@@ -242,6 +243,12 @@ function objections(
   if (gainD < -8) out.push(`沒看過的例句退步 ${-gainD} 句`);
   if (before && fresh.falseAlarms > before.falseAlarms) {
     out.push(`沒看過的例句誤報 ${fresh.falseAlarms} 處，原本 ${before.falseAlarms}`);
+  }
+  // 「把握不夠」的提醒：對的變少超過 8 句，或只有錯的變多
+  const [right, wrong] = fresh.doubts;
+  const [hadRight, hadWrong] = (before as Partial<typeof fresh> | undefined)?.doubts ?? [right, wrong];
+  if (right < hadRight - 8 || (wrong > hadWrong && right <= hadRight)) {
+    out.push(`「把握不夠」的提醒：對的 ${hadRight} → ${right} 句，錯的 ${hadWrong} → ${wrong} 處`);
   }
 
   /** 每一項退步超過 allowed 題的。ranks、outcomes 是逐題的紀錄，不是指標 */
