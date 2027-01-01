@@ -301,3 +301,37 @@ describe('上限', () => {
     expect(data.findings.length + next.data.findings.length).toBe(data.stats.findings);
   });
 });
+
+describe('信心低的建議附上辭典釋義', () => {
+  const noteOf = async (text: string, found: string) => {
+    const reply = await call('taigi_check_text', { text, mode: 'taigi' });
+    const finding = reply.data.findings.find((f: { found: string }) => f.found === found);
+    return { ...reply, finding };
+  };
+
+  test('照錄原文，結構化資料與文字都有', async () => {
+    const { finding, text } = await noteOf('愛呷乎飽，穿乎燒', '乎');
+    expect(finding).toMatchObject({ confidence: 'low', suggestions: [{ han: '予' }] });
+    expect(finding.note).toContain('辭典釋義　予：給予。／被……。／任由。');
+    expect(finding.note).toContain('／動詞後綴。');
+    expect(text).toContain(finding.note);
+  });
+
+  test('每個建議各附各的', async () => {
+    const { finding } = await noteOf('伊甲我講', '甲');
+    expect(finding.note).toMatch(/共：給。用來加強語氣。.*　佮：和、及、與、跟。/);
+  });
+
+  test('放不下的那一條起不列，不會切在句子中間', async () => {
+    const { finding } = await noteOf('阿嬤共我講', '阿嬤');
+    for (const part of finding.note.split('辭典釋義　')[1].split('　')) {
+      expect(part).toMatch(/[。……]$/);
+    }
+  });
+
+  test('信心高的不附', async () => {
+    const { finding } = await noteOf('母湯按呢', '母湯');
+    expect(finding.confidence).toBe('high');
+    expect(finding.note ?? '').not.toContain('辭典釋義');
+  });
+});

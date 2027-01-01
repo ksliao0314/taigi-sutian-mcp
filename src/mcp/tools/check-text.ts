@@ -1,5 +1,6 @@
 import * as z from 'zod/v4';
 import { checkText, type Suggestion } from '../../core/check.ts';
+import type { Lexicon } from '../../core/lexicon.ts';
 import { parseText } from '../../core/subtitle.ts';
 import { formatFooter, formatReading, formatSource } from '../format.ts';
 import { presenter } from '../present.ts';
@@ -134,6 +135,26 @@ const SCAN_MISSES =
 const TAIGI_MISSES =
   '沒列出來不代表沒有：taigi 模式也會漏。讀起來不對的詞，用 taigi_sound_match 單獨查，並在 hint 填意思。';
 
+/** 一個建議的釋義最多附幾個字。整條照錄，放不下的那一條起不列 */
+const MAX_DEFINITION_CHARS = 60;
+
+/**
+ * 信心低的建議附上辭典釋義。只給一個字（乎 → 予），AI 常照自己記得的意思判斷「語意不合」就不改，
+ * 其實辭典有那個意思（予：「動詞後綴」，食予飽）。
+ */
+function meanings(lexicon: Lexicon, suggestions: readonly Suggestion[]): string | null {
+  const listed = suggestions.flatMap(({ han, parts: [part, ...rest] }) => {
+    if (!part || rest.length > 0) return [];
+    let text = '';
+    for (const definition of lexicon.definitions(part.owner)) {
+      if (text !== '' && [...text, ...definition].length > MAX_DEFINITION_CHARS) return [`${han}：${text}……`];
+      text += `${text && '／'}${definition}`;
+    }
+    return text ? [`${han}：${text}`] : [];
+  });
+  return listed.length > 0 ? `辭典釋義　${listed.join('　')}` : null;
+}
+
 function formatSuggestion({ han, parts }: Suggestion): string {
   const reading = parts.map(({ tl, register }) => formatReading({ tl, register, note: null })).join(' ');
   return reading ? `${han}（${reading}）` : han;
@@ -194,8 +215,10 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
     const findings = listed.map(({ alsoMandarin, suggestions, ...f }) => {
       const occurrences =
         f.confidence === 'low' ? f.occurrences.slice(0, MAX_LOW_OCCURRENCES) : f.occurrences;
+      const defined = f.confidence === 'low' ? meanings(lexicon, suggestions) : null;
       return {
         ...f,
+        note: [f.note, defined].filter(Boolean).join('。') || null,
         occurrences,
         also_mandarin: alsoMandarin,
         suggestions: suggestions.map(suggestion),

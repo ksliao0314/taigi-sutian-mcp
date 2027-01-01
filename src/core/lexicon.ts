@@ -353,6 +353,11 @@ export class Lexicon {
     return this.#file.entries[owner]?.[3] ?? 0;
   }
 
+  /** 詞條的釋義，照辭典的順序與原文 */
+  definitions(owner: number): readonly string[] {
+    return this.#file.entries[owner]?.[7] ?? [];
+  }
+
   /** 詞條的寫法，經過 searchText */
   written(owner: number): string {
     return searchText(this.#file.entries[owner]?.[1] ?? '');
