@@ -21,6 +21,15 @@ export function phrases(definition: string): Set<string> {
   return out;
 }
 
+/**
+ * 這個釋義是不是就在說這個華語詞：第一句只有它，或它和別的說法並列（「不可以、不要。」）。
+ * 在後面的句子、長句裡提到的不算：「蕈菇類。原產於中國、日本。」不是在說日本。term 要先經過 searchText
+ */
+export function isDefinedAs(definition: string, term: string): boolean {
+  const [first = ''] = definition.split('。');
+  return !/[，,；;：:]/.test(first) && [...phrases(first)].some((phrase) => searchText(phrase) === term);
+}
+
 export interface Candidate {
   han: string;
   /** 常用度，見 docs/02-data.md */

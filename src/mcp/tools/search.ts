@@ -1,6 +1,6 @@
 import * as z from 'zod/v4';
-import { hasBigram, hasHan, stripHanMarks } from '../../core/text.ts';
-import type { SurveyedWord } from '../../store/types.ts';
+import { excerpt, hasBigram, hasHan, searchText, stripHanMarks } from '../../core/text.ts';
+import type { Entry, SurveyedWord } from '../../store/types.ts';
 import { formatBrief, formatFooter } from '../format.ts';
 import { presenter } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, sourceSchema } from '../schemas.ts';
@@ -72,6 +72,17 @@ function dialectSpread(surveyed: readonly SurveyedWord[]): string {
     .join('');
 }
 
+/**
+ * 照例句的實際用法找到的（「很多」→「濟」），對應華語沒有這個詞：命中處是例句的華語翻譯。
+ * 例句也沒有同樣的字時，列第一個對應華語
+ */
+function usedFor({ senses, mandarin }: Entry, query: string): string {
+  const wanted = searchText(query.trim());
+  const sentences = senses.flatMap(({ examples }) => examples.flatMap((x) => x.mandarin ?? []));
+  const found = sentences.find((sentence) => searchText(sentence).includes(wanted));
+  return found ? excerpt(found, wanted) : (mandarin[0] ?? '');
+}
+
 /** 查不到時的下一步。查的常是照聲音寫的借音字，這時照字面猜意思會換成不相干的詞 */
 function notFound(query: string, context: ToolContext): string[] {
   const shorter = '可以換一個較短或較常見的說法再搜尋';
@@ -118,9 +129,11 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       const entry = id === null ? undefined : entries.get(id);
       const brief = extended ? present.extended(extended) : entry && present.brief(entry);
       const snippet_source = snippetSource === null ? null : present.source(snippetSource);
-      return brief ? [{ ...brief, matched_in: matchedIn, snippet, snippet_source }] : [];
+      const shown = snippet || (entry ? usedFor(entry, query) : '');
+      return brief ? [{ ...brief, matched_in: matchedIn, snippet: shown, snippet_source }] : [];
     });
-    const truncated = total === null || offset + results.length < total;
+    // 超過最後一頁時沒有更多了；沒有算出總數的，也一樣
+    const truncated = results.length > 0 && (total === null || offset + results.length < total);
     const words = relaxed.map((t) => `「${t}」`).join('、');
     const how = partial
       ? `對應華語沒有「${query}」這個詞，另外用${words}找的排在後面。`
@@ -129,7 +142,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     const spread = offset === 0 ? dialectSpread(surveyed) : '';
     const next: string[] = [];
     if (results.length === 0) {
-      if (!total && !spread) next.push(...notFound(query, context));
+      if (!total && !spread && offset === 0) next.push(...notFound(query, context));
     } else {
       if (extendedTotal > 0) {
         const reached = extendedFrom < offset + results.length;
@@ -143,8 +156,8 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     const sections: string[] = [];
     if (results.length === 0) {
       sections.push(
-        total
-          ? `「${query}」共 ${total} 筆，offset ${offset} 之後沒有結果。`
+        total || offset > 0
+          ? `「${query}」${total ? `共 ${total} 筆，` : ''}offset ${offset} 之後沒有結果。`
           : `找不到含「${query}」的詞條。`,
       );
       if (spread) sections.push(spread);

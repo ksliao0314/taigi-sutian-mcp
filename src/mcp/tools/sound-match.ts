@@ -7,6 +7,7 @@ import {
   soundMatch,
 } from '../../core/sound.ts';
 import { formatBrief, formatFooter, formatReading } from '../format.ts';
+import { attest } from '../phrase.ts';
 import { presenter } from '../present.ts';
 import { BORROWED_SOUND, entryBriefSchema, entryMetaSchema } from '../schemas.ts';
 import { choice, InputError, inputObject, integer, queryString, type ToolDefinition } from '../tool.ts';
@@ -69,6 +70,8 @@ function formatCandidate(c: Candidate): string {
   return formatBrief(c, [`命中讀音：${reading}　${how}　信心：${CONFIDENCE[c.confidence]}`]);
 }
 
+/** 接在「拆開來每個詞都有收」後面：借音字也可能剛好拆得開 */
+const DOUBTFUL = '意思對不上的話，再從下面的候選裡挑。';
 const UNSURE = '把握不高。知道意思的話，填 hint 再查一次會準很多。';
 const UNHINTED = '沒有填 hint，排序沒有考慮意思，第一個不一定是對的詞：請對照釋義，挑意思與句子相符的。';
 
@@ -97,7 +100,9 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
     }
 
     const result = soundMatch(lexicon, read, { limit, hint, segment: segment === 'auto' });
-    const present = await presenter(context);
+    // 寫法本來就沒有問題的（食飯），照聲音找會找到別的詞（示範），先說清楚
+    const attested = !result.variant && lexicon.byHan(query).length === 0 ? attest(context, query) : null;
+    const [present, phrase] = await Promise.all([presenter(context), attested]);
     const candidate = (c: SoundCandidate): Candidate => {
       const { tl, register } = lexicon.reading(c.owner, c.reading);
       return {
@@ -127,7 +132,9 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
           ...rest,
         };
       });
-    const candidates = [...result.candidates.slice(0, limit - extra.length).map(candidate), ...extra];
+    const kept = limit - extra.length;
+    const more = result.more || result.candidates.length > kept;
+    const candidates = [...result.candidates.slice(0, kept).map(candidate), ...extra];
     const segmentation = result.segments?.map((s) => ({
       syllables: s.syllables,
       candidates: s.candidates.map(candidate),
@@ -139,9 +146,11 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
     const unread = read.syllables ? '' : '有的字查不到讀音，沒有做聲音比對。可以改用拼音再查一次。';
     const several =
       !table_match && segmentation ? '也可能是多個詞相連。切開的猜測，同音字很多，請依意思挑選。' : '';
-    const meta = present.meta(result.more, unread + several + advice);
+    const spelled = phrase ? phrase.evidence + phrase.split + (phrase.quoted ? '' : DOUBTFUL) : '';
+    const meta = present.meta(more, spelled + unread + several + advice);
 
     const sections: string[] = [`把「${query}」理解成 ${read.interpretedAs}。`];
+    if (spelled) sections.push(spelled);
     if (table_match) {
       const note = table_match.note ? `備註：${table_match.note}。` : '';
       sections.push(

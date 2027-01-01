@@ -67,16 +67,22 @@ export interface ExtendedData {
 /** 「華語詞」欄偶爾是空字串或只有標點 */
 const HAS_TEXT = /[\p{L}\p{N}]/u;
 
-/** 並列的寫法逐一解析；帶調符的欄位與數字調的欄位必須是同一個音 */
+/**
+ * 並列的寫法逐一解析；帶調符的欄位與數字調的欄位必須是同一個音。第二個起只寫了不同的那個音節的
+ * （「tsia̍h-pá--buē / bē」）不收：那不是整個詞的讀音，也不自己補全
+ */
 function parseReadings(unicode: string, numbered: string): ExtendedRow['readings'] | null {
   const shown = unicode.split('/').map((t) => t.trim());
   const typed = numbered.split('/').map((t) => t.trim());
   if (shown.length !== typed.length) return null;
   const readings: ExtendedRow['readings'] = [];
+  let count = 0;
   for (const [i, tl] of shown.entries()) {
     const syllables = parseWord(tl, { acceptPoj: false });
     const check = parseWord(typed[i] ?? '', { acceptPoj: false });
     if (!syllables || !check || keyTonal(syllables) !== keyTonal(check)) return null;
+    if (i > 0 && syllables.length !== count) continue;
+    count = syllables.length;
     readings.push({ tl, keyTonal: keyTonal(syllables), keyToneless: keyToneless(syllables) });
   }
   return readings;

@@ -6,8 +6,10 @@ import type {
   DictStore,
   Entry,
   EntryDoc,
+  ExampleHit,
   ExtendedHit,
   ExtendedKey,
+  MandarinHit,
   MatchedIn,
   Meta,
   SearchHit,
@@ -150,6 +152,18 @@ const contentStatements = ({ sql, params }: Picking): Statement[] => [
     params,
   },
 ];
+/**
+ * 原文裡有某串字的例句。先挑這串字裡最少見的二字組（不在 gram_common 裡的就是少見的），
+ * 再到有它的詞條裡逐句核對原文；找到夠了就停。
+ */
+const PICK_EXAMPLES = `
+  SELECT x.entry_id AS id, x.han AS han, x.tl AS tl, x.mandarin AS mandarin,
+         (SELECT e.han FROM entry e WHERE e.id = x.entry_id) AS headword
+  FROM gram p CROSS JOIN example x ON x.entry_id = p.entry_id AND instr(x.han, ?2) > 0
+  WHERE p.field = 'ex' AND p.gram = (
+    SELECT j.value FROM json_each(?1) j
+    ORDER BY (SELECT c.entries FROM gram_common c WHERE c.field = 'ex' AND c.gram = j.value) LIMIT 1)
+  LIMIT ?3`;
 const SOURCES: Statement = { sql: 'SELECT * FROM source', params: [] };
 
 const normalize = (field: Field, text: string) => (field === 'han' ? searchKey(text) : searchText(text));
@@ -245,7 +259,7 @@ export class SqlDictStore implements DictStore {
     return entries;
   }
 
-  async findByMandarin(term: string, limit: number): Promise<number[]> {
+  async findByMandarin(term: string, limit: number): Promise<MandarinHit[]> {
     const terms = [searchText(term.trim()), ...simpler(term)];
     const [found = []] = await this.#batch([termStatement(terms, limit)]);
     const rows = found.map(isTermRow);
@@ -253,12 +267,27 @@ export class SqlDictStore implements DictStore {
     return rows
       .filter((r) => r.term === match)
       .sort((a, b) => a.ord - b.ord)
-      .map((r) => r.id);
+      .map((r) => ({ id: r.id, term: r.term, inDefinition: r.kind === 'def' }));
   }
 
   async findExtended(by: ExtendedKey, key: string): Promise<ExtendedHit[]> {
     const [rows = []] = await this.#batch([extendedStatement(by, key)]);
     return groupExtended(rows);
+  }
+
+  async findExamples(text: string, limit: number): Promise<ExampleHit[]> {
+    const grams = [...bigrams(searchText(text))];
+    if (grams.length === 0) return [];
+    const [rows = []] = await this.#batch([
+      { sql: PICK_EXAMPLES, params: [JSON.stringify(grams), text, limit] },
+    ]);
+    return rows.map((r) => ({
+      entryId: Number(r.id),
+      headword: String(r.headword),
+      han: String(r.han),
+      tl: String(r.tl),
+      mandarin: r.mandarin === null ? null : String(r.mandarin),
+    }));
   }
 
   async search(options: SearchQuery): Promise<SearchResult> {

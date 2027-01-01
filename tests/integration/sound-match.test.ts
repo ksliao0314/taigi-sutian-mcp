@@ -96,6 +96,17 @@ describe('俗寫對照表', () => {
     expect(rest.every((c: Any) => c.via === 'sound')).toBe(true);
   });
 
+  test.each([
+    ['奧客', '難纏的客人'],
+    ['母湯', '別這樣'],
+    ['好康', '好處'],
+  ])('整串命中時填了提示，也不拆開：%s', async (query, hint) => {
+    const { data, text } = await match({ query, hint });
+    expect(data.candidates[0].via).toBe('table');
+    expect(data).not.toHaveProperty('segmentation');
+    expect(text).not.toContain('由多個詞組成');
+  });
+
   test('正字由多個詞組成：每個成分一段', async () => {
     const { data, text } = await match({ query: '金拍謝' });
     expect(data.table_match).toMatchObject({ han: '真歹勢', tl: 'tsin pháinn-sè' });

@@ -47,5 +47,15 @@ export function buildEntryDocs(moe: MoeData): EntryDoc[] {
     const tl = target.readings.find((x) => x.kind === 'main')?.tl ?? '';
     list.push({ id: target.id, han: target.han, tl });
   }
+
+  // 沒有釋義的詞條，意思要從列出它的詞條去看
+  for (const r of moe.relations) {
+    const target = docs.get(r.targetEntryId);
+    const from = moe.entries.get(r.entryId);
+    if (!target || !from || target.senses.length > 0 || from.id === target.id) continue;
+    target.listedUnder ??= [];
+    if (target.listedUnder.some((l) => l.id === from.id && l.kind === r.kind)) continue;
+    target.listedUnder.push({ kind: r.kind, id: from.id, han: from.han });
+  }
   return [...docs.values()];
 }

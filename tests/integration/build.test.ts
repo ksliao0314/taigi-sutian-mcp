@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
 import { splitReadings } from '../../scripts/adapters/readings.ts';
 import { type Row, readOds } from '../../scripts/lib/ods.ts';
+import type { EntryDoc } from '../../src/store/types.ts';
 
 const report = inject('report');
 const db = new DatabaseSync(inject('database'), { readOnly: true });
@@ -223,6 +224,27 @@ describe('二字組索引', () => {
     const [row] = all("SELECT entries FROM gram_common WHERE field = 'def' AND gram = '地名'");
     expect(row?.entries).toBe(indexed('def', '地名').length);
   });
+});
+
+test('沒有釋義的詞條，記下哪些詞條把它列為近義或反義', () => {
+  const names = new Map(all('SELECT id, han FROM entry').map((r) => [r.id, r.han]));
+  const expected = new Map<number, Set<string>>();
+  for (const r of all(`SELECT DISTINCT kind, entry_id, target_entry_id AS t FROM relation
+      WHERE entry_id != target_entry_id AND target_entry_id NOT IN (SELECT entry_id FROM sense)`)) {
+    const id = Number(r.t);
+    const label = `${r.kind} ${r.entry_id} ${names.get(r.entry_id ?? 0)}`;
+    expected.set(id, (expected.get(id) ?? new Set()).add(label));
+  }
+  let listed = 0;
+  for (const { entry_id, data } of all('SELECT entry_id, data FROM entry_doc')) {
+    const { listedUnder } = JSON.parse(String(data)) as EntryDoc;
+    const labels = listedUnder?.map((l) => `${l.kind} ${l.id} ${l.han}`);
+    expect(labels?.sort(), String(entry_id)).toEqual(
+      expected.has(Number(entry_id)) ? [...(expected.get(Number(entry_id)) ?? [])].sort() : undefined,
+    );
+    if (listedUnder) listed++;
+  }
+  expect(listed).toBe(3_631);
 });
 
 test('來源表帶授權與版本', () => {

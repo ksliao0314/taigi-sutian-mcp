@@ -83,10 +83,17 @@ describe('taigi_lookup', () => {
   });
 
   test('拼音都查不到：給以音找字的前五筆', async () => {
-    const { data } = await call('taigi_lookup', { query: 'm thang tsia' });
+    const { data } = await call('taigi_lookup', { query: 'tshin-tshaih' });
     expect(data.results).toEqual([]);
     expect(data.suggestions).toHaveLength(5);
-    expect(data.suggestions[0].id).toBe(1060);
+    expect(data.suggestions[0].han).toBe('凊彩');
+  });
+
+  test('只有擴充詞庫收、但教育部例句就這樣寫的：說清楚寫法沒有問題，不建議別的寫法', async () => {
+    const { data } = await call('taigi_lookup', { query: '食飯' });
+    expect(data.results[0]).toMatchObject({ han: '食飯', is_moe: false });
+    expect(data.meta.notice).toContain('但教育部辭典的例句就這樣寫');
+    expect(hans(data.suggestions)).not.toContain('示範');
   });
 });
 

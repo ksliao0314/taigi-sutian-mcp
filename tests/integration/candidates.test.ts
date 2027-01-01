@@ -11,9 +11,9 @@ const rows = readCsv(readFileSync(join(dirname(inject('database')), 'variant-can
 const lexicon = loadLexicon();
 
 test('建置報告的筆數與檔案一致，意思相同的排在前面', () => {
-  expect(report.variant_candidates).toEqual({ gloss: 643, definition: 144, none: 4_371 });
+  expect(report.variant_candidates).toEqual({ gloss: 643, definition: 143, none: 4_316 });
   const order = rows.map((r) => ['gloss', 'definition', 'none'].indexOf(r.shared_meaning ?? ''));
-  expect(order).toHaveLength(643 + 144 + 4_371);
+  expect(order).toHaveLength(643 + 143 + 4_316);
   expect(order).toEqual([...order].sort());
 });
 
