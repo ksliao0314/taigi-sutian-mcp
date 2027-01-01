@@ -32,12 +32,16 @@ const DETECT_LINES = 20;
 const INDEX = /^\s*\d+\s*$/;
 /** WebVTT 裡整塊略過的區塊 */
 const VTT_BLOCK = /^(NOTE|STYLE|REGION)(\s|$)/;
-/** 行內標籤：<i>、</font>、<v 名字>、<00:00:01.000>、{\an8}。「<笑>」這類不是標籤 */
-const TAG = /<\/?[a-zA-Z][^<>]*>|<\d[\d:.,]*>|<\/>|\{\\[^{}]*\}/g;
+/** 從網頁複製來的文字裡看不見的字元，夾在詞的中間就認不出那個詞 */
+const INVISIBLE = /[\u200b\u200c\u2060\ufeff]/g;
+/** 看不見的字元，以及行內標籤：<i>、</font>、<v 名字>、<00:00:01.000>、{\an8}。「<笑>」這類不是標籤 */
+const TAG = /[\u200b\u200c\u2060\ufeff]|<\/?[a-zA-Z][^<>]*>|<\d[\d:.,]*>|<\/>|\{\\[^{}]*\}/g;
 
 export function parseText(text: string, format: TextFormat | 'auto'): ParsedText {
   const lines = text.replace(/^\ufeff/, '').split(/\r\n|\n|\r/);
-  const resolved = format === 'auto' ? detect(lines) : format;
+  const detected = format === 'auto' ? detect(lines) : format;
+  // 說是字幕檔、卻沒有一行時間碼：多半是只送了文字行，照純文字檢查，不能說「沒有找到」
+  const resolved = lines.some((line) => TIMING.test(line)) ? detected : 'plain';
   if (resolved === 'plain') {
     const content = lines.flatMap((line, i) => (line.trim() ? [toLine(null, i + 1, line, false)] : []));
     return { format: resolved, cues: 0, lines: content };
@@ -86,7 +90,7 @@ function detect(lines: readonly string[]): TextFormat {
 }
 
 function toLine(cue: number | null, line: number, raw: string, stripTags: boolean): TextLine {
-  const tags = stripTags ? [...raw.matchAll(TAG)] : [];
+  const tags = [...raw.matchAll(stripTags ? TAG : INVISIBLE)];
   if (tags.length === 0) return { cue, line, chars: [...raw], columns: null };
   const chars: string[] = [];
   const columns: number[] = [];

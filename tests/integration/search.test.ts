@@ -256,6 +256,10 @@ describe('翻頁與結尾', () => {
   });
 
   test('超過最後一筆', async () => {
+    const many = await search('的時候', { scope: 'mandarin', offset: 300 });
+    expect(many.data.meta.truncated).toBe(false);
+    expect(many.text).toContain('offset 300 之後沒有結果');
+    expect(many.text).not.toContain('找不到');
     const { isError, data } = await search('歹勢', { offset: 1000 });
     expect(isError).toBe(false);
     expect(data.results).toEqual([]);

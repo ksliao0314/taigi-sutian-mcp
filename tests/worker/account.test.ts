@@ -15,6 +15,7 @@ import {
   type Send,
   sender,
   signIn,
+  Tool,
   workerConfig,
 } from '../support/worker.ts';
 
@@ -258,6 +259,17 @@ test('刪除資料：AI 工具立即登出，當天的次數隔天清除', async
   await server.getWorker().scheduled({ cron: '30 17 * * *' });
   expect(await sql('SELECT * FROM account WHERE code = ?', code)).toEqual([]);
   expect(await sql('SELECT * FROM usage WHERE account = ?', code)).toEqual([]);
+});
+
+test('刪除資料的同時才連上的工具，之後不能再換發憑證', async () => {
+  const tool = await Tool.register(send);
+  const { access_token, refresh_token } = await signIn(send, 'late', tool);
+  await sql('UPDATE account SET deleting = 1 WHERE code = ?', access_token.split(':')[0] ?? '');
+  const renewed = await tool.token({ grant_type: 'refresh_token', refresh_token });
+  expect([renewed.status, ((await renewed.json()) as { error: string }).error]).toEqual([
+    400,
+    'invalid_grant',
+  ]);
 });
 
 test('刪除後同一天再登入，不能藉此繞過每日上限', async () => {

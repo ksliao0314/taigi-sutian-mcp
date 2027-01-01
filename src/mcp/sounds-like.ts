@@ -20,3 +20,14 @@ export function soundsLike(
 
 /** 漢字的寫法用聲音猜，只留把握夠的 */
 export const isLikely = ({ confidence }: SoundCandidate) => confidence !== 'low';
+
+/** 拼音是好幾個詞連在一起時，每一段聲音完全相同的詞（guá beh khì → 我、欲、去）；有一段對不上就是空的 */
+export function soundParts({ lexicon }: Pick<ToolContext, 'lexicon'>, query: string): LexEntry[] {
+  const input = readSoundInput(lexicon, query);
+  if (!('syllables' in input) || input.count > MAX_SYLLABLES) return [];
+  const { segments } = soundMatch(lexicon, input, { limit: 1, hint: '', segment: true });
+  const parts = (segments ?? []).map(({ candidates: [first] }) => first);
+  return parts.every((part) => part?.distance === 0)
+    ? parts.flatMap((part) => (part ? [lexicon.entry(part.owner)] : []))
+    : [];
+}

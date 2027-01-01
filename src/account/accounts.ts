@@ -14,8 +14,14 @@ export const BUSY_LIMITS = [
 ];
 /** 每個帳號每天登入與換發憑證的次數。每個 AI 工具每小時換發一次，正常不會超過幾十次 */
 export const DAILY_LOGINS = 200;
-/** 整個服務每分鐘能開始的登入次數，不分來源 */
-export const LOGINS_PER_MINUTE = 200;
+/**
+ * 整個服務每分鐘能做幾次，不分來源：開始登入、登記工具、不認識的工具換發憑證。
+ * 分開算，灌其中一種不會害別人不能做另外兩種。都是沒登入就能造成的資料庫寫入（docs/11-accounts.md 第 4 節）
+ */
+export const PER_MINUTE = { login: 150, register: 50, token: 50 } as const;
+export type PublicStep = keyof typeof PER_MINUTE;
+/** login_rate 的鍵：分鐘數，加上每一種步驟各自的位移。分鐘數要到西元 3871 年才會超過 */
+const STEP_OFFSET: Record<PublicStep, number> = { login: 0, register: 1e9, token: 2e9 };
 /** 使用者在 /account 看得到的天數，也是用量保存的天數 */
 export const USAGE_DAYS = 90;
 const ACCOUNT_DAYS = 365;
@@ -57,27 +63,29 @@ export function taiwanDay(offset = 0): string {
 export class Accounts {
   readonly #db: D1Database;
   readonly #refusals = new Map<string, { until: number; refusal: Refusal }>();
-  /** 登入次數已滿的那一分鐘 */
-  #fullMinute = 0;
+  /** 登入與換發憑證的次數已滿的帳號，什麼時候再查一次資料庫 */
+  readonly #fullLogins = new Map<string, { day: string; until: number }>();
+  /** 每一種步驟已經額滿的那一分鐘 */
+  readonly #fullMinute = new Map<PublicStep, number>();
 
   constructor(db: D1Database) {
     this.#db = db;
   }
 
   /**
-   * 有人要開始登入，或登記新的 AI 工具。還不知道是誰，所以只能算整個服務的次數；
+   * 有人要開始登入、登記新的 AI 工具，或用不認識的工具換發憑證。還不知道是誰，所以只能算整個服務的次數；
    * 已經登入的人不受影響。
    */
-  async startLogin(): Promise<boolean> {
+  async take(step: PublicStep): Promise<boolean> {
     const minute = Math.floor(Date.now() / MINUTE);
-    if (this.#fullMinute === minute) return false;
+    if (this.#fullMinute.get(step) === minute) return false;
     const [rows] = await this.#run([
       `INSERT INTO login_rate (minute, count) VALUES (?, 1)
        ON CONFLICT DO UPDATE SET count = count + 1 RETURNING count`,
-      [minute],
+      [minute + STEP_OFFSET[step]],
     ]);
-    if (Number(rows?.[0]?.count) <= LOGINS_PER_MINUTE) return true;
-    this.#fullMinute = minute;
+    if (Number(rows?.[0]?.count) <= PER_MINUTE[step]) return true;
+    this.#fullMinute.set(step, minute);
     return false;
   }
 
@@ -95,12 +103,26 @@ export class Accounts {
 
   /** 記一次登入或換發憑證，回傳能不能繼續。每次都要寫 KV，不能讓一個帳號無限次地換 */
   async countLogin(code: string): Promise<boolean> {
+    // 已經滿了的，一分鐘內不再寫資料庫；換日就重新計算
+    const today = taiwanDay();
+    const full = this.#fullLogins.get(code);
+    if (full?.day === today && full.until > Date.now()) return false;
+    this.#fullLogins.delete(code);
     const [rows] = await this.#run([
       `INSERT INTO usage (account, day, logins) VALUES (?, ?, 1)
        ON CONFLICT DO UPDATE SET logins = logins + 1 RETURNING logins`,
-      [code, taiwanDay()],
+      [code, today],
     ]);
-    return Number(rows?.[0]?.logins) <= DAILY_LOGINS;
+    if (Number(rows?.[0]?.logins) <= DAILY_LOGINS) return true;
+    if (this.#fullLogins.size >= 1_000) this.#fullLogins.clear();
+    this.#fullLogins.set(code, { day: today, until: Date.now() + REFUSAL_TTL });
+    return false;
+  }
+
+  /** 帳號還在、也沒有要刪除。刪除前一刻才連上的工具，刪除時可能漏掉，所以換發憑證時再看一次 */
+  async exists(code: string): Promise<boolean> {
+    const [rows] = await this.#run(['SELECT 1 FROM account WHERE code = ? AND deleting = 0', [code]]);
+    return rows?.length === 1;
   }
 
   /**
@@ -204,7 +226,15 @@ export class Accounts {
     );
   }
 
-  /** 每天執行一次：清除要求刪除的帳號、過期的用量與登入狀態、很久沒使用的帳號 */
+  /** 每小時執行一次：清除過期的登入狀態。和帳號資料分開，被灌到清不完時才不會連累刪除帳號 */
+  async purgeLogins(): Promise<void> {
+    await this.#run(
+      ['DELETE FROM login_state WHERE expires < ?', [Math.floor(Date.now() / 1000)]],
+      ['DELETE FROM login_rate WHERE minute % 1000000000 < ?', [Math.floor(Date.now() / MINUTE)]],
+    );
+  }
+
+  /** 每天執行一次：清除要求刪除的帳號、過期的用量、很久沒使用的帳號 */
   async purge(): Promise<void> {
     const today = taiwanDay();
     await this.#run(
@@ -219,14 +249,16 @@ export class Accounts {
         [today, DAILY_LIMIT],
       ],
       ['DELETE FROM account WHERE last_day < ?', [taiwanDay(-ACCOUNT_DAYS)]],
-      ['DELETE FROM login_state WHERE expires < ?', [Math.floor(Date.now() / 1000)]],
-      ['DELETE FROM login_rate WHERE minute < ?', [Math.floor(Date.now() / MINUTE)]],
     );
   }
 
-  /** 健康檢查用：資料表在不在、讀不讀得到。最多讀一列 */
+  /** 健康檢查用：資料表在不在、讀不讀得到，每天的清除有沒有照做。最多讀兩列 */
   async ping(): Promise<void> {
-    await this.#run(['SELECT 1 FROM account LIMIT 1', []]);
+    const [, overdue] = await this.#run(
+      ['SELECT 1 FROM account LIMIT 1', []],
+      ['SELECT 1 FROM usage WHERE day < ? LIMIT 1', [taiwanDay(-USAGE_DAYS - 2)]],
+    );
+    if (overdue?.length) throw new Error('purge overdue');
   }
 
   async #run(...statements: [sql: string, params: SqlValue[]][]) {

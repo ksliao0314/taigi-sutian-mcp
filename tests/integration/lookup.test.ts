@@ -1,6 +1,8 @@
 /** taigi_lookup：docs/05-tools.md 第 1 節的每條行為。 */
 import { afterAll, describe, expect, test } from 'vitest';
+import { occursIn } from '../../src/core/phrase.ts';
 import { connect } from '../support/client.ts';
+import { loadLexicon } from '../support/lexicon.ts';
 
 const { call, close } = await connect();
 afterAll(close);
@@ -183,6 +185,83 @@ describe('查無結果不是錯誤', () => {
     expect(data.suggestions[0]).toMatchObject({ han });
     expect(text).toContain(label);
     expect(data.meta.notice).toContain(label + han);
+  });
+
+  test('好幾個詞連在一起，例句就這樣寫：附上例句與拆開來的詞，不猜聲音', async () => {
+    const { data, text } = await lookup('無代誌');
+    expect(data.results).toEqual([]);
+    expect(data.suggestions.map((s: { han: string }) => s.han)).toEqual(['無', '代誌']);
+    expect(data.meta.notice).toMatch(
+      /例句：[^　]*無代誌[^　]*　\S.*　出自詞條「.+」https:\/\/sutian\.moe\.edu\.tw\S+ 。/,
+    );
+    expect(data.meta.notice).toContain('拆開來是：無 bô＋代誌 tāi-tsì。');
+    expect(text).not.toContain('查不到');
+  });
+
+  test('例句沒有，但拆開來每個詞都有收：說明白，也提醒可能是借音字', async () => {
+    const { data } = await lookup('毋免客氣');
+    expect(data.suggestions.map((s: { han: string }) => s.han)).toEqual(['毋免', '客氣']);
+    expect(data.meta.notice).toContain('拆開來每個詞教育部辭典都有收');
+    expect(data.meta.notice).toContain('請用 taigi_sound_match 查，並在 hint 填意思');
+  });
+
+  test.each([
+    ['毋要緊', ['無要緊', '袂要緊'], '毋要緊'],
+    ['毋一定', ['無一定'], '毋一定'],
+    ['無知影', ['毋知影'], '無知影'],
+    ['伊毋要緊', ['無要緊', '袂要緊'], '毋要緊'],
+  ])('「%s」的否定字和辭典收的不同：指出辭典收的，不說可以這樣寫', async (query, listed, written) => {
+    const { data, text } = await lookup(query);
+    const found = new Set(data.suggestions.map((s: { han: string }) => s.han.replace(/【.】/gu, '')));
+    expect([...found]).toEqual(listed);
+    expect(data.meta.notice).toContain(
+      `教育部辭典收的是${listed.map((h) => `「${h}」`).join('')}，沒有「${written}」。`,
+    );
+    expect(text).toContain('辭典收的是這幾個：');
+    expect(data.meta.notice).not.toContain('就可以這樣寫');
+  });
+
+  test('兩種否定都有人說的（袂去、無去），例句用過就不算弄錯', async () => {
+    expect((await lookup('我袂去')).data.meta.notice).not.toContain('教育部辭典收的是');
+  });
+
+  test.each(['母湯按', '細漢仔湯', '安捏講', '歹謝喔'])('「%s」不會被當成寫法沒有問題', async (query) => {
+    expect((await lookup(query)).data.meta.notice).not.toContain('意思相');
+  });
+
+  test('例句裡剛好跨過兩個詞的字不算', () => {
+    const lexicon = loadLexicon();
+    expect(occursIn(lexicon, '伊講無代誌矣', '無代誌')).toBe(true);
+    expect(occursIn(lexicon, '伊的代誌', '的代')).toBe(false);
+  });
+
+  test('好幾個詞的拼音：依序列出每一段聲音相同的詞', async () => {
+    const { data } = await lookup('guá beh khì');
+    expect(data.suggestions.map((s: { han: string }) => s.han)).toEqual(['我', '欲', '去']);
+  });
+
+  test('釋義裡只是提到的，不說是對應的台語詞', async () => {
+    for (const place of ['澎湖', '金門', '福建']) {
+      expect((await lookup(place)).data.meta.notice, place).not.toContain('對應的台語詞是');
+    }
+  });
+
+  test('沒有釋義的詞目：說它是哪個詞的反義詞，並附上那個詞條', async () => {
+    const { data, text } = await lookup('好食');
+    expect(data.results[0]).toMatchObject({ id: 18210, gloss: null });
+    expect(data.suggestions[0]).toMatchObject({ id: 1006, han: '歹食', gloss: '不好吃、很難吃。' });
+    expect(text).toContain('「好食」沒有釋義，辭典把它列為「歹食」的反義詞。');
+    expect((await lookup('毋通')).data.meta.notice).not.toContain('沒有釋義');
+  });
+
+  test.each([
+    ['ó·-á', '烏鴉'],
+    ['pháiᴺ-sè', '歹勢'],
+    ['m⁷-thang¹', '毋通'],
+    ['pháinn\u2212sè', '歹勢'],
+    ['毋\u200b通', '毋通'],
+  ])('常見的打法「%s」也查得到', async (query, han) => {
+    expect((await lookup(query)).data.results[0]).toMatchObject({ han });
   });
 
   test('只有擴充詞庫收的華語詞：同時建議對應的教育部詞條', async () => {

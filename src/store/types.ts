@@ -13,6 +13,14 @@ export interface RelatedEntry {
   tl: string;
 }
 
+/** 哪個詞條把它列為近義詞或反義詞 */
+export interface ListedUnder {
+  kind: 'synonym' | 'antonym';
+  id: number;
+  /** 漢字欄原文 */
+  han: string;
+}
+
 export interface Example {
   han: string;
   tl: string;
@@ -43,6 +51,8 @@ export interface EntryDoc {
   /** 詞目層級的近義、反義；義項層級的放在各義項裡 */
   synonyms: RelatedEntry[];
   antonyms: RelatedEntry[];
+  /** 沒有釋義的詞條才有：它是哪些詞條的近義詞、反義詞。「好食」只列在「歹食」的反義裡 */
+  listedUnder?: ListedUnder[];
   sourceId: string;
 }
 
@@ -120,6 +130,22 @@ export interface SearchResult {
   partial: boolean;
 }
 
+/** 一句例句，和它所在的詞條 */
+export interface ExampleHit extends Example {
+  entryId: number;
+  /** 詞條的漢字欄原文 */
+  headword: string;
+}
+
+/** 用華語詞找到的詞條 */
+export interface MandarinHit {
+  id: number;
+  /** 實際命中的華語詞，可能是去掉「很」「了」以後的說法 */
+  term: string;
+  /** 只在釋義裡有這個詞，不一定是同一個意思 */
+  inDefinition: boolean;
+}
+
 export interface Meta {
   dataVersion: string;
   sources: ReadonlyMap<string, Source>;
@@ -139,7 +165,12 @@ export interface DictStore {
   /** 學科術語與擴充詞庫裡查詢鍵完全相同的詞，學科術語在前。讀取列數：至多 61。 */
   findExtended(by: ExtendedKey, key: string): Promise<ExtendedHit[]>;
   /** 華語詞（對應華語或釋義裡的短語）完全相同的詞條；沒有時改用去掉「很」「了」的說法。讀取列數：至多 limit × 7。 */
-  findByMandarin(term: string, limit: number): Promise<number[]>;
+  findByMandarin(term: string, limit: number): Promise<MandarinHit[]>;
+  /**
+   * 原文裡有這串字的例句，至多 limit 句，一次往返。text 是連續的漢字，至少兩個字；
+   * 「台」「臺」視為不同的字。讀取列數：至多 3,000。
+   */
+  findExamples(text: string, limit: number): Promise<ExampleHit[]>;
   /** 讀取列數：至多 3,000。 */
   search(query: SearchQuery): Promise<SearchResult>;
   /** 資料版本與來源。第一次查別的資料時就會一起讀進來，所以排在查詢之後呼叫，不會多一次往返。 */

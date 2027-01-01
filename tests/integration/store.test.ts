@@ -229,6 +229,25 @@ test('擴充詞庫：任何查詢鍵的列數都在上限內，沒有被截掉�
   }
 });
 
+describe('找例句', () => {
+  test('和逐句比對的結果一致，「台」「臺」分開', async () => {
+    const sentences = all('SELECT entry_id, han FROM example ORDER BY id');
+    for (const text of ['無代誌', '毋免客氣', '的時陣', '食飽', '臺灣', '台灣', '沒有這句']) {
+      const wanted = sentences.filter((r) => String(r.han).includes(text));
+      const found = await store.findExamples(text, 10_000);
+      expect(found.map((x) => x.han).sort(), text).toEqual(wanted.map((r) => String(r.han)).sort());
+      for (const x of found.slice(0, 5)) {
+        expect(wanted.some((r) => r.entry_id === x.entryId && r.han === x.han)).toBe(true);
+        expect(all('SELECT han FROM entry WHERE id = ?', x.entryId)[0]?.han).toBe(x.headword);
+      }
+      expect(await store.findExamples(text, 2)).toHaveLength(Math.min(2, wanted.length));
+    }
+    runner.reset();
+    expect(await store.findExamples('食', 5)).toEqual([]);
+    expect(runner.roundTrips).toBe(0);
+  });
+});
+
 describe('讀取列數上限', () => {
   test('取 20 個最大的詞條', async () => {
     const ids = all('SELECT entry_id FROM entry_doc ORDER BY length(data) DESC LIMIT 20').map((r) =>
@@ -278,6 +297,15 @@ describe('讀取列數上限', () => {
     }
     console.info(`搜尋讀取最多的查詢：「${most.query}」${most.rows} 列`);
     expect(most.rows).toBeLessThanOrEqual(3_000);
+  });
+
+  test('找例句：不論查什麼，都只看最少見的那個字組出現的詞條', () => {
+    // 沒有找到的時候才會全部看完：索引的每一列，加上那些詞條的每一句例句（索引與原文各一列）
+    const [worst] = all(`SELECT p.gram, count(*) + 2 * sum(
+        (SELECT count(*) FROM example x WHERE x.entry_id = p.entry_id)) AS reads
+      FROM gram p WHERE p.field = 'ex' GROUP BY p.gram ORDER BY reads DESC LIMIT 1`);
+    console.info(`找例句讀取最多：「${worst?.gram}」${worst?.reads} 列`);
+    expect(Number(worst?.reads)).toBeLessThanOrEqual(3_000);
   });
 
   test('沒有任何查詢會掃整張表', () => {

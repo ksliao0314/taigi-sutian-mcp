@@ -1,0 +1,76 @@
+/**
+ * 好幾個詞連在一起的寫法（無代誌、毋免客氣）：不是詞目，所以查不到，但寫法可能沒有問題。
+ * 依據有兩種：辭典的例句就這樣寫，或拆開來每個詞辭典都有收。規格：docs/05-tools.md 第 1 節。
+ */
+import { type AnnotatedWord, annotateHan, splitLine, wordFrequency } from './annotate.ts';
+import type { Lexicon } from './lexicon.ts';
+import { bareText } from './sound.ts';
+import { searchText } from './text.ts';
+
+/**
+ * 拆出來的單字，在例句裡至少出現這麼多次才算平常就單獨使用。借音字也拆得開（甲＋意），但那些字很少單獨用：
+ * 對照表的 494 個借音寫法，在這個門檻下只有 1% 分不出來（docs/12-optimization.md）
+ */
+const COMMON_ALONE = 300;
+
+export interface Phrase {
+  /** 去掉標點與空白的寫法 */
+  text: string;
+  /** 拆開來的詞，查不到的字不列 */
+  words: AnnotatedWord[];
+  /** 每個詞辭典都有收，而且拆出來的單字都是平常單獨使用的 */
+  plain: boolean;
+}
+
+/** 拆成辭典有收的詞。不全是漢字、或拆不成兩個以上的，回傳 null */
+export function splitPhrase(lexicon: Lexicon, query: string): Phrase | null {
+  const text = bareText(query);
+  if (!/^[\p{Script=Han}\p{Co}]{2,}$/u.test(text)) return null;
+  const { lines, unknown } = annotateHan(lexicon, text);
+  const parts = lines[0] ?? [];
+  if (parts.length < 2) return null;
+  const words = parts.filter((part) => typeof part !== 'string');
+  const common = ({ han }: AnnotatedWord) =>
+    [...han].length > 1 || wordFrequency(lexicon, searchText(han)) >= COMMON_ALONE;
+  return { text, words, plain: unknown.length === 0 && words.every(common) };
+}
+
+/** 表示否定的字。後面接什麼詞用哪一個，是固定的搭配 */
+const NEGATORS = ['毋', '無', '袂', '莫', '未'];
+
+/**
+ * 拆得開，但否定的字和辭典收的不同：「毋要緊」的詞目是「無要緊」「袂要緊」。
+ * written 是短語裡的這一段，owners 是辭典收的詞條
+ */
+export function otherNegation(
+  lexicon: Lexicon,
+  words: readonly AnnotatedWord[],
+): { written: string; owners: number[] } | null {
+  for (const [at, { han }] of words.entries()) {
+    if (!NEGATORS.includes(han)) continue;
+    for (let end = words.length; end > at + 1; end--) {
+      const rest = words
+        .slice(at + 1, end)
+        .map((word) => word.han)
+        .join('');
+      const owners = NEGATORS.filter((other) => other !== han).flatMap((other) =>
+        lexicon.byHan(other + rest),
+      );
+      if (owners.length > 0) return { written: han + rest, owners };
+    }
+  }
+  return null;
+}
+
+/** 句子裡有沒有這個短語，而且頭尾都落在詞的邊界：「西安怎麼去」裡的「安怎」不算 */
+export function occursIn(lexicon: Lexicon, sentence: string, phrase: string): boolean {
+  const chars = [...sentence];
+  const folded = chars.map(searchText);
+  const wanted = [...searchText(phrase)];
+  const segments = splitLine(lexicon, chars);
+  const starts = new Set(segments.map(({ from }) => from));
+  const ends = new Set(segments.map(({ to }) => to));
+  return folded.some(
+    (_, at) => starts.has(at) && ends.has(at + wanted.length) && wanted.every((c, i) => folded[at + i] === c),
+  );
+}

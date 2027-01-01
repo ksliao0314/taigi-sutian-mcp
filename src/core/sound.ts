@@ -40,7 +40,7 @@ export type SoundInput = ReadableInput | { type: 'unreadable' };
 
 /** 去掉標點與空白 */
 export function bareText(query: string): string {
-  return query.normalize('NFC').replace(/[\p{P}\p{S}\p{Z}\s]+/gu, '');
+  return query.normalize('NFC').replace(/[\p{P}\p{S}\p{Z}\p{Cf}\s]+/gu, '');
 }
 
 /** 漢字（\p{Co} 是官方檔用到的造字區）、注音（含聲調符號）、字母各自成段 */
@@ -275,7 +275,8 @@ export function soundMatch(
   const all = [...fromTable, ...sounds.filter((s) => s.owner !== fromTable[0]?.owner)];
   const best = Math.min(...all.map((c) => c.distance));
   // 有提示、卻沒有一個夠近的候選是那個意思：多半是兩個詞連在一起（「卡緊」是「較＋緊」）
-  const missed = terms.length > 0 && !all.some((c) => c.distance <= SEGMENT_ABOVE && means(c.owner) > 0);
+  const missed =
+    !variant && terms.length > 0 && !all.some((c) => c.distance <= SEGMENT_ABOVE && means(c.owner) > 0);
   const worthCutting =
     missed ||
     (input.borrowed && !variant) ||

@@ -128,3 +128,13 @@ test.each([
     sameAsMoe: 0,
   });
 });
+
+test('並列的讀音只寫了不同的那個音節時，不把它當成整個詞的讀音', () => {
+  const wrong = rows.filter(({ readings }) => {
+    const counts = (JSON.parse(String(readings)) as string[]).map(
+      (reading) => reading.split(/[-\s]+/).filter(Boolean).length,
+    );
+    return new Set(counts).size > 1;
+  });
+  expect(wrong.slice(0, 5)).toEqual([]);
+});

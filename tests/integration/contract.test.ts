@@ -74,10 +74,17 @@ const GUIDED: [string, Record<string, unknown>, string][] = [
     '挑意思與句子相符的；都不合就用 taigi_sound_match 查，並在 hint 填意思',
   ],
   ['taigi_lookup', { query: '拔辣' }, '如果是照聲音寫的借音字（如「母湯」），請用 taigi_sound_match 查'],
-  ['taigi_lookup', { query: 'm thang tsia' }, '查不到這個拼音'],
+  ['taigi_lookup', { query: 'tshin-tshaih' }, '查不到這個拼音'],
+  ['taigi_lookup', { query: 'm thang tsia' }, '可能是好幾個詞連在一起。依序拆開'],
+  ['taigi_lookup', { query: '無代誌' }, '但教育部辭典的例句就這樣寫'],
+  ['taigi_lookup', { query: '毋免客氣' }, '拆開來每個詞教育部辭典都有收'],
+  ['taigi_lookup', { query: '毋要緊' }, '教育部辭典收的是「無要緊」「袂要緊」，沒有「毋要緊」'],
+  ['taigi_sound_match', { query: '毋要緊' }, '教育部辭典收的是「無要緊」「袂要緊」，沒有「毋要緊」'],
+  ['taigi_lookup', { query: '好食' }, '「好食」沒有釋義，辭典把它列為「歹食」的反義詞'],
   ['taigi_lookup', { query: 'ke', limit: 2 }, '可以把 limit 調大'],
   ['taigi_lookup', { query: 'ke', limit: 2 }, '請依釋義確認是哪一個詞'],
   ['taigi_sound_match', { query: '度估' }, '第一個不一定是對的詞'],
+  ['taigi_sound_match', { query: '無代誌' }, '但教育部辭典的例句就這樣寫'],
   ['taigi_sound_match', { query: '俗拉' }, '填 hint 再查一次'],
   ['taigi_sound_match', { query: '哇謀災' }, '也可能是多個詞相連'],
   ['taigi_sound_match', { query: '㐂湯' }, '可以改用拼音再查一次'],
@@ -274,7 +281,8 @@ describe.each(CALLS)('%s %j', (name, args) => {
       }
       if (entry.mandarin.length > 0) {
         expect(text).toContain(`對應華語：${entry.mandarin.join('、')}`);
-        if (entry.is_moe) expect(text).toContain(data.meta.mandarin_source.url);
+        // 學科術語（沒有詞目編號）的對應華語出自它自己的來源
+        if (entry.is_moe && entry.id !== null) expect(text).toContain(data.meta.mandarin_source.url);
       }
       for (const s of entry.senses ?? []) {
         expect(text).toContain(s.definition);

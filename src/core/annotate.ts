@@ -180,19 +180,25 @@ export interface Annotation {
   unknown: string[];
 }
 
+/** 一個寫法在辭典例句裡出現幾次；同形的詞條取最多的 */
+export const wordFrequency = (lexicon: Lexicon, key: string): number =>
+  lexicon.byHan(key).reduce((most, owner) => Math.max(most, lexicon.frequency(owner)), 0);
+
+/** 標音用的分詞，用詞表裡有讀音的詞目 */
+export const splitLine = (lexicon: Lexicon, chars: readonly string[]): Segment[] =>
+  splitFewest(
+    chars,
+    lexicon.scan.headword,
+    (key) => lexicon.readingsOf(key).length > 0,
+    (key) => wordFrequency(lexicon, key),
+  );
+
 export function annotateHan(lexicon: Lexicon, text: string): Annotation {
   const unknown = new Set<string>();
-  const known = (key: string) => lexicon.readingsOf(key).length > 0;
-  const frequency = (key: string) =>
-    lexicon.byHan(key).reduce((most, owner) => Math.max(most, lexicon.frequency(owner)), 0);
   const lines = text.split(/\r\n|\r|\n/).map((line) => {
     const chars = [...line];
     const folded = chars.map(searchText);
-    const { segments, spelled } = spellDigits(
-      chars,
-      folded,
-      splitFewest(chars, lexicon.scan.headword, known, frequency),
-    );
+    const { segments, spelled } = spellDigits(chars, folded, splitLine(lexicon, chars));
     return segments.map((segment) => {
       const { from, to, key } = segment;
       const han = chars.slice(from, to).join('');

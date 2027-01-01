@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { createTestHarness } from 'wrangler';
-import { BUSY_LIMITS, DAILY_LOGINS, LOGINS_PER_MINUTE, taiwanDay } from '../../src/account/accounts.ts';
+import { BUSY_LIMITS, DAILY_LOGINS, PER_MINUTE, taiwanDay } from '../../src/account/accounts.ts';
 import type { D1Database } from '../../src/store/d1.ts';
 import type { SqlRow } from '../../src/store/sql-store.ts';
 import { chooseAccount, startGoogle } from '../support/google.ts';
@@ -14,6 +14,7 @@ import {
   handleOf,
   importSources,
   migrateAccounts,
+  ORIGIN,
   type Send,
   sender,
   signIn,
@@ -23,6 +24,7 @@ import {
 } from '../support/worker.ts';
 
 interface Kv {
+  get(key: string): Promise<string | null>;
   list(): Promise<{ keys: { name: string }[] }>;
 }
 
@@ -86,6 +88,9 @@ async function flood(times: number, attempt: () => Promise<Response>): Promise<n
   return statuses;
 }
 const times = (statuses: number[], status: number) => statuses.filter((s) => s === status).length;
+/** 有這麼多個不同欄位的表單 */
+const formOf = (fields: number) =>
+  new URLSearchParams(Object.fromEntries(Array.from({ length: fields }, (_, i) => [`k${i}`, ''])));
 const PAGE = { headers: { Accept: 'text/html' } };
 
 test('沒有登入的人不論做什麼，都不會寫進 KV', async () => {
@@ -161,9 +166,138 @@ test('登記工具時不能塞大量資料；沒有人用它登入的，一天�
 
   await sql('UPDATE login_state SET expires = 1 WHERE key = ?', `client:${unused.clientId}`);
   expect((await send(unused.loginPath(), PAGE)).status).toBe(400);
-  await server.getWorker().scheduled({ cron: '30 17 * * *' });
+  await server.getWorker().scheduled({ cron: '10 * * * *' });
   expect(await days(unused)).toBeNaN();
   expect(await days(used)).toBe(90);
+});
+
+test('登記時填的聯絡人（多半是電子郵件）不保存', async () => {
+  const response = await send('/oauth/register', {
+    method: 'POST',
+    body: JSON.stringify({
+      client_name: '有聯絡人的工具',
+      redirect_uris: ['https://client.example/callback'],
+      contacts: ['someone@example.com'],
+      token_endpoint_auth_method: 'none',
+    }),
+  });
+  const { client_id } = (await response.json()) as { client_id: string };
+  const [row] = await sql('SELECT value FROM login_state WHERE key = ?', `client:${client_id}`);
+  expect(String(row?.value)).toContain('有聯絡人的工具');
+  expect(String(row?.value)).not.toContain('example.com"]');
+  expect(String(row?.value)).not.toContain('someone');
+});
+
+test('登入相關的網址不收大表單、很多欄位與過長的網址，而且很快就拒絕', async () => {
+  const fields = formOf(40_000);
+  const began = performance.now();
+  for (const path of ['/oauth/token', '/authorize', '/account', '/oauth/register', '/']) {
+    const response = await send(path, { method: 'POST', body: fields });
+    expect(response.status, path).toBe(413);
+    await response.body?.cancel();
+  }
+  const few = formOf(60);
+  expect((await send('/oauth/token', { method: 'POST', body: few })).status).toBe(413);
+  expect(performance.now() - began).toBeLessThan(3_000);
+
+  const tool = await Tool.register(send);
+  expect((await send(tool.loginPath({ state: 'x'.repeat(2_000) }), PAGE)).status).toBe(200);
+  expect((await send(tool.loginPath({ state: 'x'.repeat(9_000) }), PAGE)).status).toBe(414);
+});
+
+test('不是表單的內容回 400，不當成伺服器錯誤', async () => {
+  const wrong = { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' } };
+  expect((await send('/authorize', wrong)).status).toBe(400);
+  const own = { ...wrong, headers: { ...wrong.headers, Origin: ORIGIN } };
+  expect((await send('/account', own)).status).toBe(400);
+});
+
+test('同一個同意頁同時送出很多次，只有一次有效', async () => {
+  const tool = await Tool.register(send);
+  const browser = new Browser(send);
+  const path = tool.loginPath();
+  const handle = await handleOf(await browser.open(path));
+  const rows = async () => Number((await sql('SELECT count(*) AS n FROM login_state'))[0]?.n);
+  const before = await rows();
+  const answers = await Promise.all(
+    Array.from({ length: 20 }, () => browser.submit(path, { handle, decision: 'approve' })),
+  );
+  const statuses = answers.map((answer) => answer.status);
+  expect(times(statuses, 302)).toBe(1);
+  expect(times(statuses, 400)).toBe(19);
+  // 用掉一筆，換成等 Google 回來的那一筆
+  expect(await rows()).toBe(before);
+});
+
+test('一直送出同意頁也有次數上限', async () => {
+  const attacker = from('203.0.113.3');
+  const body = new URLSearchParams({ handle: 'x', decision: 'approve' });
+  const statuses = await flood(100, () => attacker('/authorize', { method: 'POST', body }));
+  expect(times(statuses, 429)).toBeGreaterThanOrEqual(40);
+});
+
+test('不認識的工具用簽章換發憑證有次數上限；登入過的人與登入不受影響', async () => {
+  const tool = await Tool.register(send);
+  const { refresh_token } = await signIn(send, 'regular', tool);
+  const body = new URLSearchParams({
+    client_id: tool.clientId,
+    grant_type: 'refresh_token',
+    refresh_token: 'a:b:c',
+    client_assertion: 'a.b.c',
+    client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+  });
+  const attacker = from('203.0.113.4');
+  const statuses = await flood(100, () => attacker('/oauth/token', { method: 'POST', body }));
+  expect(times(statuses, 429)).toBeGreaterThanOrEqual(40);
+
+  // 換很多來源：整個服務也有上限，額滿後不再寫資料庫
+  let host = 1;
+  const many = await flood(PER_MINUTE.token * 3, () =>
+    from(`198.51.100.${host++}`)('/oauth/token', { method: 'POST', body }),
+  );
+  expect(times(many, 429)).toBeGreaterThanOrEqual(PER_MINUTE.token);
+  expect((await tool.token({ grant_type: 'refresh_token', refresh_token })).status).toBe(200);
+  expect((await signIn(send, 'newcomer')).access_token).toBeTruthy();
+});
+
+test('一個請求裡放很多則訊息，有幾則算幾次', async () => {
+  const { access_token } = await signIn(send, 'batcher');
+  const batch = (count: number) =>
+    send('/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        Authorization: `Bearer ${access_token}`,
+      },
+      body: JSON.stringify(
+        Array.from({ length: count }, (_, id) => ({ jsonrpc: '2.0', id, method: 'ping' })),
+      ),
+    });
+  const small = await batch(3);
+  expect(small.status).toBe(200);
+  expect((await small.text()).match(/"result"/g)).toHaveLength(3);
+  // 每分鐘 600 次；測試可能跨過整分鐘，所以最多收下兩倍
+  const statuses = await flood(25, () => batch(100));
+  expect(times(statuses, 200)).toBeLessThanOrEqual(12);
+  expect(times(statuses, 429)).toBeGreaterThanOrEqual(13);
+});
+
+test('送來的不是 JSON 或不是 MCP 的訊息：回 400，不當成伺服器錯誤', async () => {
+  const { access_token } = await signIn(send, 'odd');
+  for (const body of ['{bad', '', 'null', '5', '[]', '[1]', '{}']) {
+    const response = await send('/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        Authorization: `Bearer ${access_token}`,
+      },
+      body,
+    });
+    expect(response.status, body).toBe(400);
+    expect(((await response.json()) as { error: { code: number } }).error.code, body).toBeLessThan(0);
+  }
 });
 
 test('一個帳號不能無限次換發憑證；已經拿到的憑證照常可用', async () => {
@@ -176,16 +310,21 @@ test('一個帳號不能無限次換發憑證；已經拿到的憑證照常可�
 
   await setLogins(DAILY_LOGINS - 1);
   const last = (await (await renew(refresh_token)).json()) as Tokens;
-  const size = await kvSize();
-  const refused = await renew(last.refresh_token);
-  expect([refused.status, refused.headers.get('Retry-After')]).toEqual([429, '3600']);
-  expect(await kvSize()).toBe(size);
+  const saved = async () => {
+    const names = (await kv.list()).keys.map(({ name }) => name);
+    return Promise.all(names.map(async (name) => [name, await kv.get(name)]));
+  };
+  const before = await saved();
+  for (let i = 0; i < 3; i++) {
+    const refused = await renew(last.refresh_token);
+    expect([refused.status, refused.headers.get('Retry-After')]).toEqual([429, '3600']);
+  }
+  // 保存的憑證完全沒變，所以隔天不必重新登入就能再換；也沒有每次都寫資料庫
+  expect(await saved()).toEqual(before);
+  const counted = await sql('SELECT logins FROM usage WHERE account = ?', code);
+  expect(counted).toEqual([{ logins: DAILY_LOGINS + 1 }]);
   expect((await mcp(last.access_token)).status).toBe(200);
   await expect(signIn(send, 'renewer')).rejects.toThrow();
-
-  // 隔天恢復，不必重新登入
-  await setLogins(0);
-  expect((await renew(last.refresh_token)).status).toBe(200);
 });
 
 test('登入太多次時，頁面說明原因', async () => {
@@ -259,6 +398,7 @@ test('登入資料庫不能用時：已經登入的人照常查詢，換發憑�
   expect(await convert(access_token)).toContain('tâi-gí');
   const renewed = await tool.token({ grant_type: 'refresh_token', refresh_token });
   expect([renewed.status, await renewed.json()]).toEqual([503, { error: 'temporarily_unavailable' }]);
+  expect(renewed.headers.get('Access-Control-Allow-Origin')).toBe('*');
   expect((await send(tool.loginPath(), PAGE)).status).toBe(500);
   await sql('ALTER TABLE broken RENAME TO login_state');
   expect((await tool.token({ grant_type: 'refresh_token', refresh_token })).status).toBe(200);
@@ -271,12 +411,18 @@ test('很多來源一起灌登入：整個服務有上限，已經登入的人�
   const minute = Math.floor(Date.now() / 60_000);
   const fill = 'INSERT INTO login_rate VALUES (?, ?) ON CONFLICT DO UPDATE SET count = excluded.count';
   // 測試可能跨過整分鐘，兩分鐘都填滿
-  for (const m of [minute, minute + 1]) await sql(fill, m, LOGINS_PER_MINUTE);
+  for (const m of [minute, minute + 1]) await sql(fill, m, PER_MINUTE.login);
   const before = await sql('SELECT count(*) AS n FROM login_state');
 
   const refused = await send(tool.loginPath(), PAGE);
   expect(refused.status).toBe(429);
   expect(await refused.text()).toContain('現在登入的人太多，請等一分鐘再試。');
+  expect(await sql('SELECT count(*) AS n FROM login_state')).toEqual(before);
+
+  // 登記工具另外計算
+  expect((await Tool.register(send)).clientId).toBeTruthy();
+  const registered = await sql('SELECT count(*) AS n FROM login_state');
+  for (const m of [minute, minute + 1]) await sql(fill, m + 1e9, PER_MINUTE.register);
   const register = await send('/oauth/register', {
     method: 'POST',
     body: JSON.stringify({ redirect_uris: ['https://client.example/callback'] }),
@@ -285,7 +431,7 @@ test('很多來源一起灌登入：整個服務有上限，已經登入的人�
     429,
     'temporarily_unavailable',
   ]);
-  expect(await sql('SELECT count(*) AS n FROM login_state')).toEqual(before);
+  expect(await sql('SELECT count(*) AS n FROM login_state')).toEqual(registered);
 
   expect((await mcp(access_token)).status).toBe(200);
   expect((await tool.token({ grant_type: 'refresh_token', refresh_token })).status).toBe(200);

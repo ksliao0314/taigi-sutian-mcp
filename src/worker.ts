@@ -11,6 +11,7 @@ import siteText from '#data/site.json';
 import { account, finishAccountLogin, isAccountLogin } from './account/account-page.ts';
 import { Accounts } from './account/accounts.ts';
 import { CALLBACK_PATH } from './account/google.ts';
+import { isKnownClient } from './account/known-clients.ts';
 import { authorize, finishLogin, loginError } from './account/login.ts';
 import { LoginStore } from './account/login-store.ts';
 import { page as htmlPage } from './account/pages.ts';
@@ -18,7 +19,7 @@ import { ExtendedLexicon } from './core/extended.ts';
 import { Lexicon } from './core/lexicon.ts';
 import { count, type Env } from './env.ts';
 import { checkHealth } from './health.ts';
-import { allowed, FailingSources, MAX_BODY_BYTES, sourceOf } from './limits.ts';
+import { allowed, FailingSources, MAX_BODY_BYTES, readForm, readText, sourceOf, within } from './limits.ts';
 import { createServer, DEFAULT_ENTRY_URL, SERVER_INFO } from './mcp/server.ts';
 import type { Admission, ToolContext, ToolEvent } from './mcp/tool.ts';
 import { type PageFile, servePage } from './pages.ts';
@@ -30,8 +31,10 @@ const DAY = 24 * HOUR;
 
 /** AI 工具登記的資料最多這麼大，和登入程式庫對公開身分文件的限制差不多 */
 const MAX_CLIENT_BYTES = 5_000;
-/** 這幾家的公開身分文件一時讀不到時，先用上次的。只限這幾家，任意網址才不能一直寫進資料庫 */
-const KNOWN_CLIENTS = /(^|\.)(claude\.ai|claude\.com|chatgpt\.com|openai\.com)$/;
+/** 登入網址最多這麼長。整串會存進資料庫，正常的不到 1,000 字 */
+const MAX_LOGIN_URL = 8_000;
+/** 每天清一次過期的帳號資料；其他時間只清登入到一半的狀態 */
+const DAILY = '30 17 * * *';
 
 // 詞表到第一次用到時才解析，之後同一個執行個體的所有請求共用。平台限制啟動只能花 1 秒，
 // 而說明頁、登入與 taigi_search 都用不到詞表（docs/09-decisions.md P43）
@@ -85,10 +88,19 @@ function createService(env: Env) {
         if (!(await allowed(env.ACCOUNT_LIMITER, code, request))) return tooMany(request, env);
         // 憑證已經由程式庫檢查過，這裡只需要知道是哪個帳號
         const authInfo = { token: '', clientId: '', scopes: [], extra: { account: code } };
-        const response = await mcp.fetch(request, { authInfo });
-        return response.status === 413
-          ? mcpError(413, '送來的內容太大，上限 2 MB。請把文字分成幾段再送。')
-          : response;
+        if (request.method !== 'POST') return mcp.fetch(request, { authInfo });
+        const text = await readText(request, MAX_BODY_BYTES);
+        if (text === null) return mcpError(413, '送來的內容太大，上限 2 MB。請把文字分成幾段再送。');
+        let parsedBody: unknown;
+        try {
+          parsedBody = JSON.parse(text);
+        } catch {
+          return mcpError(400, '送來的內容不是 JSON。', {}, -32700);
+        }
+        // 一個請求可以帶很多則訊息，有幾則就算幾次
+        const more = Array.isArray(parsedBody) ? parsedBody.length - 1 : 0;
+        if (more > 0 && !(await within(env.ACCOUNT_LIMITER, code, more))) return tooMany(request, env);
+        return mcp.fetch(request, { authInfo, parsedBody });
       },
     },
     defaultHandler: { fetch: page },
@@ -100,11 +112,11 @@ function createService(env: Env) {
       if (size > MAX_CLIENT_BYTES) {
         return { description: 'Client metadata is too large' };
       }
-      if (await accounts.startLogin()) return;
+      if (await accounts.take('register')) return;
       return { code: 'temporarily_unavailable', description: 'Too many registrations', status: 429 };
     },
     clientIdMetadataDocumentEnabled: true,
-    clientIdMetadataDocumentFallback: { eligible: (url) => KNOWN_CLIENTS.test(new URL(url).hostname) },
+    clientIdMetadataDocumentFallback: { eligible: isKnownClient },
     resourceMetadata: {
       resource: `${env.PUBLIC_ORIGIN}/mcp`,
       authorization_servers: [env.PUBLIC_ORIGIN],
@@ -116,6 +128,9 @@ function createService(env: Env) {
     refreshTokenIdleTTL: 90 * DAY,
     // 核發或換發憑證之前。資料庫不能用時照常核發，已經登入的人才不會被登出
     tokenExchangeCallback: async ({ userId }) => {
+      if (!(await accounts.exists(userId).catch(() => true))) {
+        throw new OAuthError('invalid_grant', { description: 'This account has been deleted' });
+      }
       if (await accounts.countLogin(userId).catch(() => true)) return;
       throw new OAuthError('temporarily_unavailable', {
         description: 'This account has renewed its login too many times today',
@@ -145,16 +160,28 @@ export default {
     if (origin !== env.PUBLIC_ORIGIN) return redirect(308, env.PUBLIC_ORIGIN + pathname + search);
     // 有人用瀏覽器打開端點網址時，帶到說明頁
     if (pathname === '/mcp' && request.method === 'GET' && wantsPage(request)) return redirect(302, '/');
-    const { handle, failing, logins } = serviceFor(env);
+    const { accounts, handle, failing, logins } = serviceFor(env);
     // 帶著憑證的 MCP 請求依帳號計算；其他請求還不知道是誰，依來源計算
     const source = sourceOf(request);
     if (pathname !== '/mcp' || !request.headers.has('Authorization')) {
       if (!(await allowed(env.RATE_LIMITER, source, request))) return tooMany(request, env);
       if (startsLogin(pathname, request.method)) {
-        const { success } = await env.LOGIN_LIMITER.limit({ key: `${pathname} ${source}`, delta: 1 });
-        if (!success) return tooMany(request, env);
+        const step = `${request.method === 'POST' ? 'POST ' : ''}${pathname} ${source}`;
+        if (!(await within(env.LOGIN_LIMITER, step))) return tooMany(request, env);
       }
-      return handle(request, ctx);
+      if (pathname === '/authorize' && request.url.length > MAX_LOGIN_URL) {
+        return plain(414, '登入網址太長，請回到 AI 工具重新連線。');
+      }
+      if (request.method !== 'POST' || pathname === '/mcp') return handle(request, ctx);
+      const form = await readForm(request).catch(() => null);
+      if (!form) return oauthError(413, 'invalid_request', 'Request body is too large');
+      if (pathname === '/oauth/token' && isUnknownClient(form.request, form.text)) {
+        // 不認識的工具證明身分時，要讀它的公開文件，還會寫資料庫，而且不必有人登入就能送
+        if (!(await within(env.LOGIN_LIMITER, `${pathname} ${source}`))) return tooMany(request, env);
+        const free = await accounts.take('token').catch(() => true);
+        if (!free) return oauthError(429, 'temporarily_unavailable');
+      }
+      return handle(form.request, ctx);
     }
     // 剛剛才確認過的憑證不受影響，因為 AI 工具的使用者共用位址
     if (failing.has(source) && !(await logins.remembers(request))) return tooMany(request, env);
@@ -162,15 +189,34 @@ export default {
     if (response.status === 401) await failing.add(env.FAILURE_LIMITER, source);
     return response;
   },
-  async scheduled(_event: unknown, env: Env): Promise<void> {
-    await serviceFor(env).accounts.purge();
+  async scheduled({ cron }: { cron: string }, env: Env): Promise<void> {
+    const { accounts } = serviceFor(env);
+    await (cron === DAILY ? accounts.purge() : accounts.purgeLogins());
   },
 };
 
 /** 會寫進資料庫、讀外部網址或連到 Google 的步驟 */
 function startsLogin(pathname: string, method: string): boolean {
   if (pathname === '/oauth/register') return method === 'POST';
-  return pathname === CALLBACK_PATH || (pathname === '/authorize' && method !== 'POST');
+  return pathname === CALLBACK_PATH || pathname === '/authorize';
+}
+
+/** 換發憑證的人自稱是一個公開網址，或要用簽章證明身分，而且不是常見的那幾家 */
+function isUnknownClient(request: Request, form: string): boolean {
+  const fields = new URLSearchParams(form);
+  const basic = /^Basic\s+(\S+)$/i.exec(request.headers.get('Authorization') ?? '')?.[1];
+  // 空的欄位程式庫會略過，所以取第一個有內容的
+  const client = fields.getAll('client_id').find(Boolean) ?? (basic ? basicUser(basic) : '');
+  if (isKnownClient(client)) return false;
+  return fields.has('client_assertion') || /^https:/i.test(client);
+}
+
+function basicUser(credentials: string): string {
+  try {
+    return decodeURIComponent(atob(credentials).split(':')[0] ?? '');
+  } catch {
+    return '';
+  }
 }
 
 /** MCP 端點與憑證端點以外的網址 */
@@ -211,7 +257,7 @@ async function health(env: Env): Promise<Response> {
 
 /** 工具執行前的檢查：先看每分鐘的點數，再記進當天的用量 */
 async function admit(env: Env, accounts: Accounts, code: string, points: number): Promise<Admission> {
-  if (!(await env.POINT_LIMITER.limit({ key: code, delta: points })).success) {
+  if (!(await within(env.POINT_LIMITER, code, points))) {
     return { refusal: { reason: 'minute', message: TOO_MANY } };
   }
   return accounts.admit(code, points, env.PUBLIC_ORIGIN);
@@ -220,6 +266,7 @@ async function admit(env: Env, accounts: Accounts, code: string, points: number)
 // ---- 回應
 
 const TOO_MANY = '使用太頻繁，請等一分鐘再試。';
+const CROSS_ORIGIN = { 'Access-Control-Allow-Origin': '*' };
 
 function tooMany(request: Request, env: Env): Response {
   count(env, 'rate_limited');
@@ -230,15 +277,26 @@ function tooMany(request: Request, env: Env): Response {
 }
 
 function unavailable(pathname: string): Response {
-  const headers = { 'Retry-After': '60' };
-  if (pathname === '/mcp') return mcpError(503, '伺服器發生內部錯誤，請稍後再試。', headers);
-  return Response.json({ error: 'temporarily_unavailable' }, { status: 503, headers });
+  return pathname === '/mcp'
+    ? mcpError(503, '伺服器發生內部錯誤，請稍後再試。', { 'Retry-After': '60' })
+    : oauthError(503, 'temporarily_unavailable');
 }
 
 /** 以 MCP 用戶端看得懂的格式回報錯誤 */
-function mcpError(status: number, message: string, headers: Record<string, string> = {}): Response {
-  const body = { jsonrpc: '2.0', error: { code: -32000, message }, id: null };
-  return Response.json(body, { status, headers: { 'Access-Control-Allow-Origin': '*', ...headers } });
+function mcpError(
+  status: number,
+  message: string,
+  headers: Record<string, string> = {},
+  code = -32000,
+): Response {
+  const body = { jsonrpc: '2.0', error: { code, message }, id: null };
+  return Response.json(body, { status, headers: { ...CROSS_ORIGIN, ...headers } });
+}
+
+/** 登入端點的錯誤格式 */
+function oauthError(status: number, error: string, description?: string): Response {
+  const headers = { ...CROSS_ORIGIN, 'Cache-Control': 'no-store', 'Retry-After': '60' };
+  return Response.json({ error, error_description: description }, { status, headers });
 }
 
 function plain(status: number, message: string): Response {

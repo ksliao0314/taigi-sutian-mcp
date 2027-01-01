@@ -12,12 +12,16 @@ export interface PageFile {
   base64?: string;
 }
 
+/** 看過頁面的瀏覽器，一年內只用加密連線開這個網址。只限這個網址，不影響同網域的其他網站 */
+export const HTTPS_ONLY = 'max-age=31536000';
+
 // no-transform：請 Cloudflare 不要改寫頁面。網域若開了流量分析，平台會自動插入追蹤程式
 const HEADERS = {
   'Cache-Control': 'public, max-age=0, must-revalidate, no-transform',
   'Content-Security-Policy':
     "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'Referrer-Policy': 'no-referrer',
+  'Strict-Transport-Security': HTTPS_ONLY,
   'X-Content-Type-Options': 'nosniff',
 };
 

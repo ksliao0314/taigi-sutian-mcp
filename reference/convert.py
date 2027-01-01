@@ -74,7 +74,9 @@ def to_numeric(s: tl.Syllable, *, explicit_14: bool = False) -> str:
 
 
 # 數字後面還有數字的（如年份）不算聲調
-_TOKEN = re.compile(r"[A-Za-z\u00c0-\u024f\u1e00-\u1eff\u0300-\u036fⁿ]+(?:[1-9](?![0-9]))?")
+_TOKEN = re.compile(r"[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u1e00-\u1eff\u0300-\u036fⁿ]+(?:[1-9](?![0-9]))?")
+# 用連字號連起來的音節是一個詞；是不是全部大寫，看整個詞
+_WORD = re.compile(rf"{_TOKEN.pattern}(?:--?{_TOKEN.pattern})*")
 
 
 def convert(text: str, to: str) -> str:
@@ -82,18 +84,23 @@ def convert(text: str, to: str) -> str:
 
     to：'tl'（臺羅調符）｜'poj'（白話字調符）｜'tl-numeric'（臺羅數字調）
     """
-    def one(m: re.Match) -> str:
+    def one(m: re.Match, all_caps: bool) -> str:
         raw = m.group(0)
         syl = tl.parse_syllable(raw)
         if syl is None:
             return raw
         out = {"tl": tl.to_unicode, "poj": to_poj, "tl-numeric": to_numeric}[to](syl)
-        if len(re.findall(r"[A-Za-z]", unicodedata.normalize("NFD", raw))) >= 2 and raw == raw.upper():
+        if all_caps:
             return unicodedata.normalize("NFC", out.upper())       # 全部大寫的維持全部大寫
         if raw[0].isupper():
             out = unicodedata.normalize("NFC", out[0].upper() + out[1:])
         return out
-    return _TOKEN.sub(one, text)
+
+    def word(m: re.Match) -> str:
+        raw = m.group(0)
+        caps = len(re.findall(r"[A-Za-z]", unicodedata.normalize("NFD", raw))) >= 2 and raw == raw.upper()
+        return _TOKEN.sub(lambda s: one(s, caps), raw)
+    return _WORD.sub(word, text)
 
 
 def selftest() -> int:

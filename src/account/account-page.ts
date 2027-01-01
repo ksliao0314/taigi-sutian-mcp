@@ -23,7 +23,9 @@ export async function account(request: Request, env: Env, accounts: Accounts): P
   if (request.headers.get('Origin') !== env.PUBLIC_ORIGIN)
     return page('無法處理', '<p>請重新開啟帳號頁。</p>', 403);
 
-  const action = (await request.formData()).get('action');
+  const form = await request.formData().catch(() => null);
+  if (!form) return page('無法處理', '<p>請重新開啟帳號頁。</p>', 400);
+  const action = form.get('action');
   if (action === 'sign-in') return beginLogin(env);
   if (action === 'sign-out') return redirect('/account', cookie(SESSION_COOKIE, '', 0));
   if (action !== 'delete' || !code) return redirect('/account');

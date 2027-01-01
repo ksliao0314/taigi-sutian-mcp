@@ -21,6 +21,21 @@ const SRT = `1
 <i>母湯</i>啦
 `;
 
+test('說是字幕檔、卻沒有時間碼（只送了文字行）時，照純文字檢查，不會說沒有找到', async () => {
+  const lines = '這樣真的母湯喔\n金拍謝，凍蒜';
+  for (const format of ['srt', 'vtt']) {
+    const { data } = await check({ text: lines, format });
+    expect(brief(data), format).toEqual(brief((await check({ text: lines, format: 'plain' })).data));
+    expect(data.findings.length).toBeGreaterThanOrEqual(2);
+  }
+});
+
+test('詞的中間夾著看不見的字元，照樣認得，位置也對', async () => {
+  const { data } = await check({ text: '這樣母\u200b湯喔' });
+  expect(brief(data)).toEqual(['母湯→毋通 high']);
+  expect(data.findings[0].occurrences[0]).toMatchObject({ line: 1, column: 3 });
+});
+
 describe('輸入', () => {
   test.each([
     ['沒有 text', {}, '缺少 text'],

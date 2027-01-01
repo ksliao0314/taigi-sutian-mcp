@@ -30,8 +30,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "taigi-sutian-20270101",
-      "database_id": "f5d37101-121c-4fa0-bcfd-43d3e56e46ec"
+      "database_name": "taigi-sutian-20270101-2",
+      "database_id": "af73163a-c3a9-4c43-9ddb-891552e2a397"
     },
     // 帳號、用量與登入中的狀態。和辭典分開，更新辭典時不會動到
     {
@@ -45,8 +45,8 @@
   // 授權與登入憑證，憑證只存雜湊
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "63076e4262104036a30e0b747eae472d" }],
 
-  // 每天台灣時間 01:30 清除過期的帳號資料
-  "triggers": { "crons": ["30 17 * * *"] },
+  // 每天台灣時間 01:30 清除過期的帳號資料（時間要和 src/worker.ts 的 DAILY 一致）；每小時清除登入到一半的狀態
+  "triggers": { "crons": ["30 17 * * *", "10 * * * *"] },
 
   // 單次請求的運算時間上限，防止失控。實測最重的請求約 2 秒。需要付費方案
   "limits": { "cpu_ms": 10000 },

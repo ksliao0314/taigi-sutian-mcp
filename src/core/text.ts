@@ -16,7 +16,7 @@ export function stripHanMarks(han: string): string {
 export function hanKey(han: string): string {
   return stripHanMarks(han)
     .normalize('NFC')
-    .replace(/[\p{P}\p{S}\p{Z}\s]+/gu, '')
+    .replace(/[\p{P}\p{S}\p{Z}\p{Cf}\s]+/gu, '')
     .toLowerCase();
 }
 
@@ -24,7 +24,7 @@ export function hanKey(han: string): string {
 export function halfWidth(text: string): string {
   return text
     .replace(/[Ａ-Ｚａ-ｚ０-９－]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
-    .replace(/[\u2010\u2011]/g, '-'); // 看起來和 - 一樣的連字號，排版軟體和部分 AI 工具會用
+    .replace(/[\u2010\u2011\u2212]/g, '-'); // 看起來和 - 一樣的連字號，排版軟體和部分 AI 工具會用
 }
 
 /**

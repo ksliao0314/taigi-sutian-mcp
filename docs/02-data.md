@@ -352,7 +352,7 @@ CREATE INDEX ext_mandarin ON ext_entry(mandarin);
   - `ord`：詞條的固定排序（詞目類型、常用度、編號），在 `entry` 計算一次，複製到 `reading`、`han_variant`、`gram`。查詢依 `ord` 取前幾筆時，只會讀到那幾列。
   - `gram.field` 多一種 `exm`（例句的華語翻譯），因為 `mandarin` 範圍要搜它。`han` 與 `gloss` 除了二字組，也存每一個單字，單字查詢才查得到「包含」這個字的詞。
   - `gram_common`：詞條數達 50 的二字組及其詞條數，較長的查詢用它挑最少見的字組當起點。
-  - `entry_doc`：每個詞條的完整內容組成一列 JSON，查詞時每筆只讀一列。內容由各表組成，文字相同。
+  - `entry_doc`：每個詞條的完整內容組成一列 JSON，查詞時每筆只讀一列。內容由各表組成，文字相同。沒有釋義的詞條多一欄 `listedUnder`：哪些詞條把它列為近義或反義（由 `relation` 反查，3,631 條有），意思要從那裡看。
   - `ext_entry` 多了查詢鍵 `han_key`、`mandarin_key` 與對應的索引。學科術語的 `mandarin_key` 不含術語後面括號裡的符號（「公分（cm）」的鍵是「公分」）。
   - `source.is_moe`：教育部發布的來源是 1（辭典、對應華語、學科術語）。學科術語和擴充詞庫放在同一張表，靠它分辨。
 - **查詢鍵把全形與半形的英數字視為同一字**，欄位同下一項。官方釋義寫「Ｔ字形」「二十四Ｋ金」，使用者多半打半形；注音輸入法則常打出全形的拼音，所以連字號也一起轉換（包括看起來一樣的 U+2010、U+2011，排版軟體和部分 AI 工具會用），其他標點不動。
@@ -391,7 +391,7 @@ CREATE INDEX ext_mandarin ON ext_entry(mandarin);
 
 兩個擴充來源都很雜，只收全部符合下列條件的列。不合格的整列不收，不做修補。
 
-1. `KipInput` 有填，`KipUnicode` 與 `KipInput` 都能被拼音解析器完整解析，而且是同一個音。以 `/` 並列的讀音逐一解析。
+1. `KipInput` 有填，`KipUnicode` 與 `KipInput` 都能被拼音解析器完整解析，而且是同一個音。以 `/` 並列的讀音逐一解析；第二個起如果只寫了不同的那個音節（`tsia̍h-pá--buē / bē`），音節數對不上，那不是整個詞的讀音，不收也不自己補全（少收 20 個讀音，那一筆的第一個讀音照收）。
 2. `HanLoTaibunKip` 不含拉丁字母（漢羅混寫），至少有一個漢字，沒有假名，也沒有代替缺字的記號（`規|髟`、`赤&#399`）。
 3. 漢字的字數與拼音的音節數相同。
 
@@ -426,7 +426,7 @@ CREATE INDEX ext_mandarin ON ext_entry(mandarin);
 | 欄位 | 說明 |
 |---|---|
 | `variant`、`target`、`target_tl` | 與 `data/variants/seed.csv` 的前三欄相同，審閱通過後可以直接搬過去 |
-| `shared_meaning` | `gloss` 對應華語完全相同（643 列）；`definition` 華語意思出現在教育部釋義裡（144 列）；`none` 沒有相同的意思，多半只是同音（4,371 列）。檔案依這個順序排列，先看前兩種 |
+| `shared_meaning` | `gloss` 對應華語完全相同（643 列）；`definition` 華語意思出現在教育部釋義裡（143 列）；`none` 沒有相同的意思，多半只是同音（4,316 列）。檔案依這個順序排列，先看前兩種 |
 | `variant_mandarin`、`target_mandarin` | 兩邊的對應華語 |
 | `mandarin_hits` | 這個寫法在辭典的華語文字（例句翻譯與釋義）裡出現幾次，用來判斷 `scan_safe` |
 | `variant_is_headword` | `1`：這個寫法本身也是別的教育部詞目，改字的風險較高 |

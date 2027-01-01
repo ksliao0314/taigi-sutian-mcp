@@ -108,7 +108,7 @@ npx wrangler login --device --scopes account:read user:read zone:read workers_sc
 | 狀況 | 處理 |
 |---|---|
 | 少數帳號用量異常 | 停用那個帳號（「管理帳號」一節） |
-| 登入頁一直顯示「現在登入的人太多」 | 新增 Custom rule：URI Path equals `/authorize`，動作 **Managed Challenge**。只有瀏覽器會開這個網址，AI 工具不受影響 |
+| 登入頁一直顯示「現在登入的人太多」（每分鐘 150 次用完了；已經登入的人不受影響） | 新增 Custom rule：URI Path equals `/authorize`，動作 **Managed Challenge**。只有瀏覽器會開這個網址，AI 工具不受影響 |
 | 請求數暴增、快到花費上限 | 把限制次數的規則調嚴 |
 | 還是擋不住 | 後台打開 `taigi-sutian-mcp` → Settings → Domains & Routes，停用兩個網址。請求不再進到程式，費用立即停止，其他服務不受影響；重新部署就恢復 |
 
