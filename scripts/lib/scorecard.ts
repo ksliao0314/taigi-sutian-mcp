@@ -54,6 +54,8 @@ export interface Material {
   /** 例句的華語翻譯與義項解說 */
   mandarin: readonly string[];
   signals: Signals;
+  /** 擴充詞庫把華語寫法（searchText）對到哪些教育部詞條，見 src/mcp/linked.ts */
+  linked: ReadonlyMap<string, readonly number[]>;
 }
 
 const tops = (ranks: readonly number[]): Tops => {
@@ -298,7 +300,10 @@ export class Scorecard {
   #sound(lexicon: Lexicon, q: string, hint: string) {
     const input = readSoundInput(this.#lexicon, q);
     if (!('text' in input)) throw new Error(q);
-    return soundMatch(lexicon, input, { limit: 10, hint, segment: true });
+    // 和以音找字的工具一樣：辭典沒有的寫法，帶入擴充詞庫的對應
+    const ids = lexicon.byHan(q).length > 0 ? [] : (this.#material.linked.get(searchText(q)) ?? []);
+    const linked = ids.flatMap((id) => lexicon.indexOf(id) ?? []);
+    return soundMatch(lexicon, input, { limit: 10, hint, segment: true, linked });
   }
 
   #toolRank(lexicon: Lexicon, q: string, hint: string, want: Expected): number {

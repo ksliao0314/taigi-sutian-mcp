@@ -56,8 +56,16 @@ function load(): Material {
       "SELECT moe_entry_id AS id, count(DISTINCT source_id) AS n FROM ext_entry WHERE moe_entry_id IS NOT NULL AND source_id != 'moe-terms' GROUP BY moe_entry_id",
     ),
   };
+  const linked = new Map<string, number[]>();
+  for (const { key, id } of db
+    .prepare(
+      "SELECT DISTINCT mandarin_key AS key, moe_entry_id AS id FROM ext_entry WHERE mandarin_key IS NOT NULL AND moe_entry_id IS NOT NULL AND source_id != 'moe-terms'",
+    )
+    .all()) {
+    linked.set(String(key), [...(linked.get(String(key)) ?? []), Number(id)]);
+  }
   db.close();
-  return { ...material, signals };
+  return { ...material, signals, linked };
 }
 
 function measure() {
@@ -205,6 +213,8 @@ function percent(now: Timing, start: Partial<Timing>, key: 'sound' | 'check'): n
   return Math.round((100 * now[key] * speed) / (start[key] ?? now[key]));
 }
 
+type Banks = Record<string, ReturnType<Scorecard['bank']> | undefined>;
+
 /** 照 docs/12-optimization.md 第 5 節，不收的理由；沒有理由就可以收（完整的測試另外跑） */
 function objections(
   { scores, timing }: ReturnType<typeof measure>,
@@ -213,15 +223,19 @@ function objections(
   const out: string[] = [];
   const { 調校用: tuning, 沒看過的例句: fresh, 驗收用: unseen, 防護用: guard } = scores;
   const gainA = (tuning.三個題庫合計[0] ?? 0) - (old.調校用.三個題庫合計[0] ?? 0);
+  // 只加依據、不改聲音比對的（接上別的資料），上面那一項量不到，看經過工具的
+  const throughTool = (card: unknown) =>
+    Object.values(BANKS).reduce((sum, title) => sum + ((card as Banks)[title]?.tool[0] ?? 0), 0);
+  const gainTool = throughTool(tuning) - throughTool(old.調校用);
   const gainB = tuning.逐列拿掉.fixed[0] - old.調校用.逐列拿掉.fixed[0];
   const [found, times] = scores.用華語找台語.看另一半例句;
   const gainC = (100 * (found - old.用華語找台語.看另一半例句[0])) / times;
   // 存檔的基線可能還沒有這一項
   const before = (old as Partial<typeof old>).沒看過的例句;
   const gainD = before ? fresh.spelled[0] - before.spelled[0] : 0;
-  if (Math.max(gainA, gainB) < 2 && gainC < 1 && gainD < 17) {
+  if (Math.max(gainA, gainTool, gainB) < 2 && gainC < 1 && gainD < 17) {
     out.push(
-      `主要指標沒有進步（以音找字 ${gainA} 題、整段檢查 ${gainB} 列，要 2；用華語找台語 ${gainC.toFixed(1)} 個百分點，要 1；沒看過的例句 ${gainD} 句，要 17）`,
+      `主要指標沒有進步（以音找字 ${gainA} 題、經過工具 ${gainTool} 題、整段檢查 ${gainB} 列，要 2；用華語找台語 ${gainC.toFixed(1)} 個百分點，要 1；沒看過的例句 ${gainD} 句，要 17）`,
     );
   }
   if (gainC < -0.5) out.push(`用華語找台語退步 ${(-gainC).toFixed(1)} 個百分點`);

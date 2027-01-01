@@ -41,7 +41,7 @@ describe('以音找字', () => {
   };
 
   test('單一詞，沒有提示：前 1、5、10 名', () => {
-    expect(rates(false)).toEqual([72, 97, 98]);
+    expect(rates(false)).toEqual([74, 97, 98]);
   });
 
   test('單一詞，有提示：前 1、5、10 名', () => {

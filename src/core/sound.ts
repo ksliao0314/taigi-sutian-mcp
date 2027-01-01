@@ -152,6 +152,8 @@ export interface SoundOptions {
   limit: number;
   hint: string;
   segment: boolean;
+  /** 詞表以外的依據說是這幾個詞條（擴充詞庫把「剉冰」對到「礤冰」）：當成意思相符 */
+  linked?: readonly number[];
 }
 
 export interface ExtendedCandidate extends Omit<SoundCandidate, 'owner'> {
@@ -224,10 +226,19 @@ function hintTerms(hint: string): string[] {
     .filter(Boolean);
 }
 
+/**
+ * 辭典自己就寫明這個寫法是哪個詞：教育部收錄的異用字（土虱 → 塗虱），或對應華語就是這幾個字（腰酸背痛 → 腰痠背疼）。
+ * 聲音也像的，才會因此排到前面。本身就是詞目的（金價）不算。
+ */
+function named(lexicon: Lexicon, text: string): readonly number[] {
+  if (lexicon.byHan(text).length > 0) return [];
+  return [...lexicon.byHanVariant(text), ...lexicon.byMandarin(text)];
+}
+
 export function soundMatch(
   lexicon: Lexicon,
   input: ReadableInput,
-  { limit, hint, segment }: SoundOptions,
+  { limit, hint, segment, linked: others = [] }: SoundOptions,
 ): SoundResult {
   const variant = (input.type === 'hanzi' && lexicon.variants.get(input.text)) || null;
   const fromTable = (variant?.targets ?? []).map((target): SoundCandidate => {
@@ -244,7 +255,9 @@ export function soundMatch(
 
   const { matcher } = lexicon;
   const terms = hintTerms(hint);
-  const means = (owner: number) => (terms.some((t) => lexicon.means(owner, t)) ? HINT_BONUS : 0);
+  const linked = input.type === 'hanzi' && !variant ? [...others, ...named(lexicon, input.text)] : others;
+  const means = (owner: number) =>
+    linked.includes(owner) || terms.some((t) => lexicon.means(owner, t)) ? HINT_BONUS : 0;
   // 提示說的是整串的意思，切開後每一段只是其中一部分，所以反過來也算：「真歹勢」的提示含有「歹勢」的意思
   const meansPart = (owner: number) =>
     terms.some((t) => lexicon.isPartOf(owner, t)) ? HINT_BONUS : means(owner);
@@ -259,7 +272,7 @@ export function soundMatch(
   const query = matcher.prepare(input.syllables, input.type === 'hanzi');
   const hits = matcher.match(query, {
     limit: limit + 1 + fromTable.length,
-    ...(terms.length > 0 && { bonus: means }),
+    ...((terms.length > 0 || linked.length > 0) && { bonus: means }),
   });
   const sounds = hits.map(candidate);
 

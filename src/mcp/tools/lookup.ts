@@ -7,6 +7,7 @@ import { hanKey, hasHan, searchKey, stripHanMarks } from '../../core/text.ts';
 import { hasToneInfo, keyTonal, keyToneless, parseWord } from '../../core/tl.ts';
 import type { Entry, ExtendedKey, MandarinHit } from '../../store/types.ts';
 import { formatBrief, formatEntry, formatFooter } from '../format.ts';
+import { linkedEntries } from '../linked.ts';
 import { type Attested, attest } from '../phrase.ts';
 import { presenter, related, sense } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, relatedListSchema, senseSchema } from '../schemas.ts';
@@ -63,6 +64,7 @@ interface Suggestion {
     | 'mandarin'
     | 'mentioned'
     | 'headword'
+    | 'linked'
     | 'sound'
     | 'meaning'
     | 'part'
@@ -170,6 +172,8 @@ interface Suggested {
   suggested: Suggestion[];
   /** 好幾個詞連在一起、寫法有依據時才有 */
   phrase?: Attested | null;
+  /** 列 linked 的依據 */
+  evidence?: string;
 }
 
 /** 依序列出各種理由的詞條，同一個詞條只列一次，至多 SUGGESTIONS 個 */
@@ -220,18 +224,21 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
     const reason = phrase.kind === 'negation' ? 'negation' : 'part';
     return { suggested: await listed(context, [reason, phrase.parts], ['mandarin', same]), phrase };
   }
-  // 已經知道是華語詞，就不必再猜聲音
-  const known = same.length + mentioned.length > 0;
+  const link = same.length === 0 ? await linkedEntries(context, query) : null;
+  // 已經知道是什麼詞，就不必再猜聲音
+  const known = same.length + mentioned.length > 0 || link !== null;
   const sounds = known ? [] : soundsLike(context, query, isLikely).map(({ id }) => id);
   const longer = part.hits.flatMap((h) => h.id ?? []);
   return {
     suggested: await listed(
       context,
       ['mandarin', same],
+      ['linked', link?.ids ?? []],
       ['mentioned', mentioned],
       ['headword', longer],
       ['sound', sounds],
     ),
+    ...(link && { evidence: link.evidence }),
   };
 }
 
@@ -289,6 +296,7 @@ const SUGGESTION_TITLE: Record<Suggestion['reason'], string> = {
   spoken: '可能是好幾個詞連在一起。依序拆開，讀音相同的詞（同音的不只一個，請依意思確認）：',
   mandarin: '如果查的是華語詞，對應的台語詞是：',
   mentioned: '釋義裡提到這個詞的（不一定是同一個意思，請看釋義）：',
+  linked: '擴充詞庫對到的教育部詞條（意思相符的話，用這裡的寫法）：',
   headword: '詞目裡包含這幾個字的：',
   sound: '發音接近的：',
   kin: '意思請看這幾個詞條：',
@@ -356,7 +364,7 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       const ids = unexplained.flatMap(({ listedUnder = [] }) => listedUnder.map(({ id }) => id));
       advised = { suggested: await listed(context, ['kin', ids]) };
     }
-    const { suggested, phrase } = advised;
+    const { suggested, phrase, evidence = '' } = advised;
     const suggestions = suggested.map(({ entry }) => present.brief(entry));
     const groups = Object.entries(SUGGESTION_TITLE).flatMap(([reason, title]) => {
       const list = suggestions.filter((_, i) => suggested[i]?.reason === reason);
@@ -374,15 +382,15 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         : []),
       ...(bySound ? [han ? BORROWED_FOUND : READING_FOUND] : []),
       ...(phrase?.kind === 'plain' ? [PLAIN_FOUND] : []),
-      ...(results.length === 0 && han && !bySound && !phrase ? [NOTHING_FOUND] : []),
+      ...(results.length === 0 && han && !bySound && !phrase && !evidence ? [NOTHING_FOUND] : []),
     ];
     const reasons = why.length > 0 ? `suggestions 的理由：${why.join('')}` : '';
     const spelled = phrase ? phrase.evidence + (extended.length > 0 ? '' : phrase.split) : '';
-    const meta = present.meta(more, kin + spelled + reasons + advice.join(''));
+    const meta = present.meta(more, kin + spelled + evidence + reasons + advice.join(''));
 
     const sections: string[] = [];
     if (results.length === 0) {
-      sections.push(spelled || `辭典裡查不到「${query}」。`);
+      sections.push(spelled || `辭典裡查不到「${query}」。${evidence}`);
     } else {
       if (match === 'han_variant') {
         const words = [...new Set(results.map((e) => e.han))].join('、');
