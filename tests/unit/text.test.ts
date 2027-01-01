@@ -13,6 +13,11 @@ test('查詢鍵把全形與半形的英數字視為同一字，標點不動', ()
   expect(searchText('二十四Ｋ金，７分')).toBe('二十四k金，7分');
 });
 
+test('減號當成連字號；查詢鍵不受看不見的字元影響', () => {
+  expect(halfWidth('pháinn\u2212sè')).toBe('pháinn-sè');
+  expect(hanKey('毋\u200b通')).toBe('毋通');
+});
+
 test('看起來和 - 一樣的連字號視為同一個', () => {
   expect(halfWidth('m̄\u2011thang\u2010tsia̍h－pn̄g')).toBe('m̄-thang-tsia̍h-pn̄g');
 });

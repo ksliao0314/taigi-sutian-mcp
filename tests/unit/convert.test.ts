@@ -63,6 +63,25 @@ describe('轉寫', () => {
     expect(to('tl', 'Chhiú')).toBe('Tshiú');
   });
 
+  test('是不是全部大寫，看整個詞：只有一個字母的音節也跟著大寫', () => {
+    expect(to('tl', 'JI̍P-Īⁿ')).toBe('JI̍P-ĪNN');
+    expect(to('tl', 'O͘-PÔ͘')).toBe('OO-PÔO');
+    expect(to('poj', 'OO-PÔO')).toBe('O͘-PÔ͘'.normalize('NFC'));
+    expect(to('tl', 'Ô-pô')).toBe('Ô-pô');
+  });
+
+  test('o͘、ⁿ 與數字調常見的打法', () => {
+    expect(convert('ó·-á kap pháiᴺ-sè', 'tl')).toEqual({ text: 'óo-á kap pháinn-sè', unparsed: [] });
+    expect(to('tl', 'm⁷-thang¹')).toBe('m̄-thang');
+  });
+
+  test('長得像、但不是拼音的不動', () => {
+    expect(convert('30m² 3×5 Mario·Rossi', 'tl')).toEqual({
+      text: '30m² 3×5 Mario·Rossi',
+      unparsed: ['m²', 'Rossi'],
+    });
+  });
+
   test('多位數字不當成聲調', () => {
     expect(to('tl', 'an2026')).toBe('an2026');
     expect(to('tl', 'an2 2026')).toBe('án 2026');

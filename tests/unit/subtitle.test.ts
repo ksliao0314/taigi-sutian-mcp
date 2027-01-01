@@ -35,7 +35,14 @@ describe('自動判斷格式', () => {
 
   test('可以指定格式', () => {
     expect(parse(SRT, 'plain').lines).toHaveLength(7);
-    expect(parse('母湯', 'srt')).toEqual({ format: 'srt', cues: 0, lines: [] });
+  });
+
+  test.each(['srt', 'vtt'] as const)('說是 %s、卻沒有時間碼：當成純文字，不能漏掉', (format) => {
+    expect(parse('這樣真的母湯\n拍謝', format)).toEqual({
+      format: 'plain',
+      cues: 0,
+      lines: ['-:1 這樣真的母湯', '-:2 拍謝'],
+    });
   });
 });
 

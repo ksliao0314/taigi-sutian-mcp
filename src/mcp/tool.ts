@@ -4,6 +4,7 @@ import * as z from 'zod/v4';
 import type { ExtendedLexicon } from '../core/extended.ts';
 import type { Lexicon } from '../core/lexicon.ts';
 import { halfWidth } from '../core/text.ts';
+import { typedRomanization } from '../core/tl.ts';
 import type { DictStore } from '../store/types.ts';
 
 export interface ToolContext {
@@ -209,7 +210,7 @@ export function queryString(max: number, description: string, missing: string) {
   return z
     .string({ error: missing })
     .trim()
-    .overwrite(halfWidth)
+    .overwrite((text) => typedRomanization(halfWidth(text)))
     .refine((s) => s !== '', { error: missing })
     .refine((s) => [...s].length <= max, {
       error: `query 太長，上限 ${max} 個字元。請縮短後再查，一次查一個詞。`,

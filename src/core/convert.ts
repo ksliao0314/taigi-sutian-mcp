@@ -11,6 +11,7 @@ import {
   type Syllable,
   toneless,
   toTl,
+  typedRomanization,
 } from './tl.ts';
 
 export type Notation = 'tl' | 'poj' | 'tl-numeric';
@@ -51,12 +52,25 @@ export function toNumeric(s: Syllable, explicitTone14 = false): string {
   return !explicitTone14 && (s.tone === 1 || s.tone === 4) ? toneless(s) : numbered(s);
 }
 
-/** 一串拉丁字母（含調符），後面可接一個數字調；數字後面還有數字的（如年份）不算聲調。 */
-const TOKEN = /(?:[A-Za-z\u00c0-\u024f\u1e00-\u1effⁿ]|[\u0300-\u036f])+(?:[1-9](?![0-9]))?/g;
+/**
+ * 一個音節：一串拉丁字母（含調符、ⁿ），後面可接一個數字調；數字後面還有數字的（如年份）不算聲調。
+ * · 與上標數字是常見的打法（ó·、m⁷）；× 與 ÷ 不是字母
+ */
+const LETTER = '[A-Za-z\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u024f\\u1e00-\\u1eff\\u0300-\\u036fⁿᴺ]';
+const DOT =
+  '(?<=[Oo\\u00d2-\\u00d4\\u00f2-\\u00f4\\u014c\\u014d\\u0300-\\u036f])[\\u00b7\\u02d1](?![a-gijloq-zA-GIJLOQ-Z])';
+const SYLLABLE = new RegExp(`(?:${LETTER}|${DOT})+(?:[1-9](?![0-9])|[¹²³⁴-⁹])?`, 'g');
+/** 用連字號連起來的音節是一個詞 */
+const WORD = new RegExp(`${SYLLABLE.source}(?:--?${SYLLABLE.source})*`, 'g');
 
-function matchCase(raw: string, out: string): string {
-  const letters = raw.normalize('NFD').match(/[A-Za-z]/g) ?? [];
-  if (letters.length >= 2 && raw === raw.toUpperCase()) return out.toUpperCase().normalize('NFC');
+/** 整個詞都是大寫：TÂI-UÂN、JI̍P-ĪNN。只有一個字母的看不出來，當成句首的大寫 */
+function isAllCaps(word: string): boolean {
+  const letters = word.normalize('NFD').match(/[A-Za-z]/g) ?? [];
+  return letters.length >= 2 && word === word.toUpperCase();
+}
+
+function matchCase(raw: string, out: string, allCaps: boolean): string {
+  if (allCaps) return out.toUpperCase().normalize('NFC');
   const head = raw.charAt(0);
   if (head !== head.toLowerCase()) return (out.charAt(0).toUpperCase() + out.slice(1)).normalize('NFC');
   return out;
@@ -75,15 +89,22 @@ export function convert(
   options: { explicitTone14?: boolean } = {},
 ): ConvertResult {
   const unparsed = new Set<string>();
-  const out = text.replace(TOKEN, (raw) => {
-    const s = parseSyllable(raw, { acceptPoj: true });
-    if (!s) {
-      unparsed.add(raw);
-      return raw;
-    }
-    const converted =
-      to === 'tl' ? toTl(s) : to === 'poj' ? toPoj(s) : toNumeric(s, options.explicitTone14 ?? false);
-    return matchCase(raw, converted);
+  const out = text.replace(WORD, (word) => {
+    const allCaps = isAllCaps(word);
+    return word.replace(SYLLABLE, (raw) => {
+      // 單獨一個音節後面的 ¹²³ 多半是平方、立方或註腳，不是聲調
+      const s =
+        raw === word && /[¹²³]$/.test(raw)
+          ? null
+          : parseSyllable(typedRomanization(raw), { acceptPoj: true });
+      if (!s) {
+        unparsed.add(raw);
+        return raw;
+      }
+      const converted =
+        to === 'tl' ? toTl(s) : to === 'poj' ? toPoj(s) : toNumeric(s, options.explicitTone14 ?? false);
+      return matchCase(raw, converted, allCaps);
+    });
   });
   return { text: out, unparsed: [...unparsed] };
 }

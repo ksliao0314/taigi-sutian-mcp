@@ -67,6 +67,19 @@ const RIME_SYLLABIC = /^(m|ng)(h)?$/;
 
 const COMBINING = /^\p{M}$/u;
 
+/** 沒有白話字字型時，o͘ 右上的點常打成間隔號或半長音符號；後面接的是韻尾才算，「Mario·Rossi」不是 */
+const TYPED_DOT =
+  /([oO\u00d2-\u00d4\u00f2-\u00f4\u014c\u014d\u0150\u0151\u01d1\u01d2]\p{M}*)[\u00b7\u02d1](?![a-gijloq-z])/giu;
+const SUPERSCRIPT_DIGITS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+
+/** 看起來一樣、但不是白話字與數字調該用的字元，換成該用的：o· → o͘、ᴺ → ⁿ、m⁷ → m7 */
+export function typedRomanization(text: string): string {
+  return text
+    .replace(TYPED_DOT, `$1${DOT_ABOVE_RIGHT}`)
+    .replaceAll('\u1d3a', 'ⁿ')
+    .replace(/(?<=[\p{L}\p{M}])[¹²³⁴-⁹]/gu, (digit) => String(SUPERSCRIPT_DIGITS.indexOf(digit)));
+}
+
 /** 白話字拼寫 → 臺羅拼寫。作用在已去調、小寫的單一音節上。 */
 export function pojToTlLetters(body: string): string {
   let s = body.replaceAll(DOT_ABOVE_RIGHT, 'o').replaceAll('ⁿ', 'nn').replaceAll('ou', 'oo');

@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'vitest';
-import { hasToneInfo, keyTonal, keyToneless, parseSyllable, parseWord, toTl } from '../../src/core/tl.ts';
+import {
+  hasToneInfo,
+  keyTonal,
+  keyToneless,
+  parseSyllable,
+  parseWord,
+  toTl,
+  typedRomanization,
+} from '../../src/core/tl.ts';
 
 const strict = { acceptPoj: false };
 const lenient = { acceptPoj: true };
@@ -88,3 +96,17 @@ test.each(['a̍h', 'uî', 'iû', 'kue̍h', 'tsuí', 'n̄g', 'm̄', 'ōo', 'huái
     expect(s && toTl(s)).toBe(raw.normalize('NFC'));
   },
 );
+
+test.each([
+  ['ó·-á', 'ó͘-á'],
+  ['oˑh', 'o͘h'],
+  ['O·', 'O͘'],
+  ['pháiᴺ-sè', 'pháiⁿ-sè'],
+  ['m⁷-thang¹', 'm7-thang1'],
+  // 間隔號後面是另一個字、或數字不在字母後面的，不動
+  ['Mario·Rossi', 'Mario·Rossi'],
+  ['10³', '10³'],
+  ['毋通', '毋通'],
+])('打字時的代用字元換成白話字與數字調該用的：%s → %s', (typed, expected) => {
+  expect(typedRomanization(typed).normalize('NFC')).toBe(expected.normalize('NFC'));
+});
