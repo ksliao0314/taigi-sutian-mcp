@@ -42,3 +42,23 @@ test('線上顯示的版本和 package.json 一致', () => {
   const notes = sections.find((section) => section.startsWith(`${version}\n`));
   expect(notes).toMatch(/^.+\n\n教育部資料版本：moe@\d{4}-\d\d-\d\d\n\n- /);
 });
+
+test('登錄到 MCP 官方登錄處的資料（server.json）和這一版一致', () => {
+  const listing = JSON.parse(readFileSync('server.json', 'utf8'));
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+  // 登錄過的版本不能再改內容，所以每一版都要換版本號
+  expect(listing.version).toBe(version);
+  const origin = /"PUBLIC_ORIGIN": "([^"]+)"/.exec(readFileSync('wrangler.jsonc', 'utf8'))?.[1];
+  expect(listing.remotes).toEqual([{ type: 'streamable-http', url: `${origin}/mcp` }]);
+  // 名稱的前半段要和 GitHub 帳號一致，登錄處才會收
+  expect(`https://github.com/${listing.name.replace(/^io\.github\./, '')}`).toBe(listing.repository.url);
+  for (const text of [listing.title, listing.description]) expect(text.length).toBeLessThanOrEqual(100);
+  const files = readdirSync('site');
+  for (const url of [listing.websiteUrl, ...listing.icons.map((icon: { src: string }) => icon.src)]) {
+    expect(url.startsWith(`${origin}/`)).toBe(true);
+    const name = url.slice(origin?.length).slice(1);
+    expect(files).toContain(name.includes('.') ? name : `${name}.html`);
+  }
+  const png = readFileSync('site/icon.png');
+  expect(listing.icons[0].sizes).toEqual([`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`]);
+});

@@ -1,6 +1,6 @@
 {
   "name": "taigi-sutian-mcp",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "查詢與核對台語正字的 MCP 伺服器，資料以教育部《臺灣台語常用詞辭典》為準。非官方服務。",
   "private": true,
   "type": "module",

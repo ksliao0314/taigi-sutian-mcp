@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ksliao0314/taigi-sutian-mcp",
+  "title": "Taigi Dictionary (台語正字查詢)",
+  "description": "Look up and check written Taiwanese (Taigi) in Taiwan's Ministry of Education dictionary",
+  "version": "0.3.2",
+  "websiteUrl": "https://taigi.taiwandreamer.com.tw/en",
+  "repository": {
+    "url": "https://github.com/ksliao0314/taigi-sutian-mcp",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://taigi.taiwandreamer.com.tw/icon.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    },
+    {
+      "src": "https://taigi.taiwandreamer.com.tw/favicon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://taigi.taiwandreamer.com.tw/mcp"
+    }
+  ]
+}

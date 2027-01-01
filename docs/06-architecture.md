@@ -90,7 +90,8 @@ tests/
   fixtures/          測試字幕
   ai/                AI 實測的題目
   unit/ integration/ worker/
-site/                說明頁的樣板、圖示、網站地圖
+server.json          登錄到 MCP 官方登錄處的資料（13-listing）
+site/                說明頁的樣板（中文與英文）、圖示、網站地圖
 .github/workflows/   ci（測試）、monitor（每小時監控）、data-watch（每月比對官方檔）、release（上線後發布版本）
 CHANGELOG.md         每一版改了什麼，也是 Release 的說明
 wrangler.jsonc       Cloudflare 部署設定
@@ -152,7 +153,7 @@ interface DictStore {
 - 所有請求都先進程式：正式網址以外的一律轉址；說明頁、隱私權說明與圖示也打包進程式（`build/site.json`，由 `src/pages.ts` 回傳），不用平台的靜態檔服務（P48）。
 - 詞表以文字打包進程式（`#data/*`），每個執行個體在第一次用到時解析一次，不放在啟動階段（[09-decisions.md](09-decisions.md) 的 P43）。
 - 主資料庫在亞太區，開啟唯讀複本；程式用 `withSession('first-unconstrained')` 讀離使用者最近的一份（D26）。
-- 其他路徑：`/` 說明頁（連線方式、資料來源與授權）；`/privacy` 隱私權說明；`/account` 看用量與刪除資料；`/healthz` 健康檢查（詞表、辭典資料庫、帳號資料庫各實際用一次，回程式與資料的版本；有問題回 503 並指出是哪一部分，P50）；`/share.png` 社群分享時的預覽圖（原稿 `scripts/share/share.html`）。登入用的路徑見 11-accounts。
+- 其他路徑：`/` 說明頁（連線方式、資料來源與授權）；`/privacy` 隱私權說明；`/en`、`/privacy-en` 是這兩頁的英文版；`/account` 看用量與刪除資料；`/healthz` 健康檢查（詞表、辭典資料庫、帳號資料庫各實際用一次，回程式與資料的版本；有問題回 503 並指出是哪一部分，P50）；`/share.png` 社群分享時的預覽圖（原稿 `scripts/share/share.html`）；`/icon.png` 給 MCP 目錄用的圖示（由 `favicon.svg` 轉成 512×512）。登入用的路徑見 11-accounts。
 - 跨來源請求：允許任何來源對 `/mcp` 與登入端點發出請求；憑證由呼叫端帶在標頭裡，不靠 Cookie。
 - 工具不發出任何對外請求。只有登入流程會連到 Google，以及讀取 AI 工具公開的身分文件。
 
