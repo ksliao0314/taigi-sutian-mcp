@@ -8,12 +8,13 @@ import { searchKey, searchText } from '../../src/core/text.ts';
 import type { GlossData } from '../adapters/chhoetaigi-moe.ts';
 import type { ExampleRow, MoeData } from '../adapters/types.ts';
 import { usedEntries } from './lexicon.ts';
-import { exampleUsage, mandarinWords, orderByUsage, USAGE } from './usage.ts';
+import { exampleUsage, mandarinWords, orderByUsage, promoteByUsage, USAGE } from './usage.ts';
 
 /**
  * gloss 對應華語；common、local 只在「詞彙比較」裡，半數以上、不到半數的腔調這樣說；def 官方釋義；
  * char 對應華語，但詞條是「單字不成詞者」（「累」luí 只出現在「連累」裡）；
- * usage 對應華語只是包含這個華語詞，但辭典例句多半用它來說（「小孩」→ 對應華語是「小孩子」的囡仔）
+ * usage 辭典沒有把這個華語詞列成它的對應華語，但例句多半用它來說：對應華語只是包含這個詞（「小孩」→
+ * 對應華語是「小孩子」的囡仔），或只有釋義這樣寫（「努力」→ 拍拚）
  */
 export type TermKind = 'gloss' | 'common' | 'usage' | 'def' | 'local' | 'char';
 
@@ -116,13 +117,21 @@ export function buildMandarinTerms(
       const { ord = 0 } = moe.entries.get(entryId) ?? {};
       return { entryId, kind: 'usage' as const, dialects: 0, main: true, ord, score: 0 };
     });
-    const same = (entryId: number) => searchKey(moe.entries.get(entryId)?.han ?? '') === key;
+    // 例句補進來的接在對應華語的主詞目後面、臺華共同詞前面，再依佐證移動
+    const direct = ranked.filter(({ kind, main }) => RANK[kind] === 0 && main).length;
+    const all = [...ranked.slice(0, direct), ...added, ...ranked.slice(direct)];
+    /** 和這個華語詞寫法相同的，一句就算。要越過主詞目的共同詞本來就和華語同形，和其他的一樣要三句 */
+    const least = ({ entryId, main, kind }: (typeof ranked)[number]) => {
+      const same = searchKey(moe.entries.get(entryId)?.han ?? '') === key;
+      return same && (main || kind === 'char') ? USAGE.least.same : USAGE.least.other;
+    };
     const ordered = used
-      ? orderByUsage(
-          [...ranked, ...added],
-          used.counts,
-          (row) => 2 * RANK[row.kind] + Number(!row.main),
-          (row) => (same(row.entryId) ? USAGE.least.same : USAGE.least.other),
+      ? promoteByUsage(
+          orderByUsage(all, used.counts, (row) => RANK[row.kind], least),
+          used,
+          (row) => RANK[row.kind] === 0,
+          least,
+          (row) => (row.kind === 'def' ? { ...row, kind: 'usage' as const } : undefined),
         )
       : ranked;
     const moved = ordered.some((row, i) => row !== ranked[i]);
@@ -131,6 +140,29 @@ export function buildMandarinTerms(
     });
   }
   return out;
+}
+
+/**
+ * 照例句補進來、提前的連結（usage），辭典文字裡不一定看得到這個華語詞：各挑一句最短的例句當依據。
+ * 值是例句的編號（在 moe.examples 裡的順序，從 1 起算，和資料庫的 example.id 相同）。
+ */
+export function usageExamples(moe: MoeData, terms: readonly MandarinTerm[]): Map<MandarinTerm, number> {
+  const wanted = Map.groupBy(
+    terms.filter(({ kind }) => kind === 'usage'),
+    ({ key }) => key,
+  );
+  const known = new LongestMatch(new Set(terms.map(({ key }) => key)));
+  const ids = new Map(moe.examples.map((example, i) => [example, i + 1]));
+  const best = new Map<MandarinTerm, ExampleRow>();
+  for (const [example, used] of usedEntries(moe)) {
+    for (const word of mandarinWords(example.mandarin, known)) {
+      for (const term of wanted.get(word) ?? []) {
+        const shortest = best.get(term)?.mandarin.length ?? Number.POSITIVE_INFINITY;
+        if (used.has(term.entryId) && example.mandarin.length < shortest) best.set(term, example);
+      }
+    }
+  }
+  return new Map([...best].map(([term, example]) => [term, ids.get(example) ?? 0]));
 }
 
 /** [第一名就是例句用的詞條, 共幾次] */

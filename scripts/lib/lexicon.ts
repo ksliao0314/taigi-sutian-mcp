@@ -285,10 +285,20 @@ function* heardWords(moe: MoeData, examples: readonly ExampleRow[]): Generator<H
 }
 
 /** 每個例句用到哪些詞條：寫法與讀音都對得上的才算，對不齊的句子沒有 */
-export function* usedEntries(
+export function usedEntries(
   moe: MoeData,
   examples: readonly ExampleRow[] = moe.examples,
-): Generator<[ExampleRow, Set<number>]> {
+): Iterable<[ExampleRow, ReadonlySet<number>]> {
+  if (examples !== moe.examples) return findUsed(moe, examples);
+  // 整份例句要斷詞好幾秒，建置時好幾個地方都要用，只算一次
+  const known = usedInAll.get(moe) ?? [...findUsed(moe, examples)];
+  usedInAll.set(moe, known);
+  return known;
+}
+
+const usedInAll = new WeakMap<MoeData, [ExampleRow, ReadonlySet<number>][]>();
+
+function* findUsed(moe: MoeData, examples: readonly ExampleRow[]): Generator<[ExampleRow, Set<number>]> {
   let current: [ExampleRow, Set<number>] | null = null;
   for (const { example, choices, chosen } of heardWords(moe, examples)) {
     if (current?.[0] !== example) {

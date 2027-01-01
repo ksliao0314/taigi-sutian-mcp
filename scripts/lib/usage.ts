@@ -3,7 +3,7 @@
  * 「房子」的對應華語有房屋、厝，例句幾乎都用厝，所以先列厝。只數次數，不保存句子。
  */
 import { LongestMatch } from '../../src/core/longest.ts';
-import { simpler } from '../../src/core/mandarin.ts';
+import { isPlainer, simpler } from '../../src/core/mandarin.ts';
 import { searchKey, searchText } from '../../src/core/text.ts';
 import type { ExampleRow, MoeData } from '../adapters/types.ts';
 import { usedEntries } from './lexicon.ts';
@@ -11,15 +11,19 @@ import { usedEntries } from './lexicon.ts';
 export const USAGE = {
   /** 佐證至少是前一個的幾倍才往前移。差一兩句的不動，免得順序跟著幾個例句搖擺 */
   ahead: 2,
-  /** 而且至少要有幾句：詞目和這個華語詞寫法相同的（「建議」的建議）一句就夠，其他的要三句 */
+  /** 而且至少要有幾句：寫法和這個華語詞相同的（「建議」的建議）一句就夠，其他的要三句 */
   least: { same: 1, other: 3 },
   /** 辭典文字裡看得到這個華語詞的詞條（「給」→ 釋義是「給予」的予），要在幾個例句裡出現才補進來 */
   times: { word: 3, char: 10 },
   /** 辭典文字裡看不到的（「別」→ 釋義只寫「不要」的莫），要這麼多句 */
   unbacked: 20,
+  /** 不然就要非常特別：這個比例是它平常出現機會的幾倍（「弟弟」→ 小弟），這樣幾句就夠 */
+  rare: { least: 4, lift: 100 },
+  /** 去掉程度副詞或語尾就是它的對應華語的（「很久」→ 久），幾句就夠 */
+  plainer: 3,
   /** 而且這個華語詞還沒有連結解釋得了的例句裡，至少這個比例用的是它 */
   share: 0.5,
-  /** 辭典文字裡看不到的，這個比例還要是它平常出現機會的幾倍 */
+  /** 辭典文字裡看不到的，以及要越過對應華語的釋義，這個比例還要是它平常出現機會的幾倍 */
   lift: 10,
 };
 
@@ -31,6 +35,8 @@ export interface TermUsage {
   counts: Map<number, number>;
   /** 要補進來的詞條，佐證多的在前 */
   added: number[];
+  /** 這個華語詞的例句特別常用的詞條：出現的比例是平常的 USAGE.lift 倍以上，不是到處都有的常用詞 */
+  telling: ReadonlySet<number>;
 }
 
 /** 華語詞 → 有連結的詞條；gloss 表示這個華語詞就是它的對應華語，sense 是出現在第幾個釋義（0 是沒有） */
@@ -76,6 +82,14 @@ function backedLinks(links: Links): Map<string, Set<number>> {
   return backed;
 }
 
+/** 一個詞裡比它短的每一段 */
+function parts(term: string): string[] {
+  const chars = [...term];
+  return chars
+    .flatMap((_, from) => chars.slice(from).map((_, more) => chars.slice(from, from + more + 1).join('')))
+    .filter((part) => part !== term);
+}
+
 /** 這個詞條的寫法或這個華語詞有沒有否定的字 */
 const negative = (text: string) => NEGATION.test(text);
 
@@ -111,7 +125,7 @@ function commonest(chars: readonly string[]): string {
  *   而且拿掉最常接在前面或後面的那個字以後仍然成立（「話說」→ 俗語其實是「俗話＋說」）。
  *   這個華語詞自己裡面的字連得到的不算（「個人」的人是「人」），只有一種例外：去掉程度副詞或語尾
  *   （搜尋「換一個說法」的同一套，src/core/mandarin.ts 的 simpler）就是那個字的，照這一種算
- *   （「很多」的濟是「多」，而「很多」就是「很」加上「多」）。
+ *   （「很多」的濟是「多」，而「很多」就是「很」加上「多」）。去掉的字不會認錯的（isPlainer），幾句就夠（USAGE.plainer）。
  * 寫法只是某個已經連結的詞條多幾個字的，要比那個詞條更常用才補（見 compound）。
  * 詞類和這個華語詞原有的對應詞條都不一樣的，要比原有的每一個都常用才補（見 apart）。
  * 兩個以上寫法不同的詞條都過半，是要幾個台語詞一起說（「日本」＝日＋本），都不補。
@@ -146,6 +160,8 @@ export function exampleUsage(
   const open = new Map<string, { owner: number; used: ReadonlySet<number>; around: [string, string][] }[]>();
   /** 詞條 → 出現在幾句（不算自己名下的）、名下有幾句 */
   const heard = new Map<number, number>();
+  /** 華語詞 → 出現在幾句 */
+  const said = new Map<string, number>();
   const owned = new Map<number, number>();
   let sentences = 0;
   const bump = <K>(tally: Map<K, number>, key: K) => tally.set(key, (tally.get(key) ?? 0) + 1);
@@ -170,6 +186,7 @@ export function exampleUsage(
       }
     }
     for (const [term, around] of wordsWithNeighbours(chars, known)) {
+      bump(said, term);
       const linked = links.get(term);
       let explained = false;
       for (const entryId of used) {
@@ -190,6 +207,9 @@ export function exampleUsage(
     }
   }
 
+  const isMain = (entryId: number) => moe.entries.get(entryId)?.type === '主詞目';
+  /** 詞條平常在幾成的例句裡出現（不算自己名下的） */
+  const usual = (entryId: number) => (heard.get(entryId) ?? 0) / (sentences - (owned.get(entryId) ?? 0));
   const hanOf = (entryId: number) => searchKey(moe.entries.get(entryId)?.han ?? '');
   /** 詞條 → 各義項標的詞類 */
   const classes = new Map<number, Set<string>>();
@@ -236,19 +256,54 @@ export function exampleUsage(
         !compound(entryId) &&
         !apart(entryId),
     );
+    /** 去掉「很」「的」之類不會認錯的字，就是這個詞條的對應華語或釋義 */
+    const plainer = (entryId: number) =>
+      [...plainOf(term)].some((form) => isPlainer(term, form) && links.get(form)?.has(entryId));
+    /** 寫法只是這個華語詞裡的一部分：「路上」的路、「煮飯」的煮 */
+    const partOf = (entryId: number) => hanOf(entryId) !== term && term.includes(hanOf(entryId));
+    /**
+     * 幾個台語詞合起來才是這個華語詞：用它的句子過半還用了另一個詞條，而且那個詞條就是這個華語詞裡某個字的說法
+     * （「那天」→ 彼＋工、「考上」→ 考＋牢）
+     */
+    const inPhrase = (entryId: number) => {
+      const using = others(entryId).filter(({ used }) => used.has(entryId));
+      const beside = new Map<number, number>();
+      for (const { used } of using) for (const other of used) bump(beside, other);
+      return [...beside].some(([other, count]) => {
+        const share = count / using.length;
+        const isPart = () =>
+          parts(term).some((part) => links.get(part)?.has(other) || backed.get(part)?.has(other));
+        return (
+          hanOf(other) !== hanOf(entryId) &&
+          share > USAGE.share &&
+          share >= USAGE.lift * usual(other) &&
+          isPart()
+        );
+      });
+    };
     const unstated = [...(loose.get(term) ?? [])].filter(([entryId, count]) => {
-      if (backed.get(term)?.has(entryId) || count < USAGE.unbacked) return false;
       const rows = others(entryId);
+      if (backed.get(term)?.has(entryId) || count < USAGE.plainer) return false;
       const share = count / (rows.length - (taken.get(term)?.get(entryId) ?? 0));
-      const usual = (heard.get(entryId) ?? 0) / (sentences - (owned.get(entryId) ?? 0));
-      if (share < USAGE.share || share < USAGE.lift * usual) return false;
+      const isRare = () =>
+        share > USAGE.share &&
+        share >= USAGE.rare.lift * usual(entryId) &&
+        !partOf(entryId) &&
+        !inPhrase(entryId);
+      const least = plainer(entryId)
+        ? USAGE.plainer
+        : count < USAGE.unbacked && isRare()
+          ? USAGE.rare.least
+          : USAGE.unbacked;
+      if (count < least) return false;
+      if (share < USAGE.share || share < USAGE.lift * usual(entryId)) return false;
       // 「曉得」的例句都是「不曉得」，所以對到「毋知」
       if (compound(entryId) || apart(entryId) || negative(term) !== negative(hanOf(entryId))) return false;
       const using = rows.filter(({ used }) => used.has(entryId));
       return [0, 1].every((side) => {
-        const usual = commonest(using.flatMap(({ around }) => around.map((pair) => pair[side] ?? '')));
-        if (usual === '') return true;
-        const rest = rows.filter(({ around }) => around.every((pair) => pair[side] !== usual));
+        const beside = commonest(using.flatMap(({ around }) => around.map((pair) => pair[side] ?? '')));
+        if (beside === '') return true;
+        const rest = rows.filter(({ around }) => around.every((pair) => pair[side] !== beside));
         const still = rest.filter(({ used }) => used.has(entryId)).length;
         return rest.length >= USAGE.least.other && still / rest.length >= USAGE.share / 2;
       });
@@ -257,10 +312,18 @@ export function exampleUsage(
     const single = new Set(picked.map(([entryId]) => hanOf(entryId))).size === 1;
     const enough = (single ? picked : [])
       .map(([entryId]) => [entryId, any.get(term)?.get(entryId) ?? 0] as const)
-      .sort(([, a], [, b]) => b - a);
+      // 寫法相同的幾個分不出是哪一個（「輛」的台、臺），有釋義的主詞目先列
+      .sort(([a, n], [b, m]) => Number(isMain(b)) - Number(isMain(a)) || m - n);
     const tally = counts.get(term) ?? new Map<number, number>();
     for (const [entryId, count] of enough) tally.set(entryId, count);
-    usage.set(term, { counts: tally, added: enough.map(([entryId]) => entryId) });
+    const telling = [...tally].filter(
+      ([entryId, count]) => count / (said.get(term) ?? 1) >= USAGE.lift * usual(entryId),
+    );
+    usage.set(term, {
+      counts: tally,
+      added: enough.map(([entryId]) => entryId),
+      telling: new Set(telling.map(([entryId]) => entryId)),
+    });
   }
   return usage;
 }
@@ -290,4 +353,25 @@ export function orderByUsage<T extends { entryId: number }>(
     out.splice(at, 0, row);
   }
   return out;
+}
+
+/**
+ * 只有釋義這樣寫、例句卻幾乎都用它的詞條，改排在對應華語的前面（「努力」的對應華語是努力，例句 49 句都用拍拚）。
+ * rows 已經排好，direct 是對應華語那一組。佐證要勝過那一組的每一個，而且是特別常用（telling），不是到處都有的常用詞。
+ */
+export function promoteByUsage<T extends { entryId: number }>(
+  rows: readonly T[],
+  { counts, telling }: TermUsage,
+  direct: (row: T) => boolean,
+  least: (row: T) => number,
+  promoted: (row: T) => T | undefined,
+): T[] {
+  const count = (row: T) => counts.get(row.entryId) ?? 0;
+  const most = Math.max(...rows.filter(direct).map(count));
+  const ahead = rows.flatMap((row) => {
+    const enough = count(row) >= least(row) && count(row) >= USAGE.ahead * most && telling.has(row.entryId);
+    return (!direct(row) && enough && promoted(row)) || [];
+  });
+  const moved = new Set(ahead.map(({ entryId }) => entryId));
+  return Number.isFinite(most) ? [...ahead, ...rows.filter(({ entryId }) => !moved.has(entryId))] : [...rows];
 }

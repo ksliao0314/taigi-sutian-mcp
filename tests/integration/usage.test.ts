@@ -1,7 +1,9 @@
 /** 用華語找台語：照辭典例句實際用的詞條排序（docs/02-data.md 第 4 節、docs/09-decisions.md P71）。 */
 import { beforeAll, describe, expect, test } from 'vitest';
 import { loadDictionary } from '../../scripts/build-data.ts';
-import { buildMandarinTerms, type MandarinTerm, usageExam } from '../../scripts/lib/terms.ts';
+import { type ExamplePhrase, examplePhrases, PHRASE } from '../../scripts/lib/phrases.ts';
+import { buildMandarinTerms, type MandarinTerm, usageExam, usageExamples } from '../../scripts/lib/terms.ts';
+import { searchKey } from '../../src/core/text.ts';
 
 let source: ReturnType<typeof loadDictionary>;
 let plain: Map<string, MandarinTerm[]>;
@@ -32,6 +34,11 @@ describe('順序', () => {
     ['叫', '叫'],
     ['老公', '翁'],
     ['實在', '實在'],
+    // 共同詞也可以排到主詞目前面：原本先列的是百百空、咖哩嗹囉、片、番
+    ['問題', '問題'],
+    ['開始', '開始'],
+    ['個性', '個性'],
+    ['原住民', '原住民'],
   ])('「%s」先列例句實際用的「%s」', (term, expected) => {
     expect(han(learned.get(term)?.[0]?.entryId)).toBe(expected);
     expect(han(plain.get(term)?.[0]?.entryId)).not.toBe(expected);
@@ -75,6 +82,15 @@ describe('順序', () => {
     expect(surveyed).toBeGreaterThan(900);
   });
 
+  test.each([
+    ['本質', '本質'], // 例句只用過一次
+    ['住宅', '住宅'],
+  ])('共同詞本來就和華語同形，要三句才越過主詞目：%s', (term, other) => {
+    const ids = (list: readonly MandarinTerm[] = []) => list.map((t) => t.entryId);
+    expect((plain.get(term) ?? []).map((t) => han(t.entryId))).toContain(other);
+    expect(ids(learned.get(term))).toEqual(ids(plain.get(term)));
+  });
+
   test('只在同一種之內移動：對應華語仍然在釋義的短語前面', () => {
     const rank = { gloss: 0, common: 0, usage: 0, def: 1, local: 2, char: 3 };
     for (const [term, list] of learned) {
@@ -84,23 +100,51 @@ describe('順序', () => {
     }
   });
 
-  test('沒有多出或少掉連結，只多了補進來的那幾條', () => {
+  test('沒有少掉連結，只多了補進來的那幾條', () => {
     for (const [term, list] of learned) {
-      const before = (plain.get(term) ?? []).map((t) => t.entryId).sort((a, b) => a - b);
-      const after = list.filter((t) => t.kind !== 'usage').map((t) => t.entryId);
-      expect(
-        after.sort((a, b) => a - b),
-        term,
-      ).toEqual(before);
+      const before = new Set((plain.get(term) ?? []).map((t) => t.entryId));
+      const after = list.filter((t) => t.kind !== 'usage' || before.has(t.entryId));
+      expect(new Set(after.map((t) => t.entryId)), term).toEqual(before);
+      expect(after.length, term).toBe(before.size);
     }
     expect(learned.size).toBe(plain.size);
   });
 });
 
+describe('只有釋義這樣寫、例句幾乎都用它的，排到對應華語前面', () => {
+  test.each([
+    ['努力', '拍拚'],
+    ['嘴巴', '喙'],
+    ['覺得', '感覺'],
+    ['半天', '規晡'],
+    ['爬山', '𬦰山'],
+  ])('「%s」先列「%s」', (term, expected) => {
+    const [first] = learned.get(term) ?? [];
+    expect(han(first?.entryId)).toBe(expected);
+    expect(first?.kind).toBe('usage');
+    const before = (plain.get(term) ?? []).find((t) => t.entryId === first?.entryId);
+    expect(before?.kind).toBe('def');
+  });
+
+  test.each([
+    ['別人', '人'], // 「人」到處都是，佔七成也說明不了什麼
+    ['因為', '所以'], // 常一起出現，不是同一個意思
+    ['皮', '牛'],
+  ])('到處都有的常用詞、勝不過每一個對應華語的，留在原位：「%s」的「%s」', (term, other) => {
+    const list = learned.get(term) ?? [];
+    expect(list[0]?.kind).toBe('gloss');
+    expect(list.find((t) => han(t.entryId) === other)?.kind).toBe('def');
+  });
+});
+
 describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來', () => {
+  const isLinked = (term: string, entryId: number) =>
+    (plain.get(term) ?? []).some((t) => t.entryId === entryId);
   const added = () =>
     [...learned].flatMap(([term, list]) =>
-      list.filter((t) => t.kind === 'usage').map((t) => `${term}→${han(t.entryId)}`),
+      list
+        .filter((t) => t.kind === 'usage' && !isLinked(term, t.entryId))
+        .map((t) => `${term}→${han(t.entryId)}`),
     );
 
   test('全部的清單', () => {
@@ -143,12 +187,19 @@ describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來'
         '賺錢→討趁',
         '還沒→猶未',
         '從→自',
-        // 去掉程度副詞或語尾就是它的對應華語（「很多」的濟是「多」），門檻和只有例句的一樣高
+        // 去掉程度副詞或語尾就是它的對應華語（「很多」的濟是「多」）。去掉的字不會認錯的，幾句就夠
         '很多→濟',
         '很好→好',
         '我的→我',
         '自己的→家己',
         '好的→好',
+        '他們的→𪜶',
+        '以前的→較早',
+        '好朋友→朋友',
+        '很久→久',
+        '很少→少',
+        '很快→緊',
+        '所有的→所有',
         // 辭典文字裡看不到，只有例句：釋義寫的是別的華語詞（莫的釋義是「不要」）
         '一下→咧',
         '別→莫',
@@ -161,6 +212,52 @@ describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來'
         '要是→若',
         '趕緊→緊',
         '這種→這款',
+        // 同上，但句數少：出現的比例是平常的一百倍以上才算
+        '一個月→一個月',
+        '丟掉→擲掉',
+        '交往→交陪',
+        '仔細→斟酌',
+        '伯→伯仔',
+        '來往→來往',
+        '傢伙→箍',
+        '兇→歹',
+        '內心→心內',
+        '出門→出去',
+        '勝過→贏',
+        '勤奮→骨力',
+        '只能→干焦',
+        '嚇到→驚',
+        '大人→大人',
+        '好處→好空',
+        '如何→按怎',
+        '娶老婆→娶某',
+        '底下→跤',
+        '弟弟→小弟',
+        '心裡→心肝內',
+        '快要→強欲',
+        '想不到→想袂到',
+        '抱怨→怨嘆',
+        '搭→坐',
+        '整天→規日',
+        '文章→文章',
+        '景氣→時機',
+        '有錢→有錢',
+        '理會→插',
+        '皮包→皮包仔',
+        '相約→相招',
+        '稱讚→呵咾',
+        '粥→糜',
+        '罷了→爾爾',
+        '老年人→老大人',
+        '舒服→爽快',
+        '若是→若是',
+        '賺大錢→趁大錢',
+        '輛→台',
+        '輛→臺',
+        '週→禮拜',
+        '長輩→序大人',
+        '隨意→烏白',
+        '馬路→大路',
       ].sort(),
     );
   });
@@ -175,6 +272,11 @@ describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來'
     ['睡', '睏'],
     ['很多', '濟'], // 濟的對應華語是「多」；「很多」原本只有釋義這樣寫的一大拖、濟濟
     ['自己的', '家己'],
+    ['弟弟', '小弟'], // 原本只有細的
+    ['稱讚', '呵咾'], // 原本只有媠氣、褒嗦
+    ['仔細', '斟酌'], // 原本只有頂真
+    ['很少', '少'], // 原本只有釋義這樣寫的薄縭絲
+    ['很久', '久'], // 原本只有釋義這樣寫的規晡
   ])('「%s」先列「%s」', (term, expected) => {
     expect(learned.get(term)?.[0]?.kind).toBe('usage');
     expect(han(learned.get(term)?.[0]?.entryId)).toBe(expected);
@@ -197,15 +299,66 @@ describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來'
     ['兩人', '兩'], // 自己裡面的字連得到的不算，除非只是去掉程度副詞或語尾
     ['再來', '來'],
     ['就要', '就'],
+    ['那天', '工'], // 彼＋工，不是單用工
+    ['考上', '牢'], // 考＋牢
+    ['路上', '路'],
+    ['小時候', '細漢的'], // 細漢的＋時
+    ['誕辰', '媽祖生'], // 只有一半，不到過半
+    ['好壞', '䆀'], // 句數太少
   ])('「%s」不補「%s」', (term, other) => {
     expect((learned.get(term) ?? []).map((t) => han(t.entryId))).not.toContain(other);
   });
 
   test('一個華語詞最多補一種寫法', () => {
     for (const [term, list] of learned) {
-      const written = new Set(list.filter((t) => t.kind === 'usage').map((t) => han(t.entryId)));
+      const more = list.filter((t) => t.kind === 'usage' && !isLinked(term, t.entryId));
+      const written = new Set(more.map((t) => searchKey(han(t.entryId) ?? '')));
       expect(written.size, term).toBeLessThanOrEqual(1);
     }
+  });
+});
+
+test('照例句補進來、提前的，每一列都有一句例句當依據', () => {
+  const terms = [...learned.values()].flat();
+  const shown = usageExamples(source.moe, terms);
+  const added = terms.filter(({ kind }) => kind === 'usage');
+  expect(shown.size).toBe(added.length);
+  for (const term of added) {
+    const example = source.moe.examples[(shown.get(term) ?? 0) - 1];
+    expect(example?.mandarin, term.key).toContain(term.key);
+  }
+});
+
+describe('沒有單一詞條可以對應的華語說法，例句多半怎麼寫', () => {
+  let phrases: ExamplePhrase[];
+  beforeAll(() => {
+    phrases = examplePhrases(source.moe, [...learned.values()].flat());
+  });
+
+  test('全部的清單', () => {
+    // 官方檔更新後這份清單可能會變，變了要逐條看過
+    expect(phrases.map(({ key, han }) => `${key}→${han}`).join(' ')).toBe(
+      '一句→一句 一無是處→無一地好 不公平→無公平 什麼事→啥物代誌 他的→伊的 你的→你的 俗諺→俗語講 兩個→兩个 ' +
+        '動不動就→磕袂著就 受到→受著 吃藥→食藥仔 在臺灣→佇臺灣 女朋友→女朋友 幾個→幾个 快一點→較緊咧 ' +
+        '怎麼可能→哪有可能 所謂→人講 拿他沒辦法→無伊法 收到→收著 放在→囥佇 整晚→規暝 日本→日本 是用→是用 ' +
+        '最好的→上好的 會在→會佇 有志氣→有志氣 殺人→刣人 比較重→較要緊 沒事→無代誌 洗碗→洗碗 清理→清清咧 ' +
+        '煮飯→煮飯 的生意→的生理 看到→看著 看過→看過 看開→看較開咧 睡不著→睏袂去 硬要→硬欲 第二→第二 ' +
+        '簡單的→簡單的 肚子痛→腹肚疼 臺灣→臺灣 臺灣人→臺灣人 街上→佇街仔路 親朋好友→親情朋友 話說→俗語講 ' +
+        '賺到→趁著 踏實→跤踏實地 都會→攏會 頭獎→著頭獎',
+    );
+  });
+
+  test('是例句的原文，次數數得出來', () => {
+    for (const { key, han: wording, times, sentences } of phrases) {
+      const rows = source.moe.examples.filter((x) => x.mandarin.includes(key) || key.includes('臺'));
+      expect(rows.filter((x) => x.han.includes(wording)).length, key).toBeGreaterThanOrEqual(times);
+      expect(times / sentences, key).toBeGreaterThanOrEqual(PHRASE.share * PHRASE.longer);
+    }
+  });
+
+  test('有合適詞條的、調查過的不提示', () => {
+    const keys = new Set(phrases.map((p) => p.key));
+    for (const term of ['房子', '弟弟', '不要', '醫生', '問題']) expect(keys.has(term), term).toBe(false);
   });
 });
 
@@ -215,5 +368,6 @@ test('考卷：例句一半統計、另一半考，第一名就是那一句用�
   expect(after[1]).toBeGreaterThan(100_000);
   // 2026-12-31 量到 41.4% → 51.0%
   expect(rate(before)).toBeLessThan(0.42);
-  expect(rate(after)).toBeGreaterThanOrEqual(0.508);
+  // 2027-01-01 量到 52.0%
+  expect(rate(after)).toBeGreaterThanOrEqual(0.518);
 });

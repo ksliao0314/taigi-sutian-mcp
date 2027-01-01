@@ -151,16 +151,54 @@ describe('用華語找台語', () => {
   });
 
   test('只在釋義裡找到的說法：去掉程度副詞與語尾以後有對應華語的也列，排在後面', async () => {
-    const { data, text } = await search('很快', { scope: 'mandarin' });
+    const { data, text } = await search('很亂', { scope: 'mandarin' });
     const found = data.results.map((r: Result) => r.han);
-    expect(found[0]).toBe('嗄'); // 釋義就寫「很快」
-    expect(found.indexOf('緊')).toBeGreaterThan(0); // 對應華語是「快」
-    const said = '對應華語沒有「很快」這個詞，另外用「快」找的排在後面。請確認意思';
+    expect(found[0]).toBe('挐絞絞'); // 釋義就寫「形容很亂」
+    expect(found.indexOf('亂')).toBeGreaterThan(0); // 對應華語是「亂」
+    const said = '對應華語沒有「很亂」這個詞，另外用「亂」找的排在後面。請確認意思';
     expect(data.meta.notice).toContain(said);
     expect(text).toContain(said);
-    const later = await search('以前的', { scope: 'mandarin' });
-    expect(later.data.results.map((r: Result) => r.han)).toContain('古早');
-    expect(later.data.meta.notice).toContain('另外用「以前」找的排在後面');
+    const later = await search('年輕的', { scope: 'mandarin' });
+    expect(later.data.results.map((r: Result) => r.han)).toContain('少年');
+    expect(later.data.meta.notice).toContain('另外用「年輕」找的排在後面');
+  });
+
+  test.each([
+    ['很快', '緊'],
+    ['很少', '少'],
+    ['以前的', '較早'],
+    // 例句補進來的（這款）比臺華共同詞（這種）先列：用得一樣多時，共同詞不會超過它
+    ['這種', '這款'],
+  ])('例句多半這樣用的說法，直接排第一：「%s」→「%s」', async (query, expected) => {
+    const { data } = await search(query, { scope: 'mandarin' });
+    expect(data.results[0]).toMatchObject({ han: expected, matched_in: 'mandarin' });
+    expect(data.meta.notice).not.toContain('另外用');
+  });
+
+  test('沒有單一詞條可以對應的說法，說明例句多半怎麼寫；只在第一頁說', async () => {
+    const { data, text } = await search('放在', { scope: 'mandarin' });
+    const said = '辭典例句的華語翻譯有「放在」的 27 句，台語有 18 句寫「囥佇」。';
+    expect(data.meta.notice).toContain(said);
+    expect(text).toContain(said);
+    const next = await search('放在', { scope: 'mandarin', offset: 10 });
+    expect(next.data.meta.notice).not.toContain('囥佇');
+    expect((await search('房子', { scope: 'mandarin' })).data.meta.notice).not.toContain('辭典例句');
+    expect((await search('放在', { scope: 'headword' })).data.meta.notice).not.toContain('囥佇');
+  });
+
+  test.each(['這種', '整天', '他們的', '有錢', '弟弟', '給'])(
+    '照例句補進來的「%s」，命中處是例句的華語翻譯',
+    async (query) => {
+      const { data } = await search(query, { scope: 'mandarin' });
+      expect(data.results[0].matched_in).toBe('mandarin');
+      expect(data.results[0].snippet).toContain(query);
+    },
+  );
+
+  test('只有釋義這樣寫、例句幾乎都用它的排第一，命中處列得出查的詞', async () => {
+    const { data } = await search('努力', { scope: 'mandarin' });
+    expect(data.results[0]).toMatchObject({ han: '拍拚', matched_in: 'mandarin' });
+    expect(data.results[0].snippet).toContain('努力');
   });
 
   test.each([
@@ -298,18 +336,23 @@ describe('輸入不合法', () => {
   });
 });
 
-test.skipIf(onWorker)('建置時關閉對應華語：華語範圍改搜釋義與例句翻譯', async () => {
-  const outDir = mkdtempSync(join(tmpdir(), 'taigi-'));
-  const report = build({ outDir, includeMandarinGloss: false, includeExtended: false });
-  expect(report.mandarin_gloss).toBeNull();
-  expect(report.tables.mandarin_gloss).toBe(0);
-  const without = await connectTo(openSqliteStore(join(outDir, 'taigi.sqlite')));
-  const { data } = await without.call('taigi_search', { query: '懷孕', scope: 'mandarin' });
-  const found = data.results.find((r: Result) => r.han === '懷胎');
-  expect(found).toMatchObject({ matched_in: 'definition', mandarin: [] });
-  expect(data.meta.mandarin_source).toBeNull();
-  // 「詞彙比較」在官方檔裡，不受影響
-  const surveyed = await without.call('taigi_search', { query: '不好意思', scope: 'mandarin' });
-  expect(surveyed.data.results[0]).toMatchObject({ han: '歹勢', matched_in: 'mandarin', mandarin: [] });
-  await without.close();
-});
+// 整份資料要重建一次，單獨跑約 20 秒，機器忙的時候更久
+test.skipIf(onWorker)(
+  '建置時關閉對應華語：華語範圍改搜釋義與例句翻譯',
+  async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'taigi-'));
+    const report = build({ outDir, includeMandarinGloss: false, includeExtended: false });
+    expect(report.mandarin_gloss).toBeNull();
+    expect(report.tables.mandarin_gloss).toBe(0);
+    const without = await connectTo(openSqliteStore(join(outDir, 'taigi.sqlite')));
+    const { data } = await without.call('taigi_search', { query: '懷孕', scope: 'mandarin' });
+    const found = data.results.find((r: Result) => r.han === '懷胎');
+    expect(found).toMatchObject({ matched_in: 'definition', mandarin: [] });
+    expect(data.meta.mandarin_source).toBeNull();
+    // 「詞彙比較」在官方檔裡，不受影響
+    const surveyed = await without.call('taigi_search', { query: '不好意思', scope: 'mandarin' });
+    expect(surveyed.data.results[0]).toMatchObject({ han: '歹勢', matched_in: 'mandarin', mandarin: [] });
+    await without.close();
+  },
+  120_000,
+);

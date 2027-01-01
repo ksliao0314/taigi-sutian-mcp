@@ -126,7 +126,16 @@ CREATE TABLE mandarin_term (
   entry_id      INTEGER NOT NULL REFERENCES entry(id),
   kind          TEXT NOT NULL CHECK (kind IN ('gloss', 'common', 'usage', 'def', 'local', 'char')),
   dialects      INTEGER NOT NULL, -- 「詞彙比較」的十個腔調裡有幾個這樣說，沒有調查到是 0
+  example_id    INTEGER REFERENCES example(id), -- 只有 usage 有：佐證的例句裡最短的一句，搜尋結果拿它當依據
   PRIMARY KEY (term_key, seq)
+) WITHOUT ROWID;
+
+-- 沒有單一詞條可以對應的華語說法（「放在」），辭典例句多半怎麼寫（囥佇）；從例句擷取的片段，照原文
+CREATE TABLE example_phrase (
+  term_key      TEXT PRIMARY KEY,
+  han           TEXT NOT NULL,
+  times         INTEGER NOT NULL, -- 幾句這樣寫
+  sentences     INTEGER NOT NULL  -- 這個華語說法出現在幾句的華語翻譯裡
 ) WITHOUT ROWID;
 
 -- 「詞彙比較」工作表裡，用這個詞條來說的華語詞，存原文

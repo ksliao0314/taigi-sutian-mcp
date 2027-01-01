@@ -30,8 +30,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "taigi-sutian-20270101-2",
-      "database_id": "af73163a-c3a9-4c43-9ddb-891552e2a397"
+      "database_name": "taigi-sutian-20270101-3",
+      "database_id": "e00c019d-1cf2-46a2-92ec-52c57b3d874e"
     },
     // 帳號、用量與登入中的狀態。和辭典分開，更新辭典時不會動到
     {
