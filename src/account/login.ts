@@ -7,6 +7,7 @@ import {
 import { count, type Env } from '../env.ts';
 import type { Accounts } from './accounts.ts';
 import { GoogleError, googleSignInUrl, googleSubject, keyedHash, randomToken } from './google.ts';
+import { isKnownClient, isOwnComputer } from './known-clients.ts';
 import type { LoginStore } from './login-store.ts';
 import { consentPage, disabledPage, loginFailedPage } from './pages.ts';
 
@@ -16,13 +17,14 @@ export async function authorize(request: Request, env: Env, accounts: Accounts):
   if (request.method !== 'POST') {
     const wanted = await oauth.parseAuthRequest(request);
     const details = await oauth.describeConsent(wanted);
-    if (!(await accounts.startLogin())) {
+    if (!(await accounts.take('login'))) {
       return loginFailedPage('現在登入的人太多，請等一分鐘再試。', 429);
     }
     const { handle, headers } = await oauth.beginConsent(wanted);
     return consentPage(details, handle, headers);
   }
-  const form = await request.formData();
+  const form = await request.formData().catch(() => null);
+  if (!form) return loginFailedPage('送出的內容不完整。', 400);
   const handle = String(form.get('handle'));
   if (form.get('decision') !== 'approve') {
     count(env, 'login', 'declined');
@@ -82,7 +84,11 @@ export async function accountCode(env: Env, request: Request, verifier: string):
 export function loginError(error: unknown, env: Env): Response {
   if (error instanceof AuthorizationError) {
     count(env, 'login', error.code);
-    if (error.redirectTo) return new Response(null, { status: 302, headers: { Location: error.redirectTo } });
+    // 誰都能登記工具，所以還沒有人按下同意之前，不自動轉到不認識的網站，免得本服務的網址被拿去騙人點
+    if (error.redirectTo && (isKnownClient(error.redirectTo) || isOwnComputer(error.redirectTo))) {
+      return new Response(null, { status: 302, headers: { Location: error.redirectTo } });
+    }
+    if (error.redirectTo) return loginFailedPage(`AI 工具送來的連線要求有問題（${error.code}）。`, 400);
     return loginFailedPage('這個登入頁已經過期、用過，或是連線要求不完整。', 400);
   }
   if (error instanceof CimdFetchError) {

@@ -214,11 +214,23 @@ test('連線要求不完整或回到沒登記過的網址，不會轉址過去',
     expect(response.status, JSON.stringify(changes)).toBe(400);
     expect(await response.text()).toContain('登入沒有完成');
   }
-  // 網址沒問題、其他欄位不對時，照規範把錯誤送回 AI 工具
+});
+
+test('網址沒問題、其他欄位不對時：電腦上的程式會收到錯誤；不認識的網站只在頁面上說明，不自動轉過去', async () => {
+  const browser = new Browser(send);
+  const local = 'http://127.0.0.1:4567/callback';
+  const program = await Tool.register(send, '電腦上的程式', local);
   for (const changes of [{ code_challenge_method: 'plain' }, { resource: 'https://evil.example/mcp' }]) {
-    const response = await browser.open(tool.loginPath(changes as Record<string, string>));
-    expect(response.headers.get('Location'), JSON.stringify(changes)).toMatch(/^https:\/\/client\.example\//);
-    expect(errorOf(response).get('error')).toMatch(/^invalid_(request|target)$/);
+    const label = JSON.stringify(changes);
+    const answer = await browser.open(
+      program.loginPath({ ...changes, redirect_uri: local } as Record<string, string>),
+    );
+    expect(answer.headers.get('Location'), label).toContain(`${local}?`);
+    expect(errorOf(answer).get('error')).toMatch(/^invalid_(request|target)$/);
+
+    const stopped = await browser.open(tool.loginPath(changes as Record<string, string>));
+    expect([stopped.status, stopped.headers.get('Location')], label).toEqual([400, null]);
+    expect(await stopped.text()).toMatch(/AI 工具送來的連線要求有問題（invalid_(request|target)）。/);
   }
 });
 

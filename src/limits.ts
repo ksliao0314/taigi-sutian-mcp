@@ -10,8 +10,50 @@ const BYTES_PER_UNIT = 20_000;
 const UNKNOWN_BYTES = 200_000;
 
 /** 每分鐘的連線次數 */
-export async function allowed(limiter: RateLimiter, key: string, request: Request): Promise<boolean> {
-  return (await limiter.limit({ key, delta: weight(request) })).success;
+export function allowed(limiter: RateLimiter, key: string, request: Request): Promise<boolean> {
+  return within(limiter, key, weight(request));
+}
+
+/** 有沒有超過次數。計數的服務本身故障時放行：限流是為了防濫用，不該讓一般人因此不能用 */
+export async function within(limiter: RateLimiter, key: string, delta = 1): Promise<boolean> {
+  try {
+    return (await limiter.limit({ key, delta })).success;
+  } catch (error) {
+    console.error(`limiter: ${error instanceof Error ? error.name : 'unknown error'}`);
+    return true;
+  }
+}
+
+/** 登入相關的表單最多這麼大。最長的是 AI 工具證明身分用的簽章，登入程式庫收到 16 KB */
+const MAX_FORM_BYTES = 24_000;
+/** 登入相關的表單最多幾個欄位。程式庫逐一核對有沒有重複，花的時間和欄位數的平方成正比 */
+const MAX_FORM_FIELDS = 50;
+
+/** 把請求的內容整份讀進來；超過上限就不再讀，回傳 null */
+export async function readText(request: Request, limit: number): Promise<string | null> {
+  if (Number(request.headers.get('Content-Length') ?? 0) > limit) return null;
+  const decoder = new TextDecoder();
+  let text = '';
+  let size = 0;
+  for await (const chunk of (request.body ?? []) as AsyncIterable<Uint8Array>) {
+    size += chunk.byteLength;
+    if (size > limit) return null;
+    text += decoder.decode(chunk, { stream: true });
+  }
+  return text + decoder.decode();
+}
+
+/**
+ * 登入相關的表單：太大、或欄位太多就是 null。登入程式庫自己會把整個內容讀進記憶體，沒有上限，
+ * 而這些網址不必登入就能送（docs/09-decisions.md P83）
+ */
+export async function readForm(request: Request): Promise<{ request: Request; text: string } | null> {
+  const text = await readText(request, MAX_FORM_BYTES);
+  if (text === null) return null;
+  const { url, method, headers } = request;
+  const isForm = headers.get('Content-Type')?.includes('form') ?? false;
+  if (isForm && text.split('&').length > MAX_FORM_FIELDS) return null;
+  return { request: new Request(url, { method, headers, body: text, redirect: 'manual' }), text };
 }
 
 function weight(request: Request): number {
@@ -20,9 +62,14 @@ function weight(request: Request): number {
   return 1 + Math.floor(Math.min(bytes, MAX_BODY_BYTES) / BYTES_PER_UNIT);
 }
 
+/** 從別人的 Cloudflare Worker 連來的，全都是這個位址 */
+const WORKERS = '2a06:98c0:3600:0';
+
 /** 請求從哪裡來 */
 export function sourceOf(request: Request): string {
-  return network(request.headers.get('CF-Connecting-IP') ?? 'unknown');
+  const source = network(request.headers.get('CF-Connecting-IP') ?? 'unknown');
+  // Cloudflare 另外標明是哪個網域的 Worker，才不會一個人搗亂、所有架在 Worker 上的工具都不能用
+  return source === WORKERS ? `${source} ${request.headers.get('CF-Worker') ?? ''}` : source;
 }
 
 /** 一個人通常拿到整段 IPv6（/64），換個位址就能重新計數，所以只看前半段 */
@@ -56,7 +103,7 @@ export class FailingSources {
   }
 
   async add(limiter: RateLimiter, source: string): Promise<void> {
-    if ((await limiter.limit({ key: source, delta: 1 })).success) return;
+    if (await within(limiter, source)) return;
     // 來源很多時，整份重來，記憶體才不會一直長
     if (this.#until.size >= 1_000) this.#until.clear();
     this.#until.set(source, Date.now() + MINUTE);

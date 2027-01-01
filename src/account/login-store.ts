@@ -34,6 +34,12 @@ const USED_CLIENT = 90 * DAY;
 const REMEMBER = 60_000;
 const MAX_REMEMBERED = 1_000;
 
+/** AI 工具登記時可以填聯絡人，多半是電子郵件。用不到，而且本服務不保存電子郵件 */
+function withoutContacts(client: string): string {
+  const { contacts: _, ...rest } = JSON.parse(client) as Record<string, unknown>;
+  return JSON.stringify(rest);
+}
+
 const now = () => Math.floor(Date.now() / 1000);
 
 export class LoginStore implements KvNamespace {
@@ -55,12 +61,13 @@ export class LoginStore implements KvNamespace {
 
   async put(key: string, value: string, options: PutOptions = {}): Promise<void> {
     if (isCredential(key)) return this.#kv.put(key, value, options);
+    const kept = key.startsWith('client:') ? withoutContacts(value) : value;
     const ttl = options.expirationTtl ?? USED_CLIENT;
     const first = key.startsWith('client:') ? Math.min(ttl, UNUSED_CLIENT) : ttl;
     await this.#run(
       `INSERT INTO login_state (key, value, expires) VALUES (?1, ?2, ?3)
        ON CONFLICT DO UPDATE SET value = excluded.value, expires = ?4`,
-      [key, value, now() + first, now() + ttl],
+      [key, kept, now() + first, now() + ttl],
     );
   }
 
@@ -117,6 +124,14 @@ export class LoginStore implements KvNamespace {
   }
 
   async #state(key: string): Promise<string | null> {
+    // 登入到一半的狀態只能用一次。讀的同時刪掉，同一份重複送很多次也只有一次有效
+    if (key.startsWith('transaction:')) {
+      const used = await this.#run('DELETE FROM login_state WHERE key = ? AND expires > ? RETURNING value', [
+        key,
+        now(),
+      ]);
+      return used[0] ? String(used[0].value) : null;
+    }
     const rows = await this.#run('SELECT value FROM login_state WHERE key = ? AND expires > ?', [key, now()]);
     return rows[0] ? String(rows[0].value) : null;
   }

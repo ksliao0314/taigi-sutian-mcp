@@ -1,5 +1,6 @@
 /** 登入與帳號頁面的 HTML。樣式與說明頁共用 site/style.css，沒有指令碼。 */
 import type { ConsentDescription } from '@cloudflare/workers-oauth-provider';
+import { HTTPS_ONLY } from '../pages.ts';
 import type { Account } from './accounts.ts';
 import { taiwanDay } from './accounts.ts';
 
@@ -16,6 +17,7 @@ export function page(title: string, body: string, status = 200, headers = new He
     'Content-Security-Policy',
     "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'",
   );
+  headers.set('Strict-Transport-Security', HTTPS_ONLY);
   headers.set('X-Frame-Options', 'DENY');
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'same-origin');

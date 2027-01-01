@@ -2,22 +2,12 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { Accounts, DAILY_LIMIT, LOGINS_PER_MINUTE, taiwanDay } from '../../src/account/accounts.ts';
+import { Accounts, DAILY_LIMIT, DAILY_LOGINS, PER_MINUTE, taiwanDay } from '../../src/account/accounts.ts';
 import type { D1Database } from '../../src/store/d1.ts';
-import type { SqlValue } from '../../src/store/sql-store.ts';
+import { d1 } from '../support/d1.ts';
 
 let sqlite: DatabaseSync;
 let accounts: Accounts;
-
-/** 用 SQLite 檔模擬 D1 */
-function d1(database: DatabaseSync): D1Database {
-  const prepare = (sql: string, params: SqlValue[] = []) => ({
-    bind: (...values: SqlValue[]) => prepare(sql, values),
-    run: () => database.prepare(sql).all(...params),
-  });
-  const batch = async (statements: { run(): unknown }[]) => statements.map((s) => ({ results: s.run() }));
-  return { prepare, batch } as unknown as D1Database;
-}
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2027-01-01T15:59:00Z') });
@@ -105,13 +95,61 @@ test('資料庫一直沒有回應時，3 秒後放行', async () => {
 });
 
 test('整個服務每分鐘能開始的登入次數有上限，額滿後不再寫資料庫，下一分鐘恢復', async () => {
-  for (let i = 0; i < LOGINS_PER_MINUTE; i++) expect(await accounts.startLogin()).toBe(true);
-  for (let i = 0; i < 50; i++) expect(await accounts.startLogin()).toBe(false);
-  expect(sqlite.prepare('SELECT count FROM login_rate').all()).toEqual([{ count: LOGINS_PER_MINUTE + 1 }]);
+  for (let i = 0; i < PER_MINUTE.login; i++) expect(await accounts.take('login')).toBe(true);
+  for (let i = 0; i < 50; i++) expect(await accounts.take('login')).toBe(false);
+  expect(sqlite.prepare('SELECT count FROM login_rate').all()).toEqual([{ count: PER_MINUTE.login + 1 }]);
   vi.advanceTimersByTime(60_000);
-  expect(await accounts.startLogin()).toBe(true);
-  await accounts.purge();
+  expect(await accounts.take('login')).toBe(true);
+  await accounts.purgeLogins();
   expect(sqlite.prepare('SELECT count FROM login_rate').all()).toEqual([{ count: 1 }]);
+});
+
+test('登記工具、不認識的工具換發憑證，和開始登入分開計算：灌其中一種不影響其他', async () => {
+  for (const step of ['register', 'token'] as const) {
+    for (let i = 0; i < PER_MINUTE[step]; i++) expect(await accounts.take(step)).toBe(true);
+    expect(await accounts.take(step)).toBe(false);
+  }
+  expect(await accounts.take('login')).toBe(true);
+  expect(sqlite.prepare('SELECT count(*) AS n FROM login_rate').get()).toEqual({ n: 3 });
+  vi.advanceTimersByTime(60_000);
+  await accounts.purgeLogins();
+  expect(sqlite.prepare('SELECT count(*) AS n FROM login_rate').get()).toEqual({ n: 0 });
+});
+
+test('換發憑證的次數滿了之後，一分鐘內不再寫資料庫', async () => {
+  vi.setSystemTime(new Date('2027-01-01T04:00:00Z'));
+  for (let i = 0; i < DAILY_LOGINS; i++) expect(await accounts.countLogin('a')).toBe(true);
+  for (let i = 0; i < 50; i++) expect(await accounts.countLogin('a')).toBe(false);
+  const logins = () => sqlite.prepare("SELECT logins FROM usage WHERE account = 'a'").get();
+  expect(logins()).toEqual({ logins: DAILY_LOGINS + 1 });
+  expect(await accounts.countLogin('b')).toBe(true);
+  vi.advanceTimersByTime(60_000);
+  expect(await accounts.countLogin('a')).toBe(false);
+  expect(logins()).toEqual({ logins: DAILY_LOGINS + 2 });
+  // 剛被擋下就換日，不必再等一分鐘
+  vi.setSystemTime(new Date('2027-01-01T15:59:50Z'));
+  expect(await accounts.countLogin('a')).toBe(false);
+  vi.advanceTimersByTime(20_000);
+  expect(await accounts.countLogin('a')).toBe(true);
+});
+
+test('要求刪除的帳號不能再換發憑證；重新登入之後可以', async () => {
+  expect(await accounts.exists('a')).toBe(false);
+  await accounts.signIn('a');
+  expect(await accounts.exists('a')).toBe(true);
+  await accounts.delete('a');
+  expect(await accounts.exists('a')).toBe(false);
+  await accounts.signIn('a');
+  expect(await accounts.exists('a')).toBe(true);
+});
+
+test('每天的清除沒有照做時，健康檢查會發現', async () => {
+  await accounts.signIn('a');
+  await accounts.ping();
+  vi.advanceTimersByTime(93 * 86_400_000);
+  await expect(accounts.ping()).rejects.toThrow('purge overdue');
+  await accounts.purge();
+  await accounts.ping();
 });
 
 test('整個服務的合計：只算有回答的，換日重新計算', async () => {
