@@ -4,7 +4,10 @@ import { dirname } from 'node:path';
 import { expect, inject, test } from 'vitest';
 import type { Report } from '../../scripts/measure.ts';
 
-/** 平台給每個執行個體 128 MB。這裡訂得更低，超過就跑不完；目前 90 MB 就夠 */
+/**
+ * 平台給每個執行個體 128 MB。這裡訂得更低，超過就跑不完；目前 90 MB 就夠。
+ * 這個上限只管 JavaScript 的堆積，管不到放在堆積外面的型別陣列（距離表）；那一部分由下面留住的記憶體兩項把關。
+ */
 const LIMIT_MB = 105;
 
 const output = execFileSync(
@@ -30,6 +33,11 @@ test('最大的一次檢查在記憶體上限內跑得完', () => {
 
 test('各種呼叫都做過之後留住的記憶體', () => {
   expect(report.idle).toBeLessThan(90);
+});
+
+test('讀音表的每個字都檢查過之後留住的記憶體：留到下一次呼叫的快取這時候最大', () => {
+  expect(report.full).toBeGreaterThan(report.idle);
+  expect(report.full).toBeLessThan(LIMIT_MB);
 });
 
 test('只載入用得到的詞表', () => {

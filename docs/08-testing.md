@@ -160,10 +160,11 @@
 | 同一段文字不換行，花的時間是有換行的幾倍 | `scan` 模式低於 10 倍、`taigi` 模式低於 3 倍（自動測試） |
 | 啟動時間 | 不超過平台限制（1 秒） |
 | 每種呼叫載入哪些詞表 | 只載入用得到的（自動測試逐一列出） |
-| 各種呼叫都做過之後留住的記憶體 | 低於 90 MB（自動測試；2027-01-01 量到 81 MB） |
-| 最大的一次檢查（29 萬字、`taigi` 模式） | 記憶體上限設為 105 MB 時跑得完（自動測試） |
+| 各種呼叫都做過之後留住的記憶體 | 低於 90 MB（自動測試；2027-01-01 量到 83 MB） |
+| 讀音表的每個字都檢查過之後留住的記憶體（留到下一次呼叫的快取這時候最大） | 低於 105 MB（自動測試；2027-01-01 量到 95 MB） |
+| 最大的一次檢查（29 萬字、`taigi` 模式） | JavaScript 堆積的上限設為 105 MB 時跑得完（自動測試） |
 
-讀取列數在 `tests/integration/contract.test.ts` 直接斷言，打包大小在 `tests/worker/deploy.test.ts`。啟動與記憶體在 `tests/integration/budget.test.ts`，用 `npm run measure` 可以印出表格。運算時間無法在本機準確模擬，以正式環境的實測為準，結果寫進 `09-decisions.md`。
+讀取列數在 `tests/integration/contract.test.ts` 直接斷言，打包大小在 `tests/worker/deploy.test.ts`。啟動與記憶體在 `tests/integration/budget.test.ts`，用 `npm run measure` 可以印出表格。留住的記憶體是 JavaScript 的堆積加上型別陣列（比對用的距離表放在堆積外面，P78）。量尺的行程裡還有資料庫和測試用的連線，數字只用來比前後版本，不等於雲端的用量；雲端實際用多少看 `npm run stats`。運算時間無法在本機準確模擬，以正式環境的實測為準，結果寫進 `09-decisions.md`。
 
 ## 4. 不可以退步的原則
 
