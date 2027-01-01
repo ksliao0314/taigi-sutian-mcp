@@ -230,6 +230,13 @@ describe('用華語找台語', () => {
     for (const han of ['明仔早起', '會記得', '便當', '紮']) expect(found).toContain(han);
   });
 
+  test('整句裡的程度副詞也找', async () => {
+    const top = async (query: string) =>
+      (await search(query, { scope: 'mandarin' })).data.results.map((r: Result) => r.han);
+    expect(await top('這件衣服太貴了，我買不起。')).toContain('傷');
+    expect(await top('他最喜歡吃魚')).toContain('上');
+  });
+
   describe('沒有單一詞條可以對應的，附上辭典裡最像的例句', () => {
     const LEAD = '用字最像的有這幾句，意思不一定相同';
     /** 從提示裡讀出每一句：台語、拼音、華語、詞條編號 */
