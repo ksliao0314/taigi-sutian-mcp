@@ -49,6 +49,8 @@ export class LongestMatch {
 
   /** 後面那個字是不是某個詞的第二個字；不是的話，兩個字以上的都不必查 */
   #longer(chars: readonly string[], at: number, seconds: string): boolean {
+    // 只有前半個的罕用字（字幕的標記把一個字切成兩格）會和下一格接成另一個字，下一格的開頭就不是第二個字：不篩
+    if (isFirstHalf(chars[at] ?? '')) return true;
     const second = firstChar(chars[at + 1] ?? '');
     return second === undefined || seconds.includes(second);
   }
@@ -77,6 +79,11 @@ function firstChar(word: string, from = 0): string | undefined {
   const code = word.codePointAt(from);
   if (code === undefined) return undefined;
   return code > 0xffff ? String.fromCodePoint(code) : word.charAt(from);
+}
+
+/** 是不是罕用字的前半個編碼單位，後面沒有接上另一半 */
+function isFirstHalf(char: string): boolean {
+  return char.length === 1 && (char.charCodeAt(0) & 0xfc00) === 0xd800;
 }
 
 /** 有幾個字：編碼單位的數目，扣掉成對的（罕用字佔兩個） */
