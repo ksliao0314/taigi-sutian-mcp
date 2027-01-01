@@ -67,6 +67,8 @@ export function surveyTerms(term: string): string[] {
 const DEGREE = /^(?:非常|有夠|有點兒|有點|十分|很|太|超|蠻|滿|挺)/;
 /** 也是形容詞的字，去掉之後只剩一個字的排最後：「好餓」是「餓」，「真相」不是「相」 */
 const DEGREE_LONG = /^(?:真的|真|好|最|更)/;
+/** 不會是別的詞開頭的程度副詞：「很快」是「很」加「快」，「超車」不是「超」加「車」 */
+const DEGREE_SURE = /^(?:非常|有夠|有點兒|有點|十分|很|太)/;
 const TAIL = /(?:死了|極了|得很|一點兒|一點|一下|起來|了|的|著|嗎|呢|啊|呀|吧|啦|喔|哦)$/;
 /** 拆開來找時不單獨查的字 */
 const FILLER = /^[很真好太最更了的]$/;
@@ -82,6 +84,16 @@ export function simpler(query: string): string[] {
   const isShort = (t: string) => DEGREE_LONG.test(text) && [...t].length < 2;
   const all = [text, tail, ...heads.filter((t) => !isShort(t)), ...heads.filter(isShort)];
   return [...new Set(all)].filter((t) => t !== '' && t !== searchText(query));
+}
+
+/**
+ * simpler 給的說法裡靠得住的：原來的說法另有結果時，也可以拿來加找。
+ * 剩兩個字以上的都算；只剩一個字的，要是去掉「很」「非常」這種不會認錯的程度副詞
+ */
+export function isPlainer(query: string, alternative: string): boolean {
+  if ([...alternative].length > 1) return true;
+  const text = searchText(query).replace(/[\p{P}\p{S}\p{Z}\s]+/gu, '');
+  return DEGREE_SURE.test(text) && text.replace(DEGREE_SURE, '').startsWith(alternative);
 }
 
 /** 可以拿去查的每一個片段，長的在前 */

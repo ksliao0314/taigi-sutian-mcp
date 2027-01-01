@@ -1,10 +1,10 @@
 /**
- * 來源檔 → build/taigi.sqlite、build/lexicon.json（記憶體詞表）、build/extended.tsv（擴充詞庫的詞表）、
+ * 來源檔 → build/taigi.sqlite、build/lexicon.json（記憶體詞表）、build/extended.tsv（學科術語與擴充詞庫的詞表）、
  * build/hanzi-pinyin.json（漢字的華語拼音）、build/report.json 與 build/site.json（說明頁，另在 build/site/ 放一份方便打開來看）。
  *
  * 環境變數：
  *   INCLUDE_MANDARIN_GLOSS=0  不建對應華語（預設建）
- *   INCLUDE_EXTENDED=0        不納入擴充詞庫（預設納入）
+ *   INCLUDE_EXTENDED=0        不納入擴充詞庫（預設納入）。教育部學科術語的檔案在版本庫裡，一律納入
  *   BUILD_DIR                 輸出目錄（預設 build）
  */
 import { createHash } from 'node:crypto';
@@ -18,12 +18,14 @@ import { searchKey, searchText } from '../src/core/text.ts';
 import { SERVER_INFO } from '../src/mcp/server.ts';
 import { type GlossData, loadMandarinGloss } from './adapters/chhoetaigi-moe.ts';
 import {
+  type ChhoeTaigiSource,
   EXTENDED_SOURCES,
   type ExtendedData,
   type ExtendedSource,
   loadExtended,
 } from './adapters/extended.ts';
 import { loadMoe } from './adapters/moe.ts';
+import { loadTerms } from './adapters/moe-terms.ts';
 import type { MoeData } from './adapters/types.ts';
 import { loadSingles, loadVariants, type VariantRow } from './adapters/variants.ts';
 import { findCandidates } from './lib/candidates.ts';
@@ -38,6 +40,8 @@ import { buildMandarinTerms, type MandarinTerm } from './lib/terms.ts';
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SOURCES = join(ROOT, 'data/sources');
 const MOE_FILE = join(SOURCES, 'moe-official/kautian.ods');
+const TERMS_FILE = join(SOURCES, EXTENDED_SOURCES['moe-terms'].file);
+const CHHOETAIGI: ChhoeTaigiSource[] = ['itaigi', 'taihoa'];
 const VARIANTS_FILE = join(ROOT, 'data/variants/seed.csv');
 const SINGLES_FILE = join(ROOT, 'data/variants/singles.csv');
 const GLOSS_FILE = 'chhoetaigi/ChhoeTaigiDatabase/ChhoeTaigi_KauiokpooTaigiSutian.csv';
@@ -93,13 +97,13 @@ function tally<T>(items: Iterable<T>, key: (item: T) => string): Record<string, 
   return out;
 }
 
-/** 快照的來源資訊；雜湊值不符就停止，避免用到被改過的檔案。 */
-function readSnapshot(bytes: Uint8Array): { downloaded: string; url: string } {
-  const text = readFileSync(join(SOURCES, 'moe-official/SNAPSHOT.txt'), 'utf8');
+/** 快照的來源資訊；雜湊值不符就停止，避免用到被改過的檔案。version 只有檔名帶日期的學科術語有 */
+function readSnapshot(file: string, bytes: Uint8Array): { downloaded: string; url: string; version: string } {
+  const text = readFileSync(join(file, '../SNAPSHOT.txt'), 'utf8');
   const field = (name: string) => new RegExp(`^${name}\\s+(.+)$`, 'm').exec(text)?.[1]?.trim() ?? '';
   const actual = createHash('sha256').update(bytes).digest('hex');
-  if (actual !== field('sha256')) throw new Error('kautian.ods 的雜湊值與 SNAPSHOT.txt 不符');
-  return { downloaded: field('downloaded'), url: field('url') };
+  if (actual !== field('sha256')) throw new Error(`${field('file')} 的雜湊值與 SNAPSHOT.txt 不符`);
+  return { downloaded: field('downloaded'), url: field('url'), version: field('version') };
 }
 
 /** ChhoeTaigi 來源檔鎖定的提交 */
@@ -119,7 +123,7 @@ function writeDatabase(
   terms: readonly MandarinTerm[],
   variants: readonly VariantRow[],
   extended: readonly [ExtendedSource, ExtendedData][],
-  sources: { moe: { downloaded: string; url: string }; glossCommit: string; variants: string },
+  sources: { moe: { downloaded: string; url: string }; terms: string; glossCommit: string; variants: string },
 ): Record<string, number> {
   rmSync(path, { force: true });
   const db = new DatabaseSync(path);
@@ -157,8 +161,9 @@ function writeDatabase(
   }
 
   for (const [id] of extended) {
-    const { name, license, licenseUrl, upstream } = EXTENDED_SOURCES[id];
-    source(id, name, license, licenseUrl, upstream, sources.glossCommit, 0);
+    const { name, license, licenseUrl, upstream, isMoe } = EXTENDED_SOURCES[id];
+    const version = id === 'moe-terms' ? sources.terms : sources.glossCommit;
+    source(id, name, license, licenseUrl, upstream, version, isMoe ? 1 : 0);
   }
 
   source(
@@ -250,7 +255,7 @@ function writeDatabase(
       target(i + 1, seq + 1, t.entryId, t.han, t.tl);
     });
   });
-  const extra = inserter('ext_entry', 12);
+  const extra = inserter('ext_entry', 13);
   let extraId = 0;
   for (const e of extended.flatMap(([, data]) => data.entries)) {
     const all = JSON.stringify(e.readings.map((r) => r.tl));
@@ -266,7 +271,8 @@ function writeDatabase(
         r.keyTonal,
         r.keyToneless,
         e.mandarin,
-        e.mandarin && searchText(e.mandarin),
+        e.mandarinKey ?? (e.mandarin && searchText(e.mandarin)),
+        e.gloss ?? null,
         e.moeEntryId,
       );
     }
@@ -309,34 +315,46 @@ export interface BuildOptions {
   singlesFile?: string;
 }
 
+/** 官方檔與對應華語。成績單的「用華語找台語」也要從這裡重算 */
+export function loadDictionary(includeMandarinGloss = true) {
+  const bytes = readFileSync(MOE_FILE);
+  const moe = loadMoe(bytes);
+  const gloss = includeMandarinGloss
+    ? loadMandarinGloss(readFileSync(join(SOURCES, GLOSS_FILE), 'utf8'), moe.entries)
+    : null;
+  return { bytes, moe, gloss };
+}
+
 export function build({
   variantsFile = VARIANTS_FILE,
   singlesFile = SINGLES_FILE,
   ...options
 }: BuildOptions): BuildReport {
-  const bytes = readFileSync(MOE_FILE);
-  const snapshot = readSnapshot(bytes);
+  const { bytes, moe, gloss } = loadDictionary(options.includeMandarinGloss);
+  const snapshot = readSnapshot(MOE_FILE, bytes);
+  const termsBytes = readFileSync(TERMS_FILE);
+  const termsSnapshot = readSnapshot(TERMS_FILE, termsBytes);
   const glossCommit = readPinnedCommit();
-  const moe = loadMoe(bytes);
-  const gloss = options.includeMandarinGloss
-    ? loadMandarinGloss(readFileSync(join(SOURCES, GLOSS_FILE), 'utf8'), moe.entries)
-    : null;
   const variantsCsv = readFileSync(variantsFile, 'utf8');
   const { variants, problems } = loadVariants(variantsCsv, moe.entries);
   const single = loadSingles(readFileSync(singlesFile, 'utf8'), moe.entries);
   verify(moe, gloss, [...problems, ...single.problems]);
-  const extended = options.includeExtended
-    ? (Object.keys(EXTENDED_SOURCES) as ExtendedSource[]).map((id): [ExtendedSource, ExtendedData] => [
-        id,
-        loadExtended(id, readFileSync(join(SOURCES, EXTENDED_SOURCES[id].file), 'utf8'), moe.entries),
-      ])
-    : [];
+  const others = (options.includeExtended ? CHHOETAIGI : []).map((id): [ExtendedSource, ExtendedData] => [
+    id,
+    loadExtended(id, readFileSync(join(SOURCES, EXTENDED_SOURCES[id].file), 'utf8'), moe.entries),
+  ]);
+  // 順序和 EXTENDED_SOURCES 相同：同一個寫法，教育部的學科術語排在擴充詞庫前面
+  const extended: [ExtendedSource, ExtendedData][] = [
+    ['moe-terms', loadTerms(termsBytes, moe.entries)],
+    ...others,
+  ];
 
   mkdirSync(options.outDir, { recursive: true });
   const database = join(options.outDir, 'taigi.sqlite');
   const terms = buildMandarinTerms(moe, gloss);
   const tables = writeDatabase(`${database}.tmp`, moe, gloss, terms, variants, extended, {
     moe: snapshot,
+    terms: termsSnapshot.version,
     glossCommit,
     variants: createHash('sha256').update(variantsCsv).digest('hex').slice(0, 12),
   });
@@ -346,23 +364,23 @@ export function build({
   const lexiconText = JSON.stringify(lexicon);
   writeFileSync(join(options.outDir, 'lexicon.json'), lexiconText);
   const extraFile = join(options.outDir, 'extended.tsv');
-  const extraText = options.includeExtended ? packExtended(buildExtended(extended)) : null;
+  writeFileSync(extraFile, packExtended(buildExtended(extended)));
+  // 俗寫候選只看教育部以外的詞庫：學科術語是教育部自己的寫法
   const candidateFile = join(options.outDir, 'variant-candidates.csv');
-  const candidates = findCandidates(extended, moe, gloss, variants);
-  if (extraText) {
-    writeFileSync(extraFile, extraText);
-    writeFileSync(candidateFile, writeCsv(candidates));
-  } else {
-    rmSync(extraFile, { force: true });
-    rmSync(candidateFile, { force: true });
-  }
+  const candidates = findCandidates(others, moe, gloss, variants);
+  if (options.includeExtended) writeFileSync(candidateFile, writeCsv(candidates));
+  else rmSync(candidateFile, { force: true });
   writeFileSync(join(options.outDir, 'hanzi-pinyin.json'), JSON.stringify(pinyin));
 
   const entries = [...moe.entries.values()];
   const readings = entries.flatMap((e) => e.readings);
   const report: BuildReport = {
     data_version: `moe@${snapshot.downloaded}`,
-    sources: { moe: snapshot.downloaded, ...(gloss ? { 'moe-gloss': glossCommit } : {}) },
+    sources: {
+      moe: snapshot.downloaded,
+      'moe-terms': termsSnapshot.version,
+      ...(gloss ? { 'moe-gloss': glossCommit } : {}),
+    },
     sheets: moe.sheetCounts,
     entry_types: tally(entries, (e) => e.type),
     entries_with_reading: entries.filter((e) => e.readings.length > 0).length,

@@ -69,11 +69,11 @@ export interface SearchQuery {
   scope: SearchScope;
   limit: number;
   offset: number;
-  /** 是否包含擴充詞庫；排在全部教育部詞條之後 */
+  /** 是否包含教育部以外的擴充詞庫；排在全部教育部詞條之後。教育部學科術語的對譯一律會查 */
   includeExtended: boolean;
 }
 
-/** 擴充詞庫的一筆；漢字與讀音都和某個教育部詞條相同時，moeEntryId 是那個詞條 */
+/** 學科術語或擴充詞庫的一筆；漢字與讀音都和某個教育部詞條相同時，moeEntryId 是那個詞條 */
 export interface ExtendedHit extends ExtEntry {
   moeEntryId: number | null;
 }
@@ -110,12 +110,14 @@ export interface SearchResult {
   surveyed: SurveyedWord[];
   /** 命中總數；讀取量達到上限、沒有全部核對時為 null */
   total: number | null;
-  /** total 之中，有幾筆是擴充詞庫的詞 */
+  /** total 之中，有幾筆是擴充詞庫（教育部以外）的詞 */
   extendedTotal: number;
   /** 第一筆擴充詞庫的詞排在第幾（從 0 起算），翻頁用 */
   extendedFrom: number;
   /** 查詢本身找不到、改用別的華語詞才找到時，是那些詞；否則是空的 */
   relaxed: string[];
+  /** 查詢本身只在釋義之類的地方找到，relaxed 是另外加找的說法，排在後面 */
+  partial: boolean;
 }
 
 export interface Meta {
@@ -134,7 +136,7 @@ export interface DictStore {
   findByHan(key: string, limit: number): Promise<{ same: Entry[]; variants: Entry[] }>;
   /** 任一讀音的鍵完全相同的詞條，至多 limit 個，一次往返。讀取列數：同上，詞條數改為讀音數。 */
   findByReading(by: 'tonal' | 'toneless', key: string, limit: number): Promise<Entry[]>;
-  /** 擴充詞庫裡查詢鍵完全相同的詞；建置時沒有納入則一律是空的。讀取列數：至多 61。 */
+  /** 學科術語與擴充詞庫裡查詢鍵完全相同的詞，學科術語在前。讀取列數：至多 61。 */
   findExtended(by: ExtendedKey, key: string): Promise<ExtendedHit[]>;
   /** 華語詞（對應華語或釋義裡的短語）完全相同的詞條；沒有時改用去掉「很」「了」的說法。讀取列數：至多 limit × 7。 */
   findByMandarin(term: string, limit: number): Promise<number[]>;

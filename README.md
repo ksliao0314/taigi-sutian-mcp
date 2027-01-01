@@ -123,6 +123,7 @@ npm run data:build
 |---|---|---|
 | 教育部《臺灣台語常用詞辭典》 | CC BY-ND 3.0 TW（創用 CC 姓名標示－禁止改作 3.0 臺灣） | 主資料，原文照錄 |
 | 教育部辭典舊版的「對應華語」（ChhoeTaigi 整理） | CC BY-ND 3.0 TW | 用華語找台語 |
+| 教育部學科術語臺灣台語對譯 | [教育部網站資料開放宣告](https://stti.moe.edu.tw/website-information-opening-announcement/?lang=sutgi)（可重製、改作，須註明出處） | 辭典沒收的學科術語怎麼說，標示「教育部學科術語對譯，不是辭典詞目」 |
 | iTaigi 華台對照典 | CC0 1.0 | 教育部沒收的詞，標示「非教育部用字」 |
 | 台華線頂對照典 | CC BY-SA 4.0 | 教育部沒收的詞，標示「非教育部用字」 |
 | 本專案的俗寫對照表（`data/variants/`） | CC BY-SA 4.0 | 找出借音字 |

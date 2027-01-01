@@ -2,19 +2,23 @@
  * 「用華語找台語」的索引：一個華語詞對到哪些詞條、先列哪一個（docs/02-data.md 第 4 節）。
  * 來源有三種：對應華語、官方「詞彙比較」工作表，以及官方釋義裡獨立成句的短語（「拍拚」的釋義就是「努力。」）。
  */
+import { LongestMatch } from '../../src/core/longest.ts';
 import { COMMON_DIALECTS, closeness, phrases, surveyTerms } from '../../src/core/mandarin.ts';
-import { searchText } from '../../src/core/text.ts';
+import { searchKey, searchText } from '../../src/core/text.ts';
 import type { GlossData } from '../adapters/chhoetaigi-moe.ts';
-import type { MoeData } from '../adapters/types.ts';
+import type { ExampleRow, MoeData } from '../adapters/types.ts';
+import { usedEntries } from './lexicon.ts';
+import { exampleUsage, mandarinWords, orderByUsage, USAGE } from './usage.ts';
 
 /**
  * gloss 對應華語；common、local 只在「詞彙比較」裡，半數以上、不到半數的腔調這樣說；def 官方釋義；
- * char 對應華語，但詞條是「單字不成詞者」（「累」luí 只出現在「連累」裡）
+ * char 對應華語，但詞條是「單字不成詞者」（「累」luí 只出現在「連累」裡）；
+ * usage 對應華語只是包含這個華語詞，但辭典例句多半用它來說（「小孩」→ 對應華語是「小孩子」的囡仔）
  */
-export type TermKind = 'gloss' | 'common' | 'def' | 'local' | 'char';
+export type TermKind = 'gloss' | 'common' | 'usage' | 'def' | 'local' | 'char';
 
 /** 排列的順序 */
-const RANK: Record<TermKind, number> = { gloss: 0, common: 0, def: 1, local: 2, char: 3 };
+const RANK: Record<TermKind, number> = { gloss: 0, common: 0, usage: 0, def: 1, local: 2, char: 3 };
 
 export interface MandarinTerm {
   key: string;
@@ -24,6 +28,8 @@ export interface MandarinTerm {
   kind: TermKind;
   /** 十個腔調裡有幾個這樣說 */
   dialects: number;
+  /** 這個華語詞的順序照例句調整過（不存進資料庫，給記憶體詞表用） */
+  moved?: boolean;
 }
 
 /** 一個華語詞與一個詞條的關係 */
@@ -35,8 +41,15 @@ interface Link {
   dialects: number;
 }
 
-/** 對應華語與通行的說法在前，再來是釋義的、少數腔調的，不成詞的單字最後；同一種之內，主詞目、常用、意思專一的先列 */
-export function buildMandarinTerms(moe: MoeData, gloss: GlossData | null): MandarinTerm[] {
+/**
+ * 對應華語與通行的說法在前，再來是釋義的、少數腔調的，不成詞的單字最後；同一種之內，主詞目、常用、意思專一的先列。
+ * 沒有調查過的華語詞，再看辭典例句實際用哪個詞條來說（usage.ts）。examples 可以只給一部分，供驗證時留下沒看過的句子。
+ */
+export function buildMandarinTerms(
+  moe: MoeData,
+  gloss: GlossData | null,
+  examples: readonly ExampleRow[] = moe.examples,
+): MandarinTerm[] {
   /** 華語詞 → 詞條 → 關係 */
   const found = new Map<string, Map<number, Link>>();
   const link = (key: string, entryId: number): Link => {
@@ -80,6 +93,7 @@ export function buildMandarinTerms(moe: MoeData, gloss: GlossData | null): Manda
     }
   }
 
+  const usage = exampleUsage(moe, found, examples);
   const out: MandarinTerm[] = [];
   for (const [key, entries] of found) {
     const ranked = [...entries].map(([entryId, known]) => {
@@ -96,9 +110,68 @@ export function buildMandarinTerms(moe: MoeData, gloss: GlossData | null): Manda
       (a, b) =>
         RANK[a.kind] - RANK[b.kind] || Number(b.main) - Number(a.main) || b.score - a.score || a.ord - b.ord,
     );
-    ranked.forEach(({ entryId, kind, dialects }, i) => {
-      out.push({ key, seq: i + 1, entryId, kind, dialects });
+    // 調查過的照腔調數（P44），不看例句：十個腔調的調查比幾個例句可靠
+    const used = [...entries.values()].some((known) => known.dialects > 0) ? undefined : usage.get(key);
+    const added = (used?.added ?? []).map((entryId) => {
+      const { ord = 0 } = moe.entries.get(entryId) ?? {};
+      return { entryId, kind: 'usage' as const, dialects: 0, main: true, ord, score: 0 };
+    });
+    const same = (entryId: number) => searchKey(moe.entries.get(entryId)?.han ?? '') === key;
+    const ordered = used
+      ? orderByUsage(
+          [...ranked, ...added],
+          used.counts,
+          (row) => 2 * RANK[row.kind] + Number(!row.main),
+          (row) => (same(row.entryId) ? USAGE.least.same : USAGE.least.other),
+        )
+      : ranked;
+    const moved = ordered.some((row, i) => row !== ranked[i]);
+    ordered.forEach(({ entryId, kind, dialects }, i) => {
+      out.push({ key, seq: i + 1, entryId, kind, dialects, ...(moved && { moved }) });
     });
   }
   return out;
+}
+
+/** [第一名就是例句用的詞條, 共幾次] */
+export type UsageScore = [hits: number, times: number];
+
+/**
+ * 考卷：例句分兩半，一半拿來統計，另一半看「查這個華語詞，第一名是不是那一句用的詞條」，兩半輪流（docs/12-optimization.md）。
+ * 詞條自己名下的例句不考。plain 是不看例句時的成績，learned 是看了另一半例句之後的。
+ */
+export function usageExam(moe: MoeData, gloss: GlossData | null): { plain: UsageScore; learned: UsageScore } {
+  const lists = (terms: readonly MandarinTerm[]) => {
+    const byTerm = new Map<string, number[]>();
+    for (const { key, entryId } of terms) {
+      const list = byTerm.get(key) ?? [];
+      byTerm.set(key, list);
+      list.push(entryId);
+    }
+    return byTerm;
+  };
+  const plain = lists(buildMandarinTerms(moe, gloss, []));
+  const known = new LongestMatch(plain);
+  const score = { times: 0, plain: 0, learned: 0 };
+  for (const half of [0, 1]) {
+    const learned = lists(
+      buildMandarinTerms(
+        moe,
+        gloss,
+        moe.examples.filter((_, i) => i % 2 === half),
+      ),
+    );
+    const unseen = moe.examples.filter((_, i) => i % 2 !== half);
+    for (const [example, used] of usedEntries(moe, unseen)) {
+      for (const term of mandarinWords(example.mandarin, known)) {
+        const before = plain.get(term) ?? [];
+        const after = learned.get(term) ?? before;
+        if (before.includes(example.entryId) || after.includes(example.entryId)) continue;
+        score.times++;
+        score.plain += Number(used.has(before[0] ?? 0));
+        score.learned += Number(used.has(after[0] ?? 0));
+      }
+    }
+  }
+  return { plain: [score.plain, score.times], learned: [score.learned, score.times] };
 }

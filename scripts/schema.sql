@@ -117,13 +117,14 @@ CREATE TABLE gram_common (
 
 -- 華語詞 → 詞條，供「用華語找台語」。只存查詢鍵，回傳的文字一律取原文。
 -- kind：gloss 對應華語、common 與 local 是「詞彙比較」工作表裡半數以上、不到半數腔調的說法、
--- def 釋義裡獨立成句的短語、char 對應華語但詞條是「單字不成詞者」。
+-- def 釋義裡獨立成句的短語、char 對應華語但詞條是「單字不成詞者」、
+-- usage 對應華語只是包含這個華語詞，但辭典例句多半用它來說（scripts/lib/usage.ts）。
 -- seq 是同一個華語詞之下的順序。
 CREATE TABLE mandarin_term (
   term_key      TEXT NOT NULL,
   seq           INTEGER NOT NULL,
   entry_id      INTEGER NOT NULL REFERENCES entry(id),
-  kind          TEXT NOT NULL CHECK (kind IN ('gloss', 'common', 'def', 'local', 'char')),
+  kind          TEXT NOT NULL CHECK (kind IN ('gloss', 'common', 'usage', 'def', 'local', 'char')),
   dialects      INTEGER NOT NULL, -- 「詞彙比較」的十個腔調裡有幾個這樣說，沒有調查到是 0
   PRIMARY KEY (term_key, seq)
 ) WITHOUT ROWID;
@@ -148,8 +149,9 @@ CREATE TABLE dialect_word (
   PRIMARY KEY (term_key, seq)
 ) WITHOUT ROWID;
 
--- 擴充詞庫：非教育部用字。每列一個讀音；readings 是同一筆資料的全部讀音（JSON 字串陣列）。
--- 只收 docs/02-data.md 第 5 節的條件都符合的列。
+-- 辭典以外的詞，每列一個讀音；readings 是同一筆資料的全部讀音（JSON 字串陣列）。
+-- 來源是教育部學科術語（moe-terms，教育部的對譯，但不是辭典詞目）與擴充詞庫（iTaigi、台華線頂，非教育部用字），
+-- 用 source_id 分開。只收 docs/02-data.md 第 5、6 節的條件都符合的。gloss 是來源附的華語解釋，只有學科術語有。
 CREATE TABLE ext_entry (
   id            INTEGER PRIMARY KEY,
   source_id     TEXT NOT NULL REFERENCES source(id),
@@ -162,6 +164,7 @@ CREATE TABLE ext_entry (
   key_toneless  TEXT NOT NULL,
   mandarin      TEXT,
   mandarin_key  TEXT,
+  gloss         TEXT,
   moe_entry_id  INTEGER REFERENCES entry(id)
 );
 CREATE INDEX ext_han ON ext_entry(han_key);

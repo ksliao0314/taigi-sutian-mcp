@@ -1,5 +1,6 @@
 /**
- * 擴充詞庫：iTaigi 華台對照典、台華線頂對照典（ChhoeTaigi 整理）。都不是教育部用字。
+ * 辭典以外的詞：教育部學科術語對譯（scripts/adapters/moe-terms.ts），與擴充詞庫 iTaigi 華台對照典、
+ * 台華線頂對照典（ChhoeTaigi 整理）。後兩個都不是教育部用字。這裡是各來源的資料，和讀擴充詞庫的程式。
  * 過濾規則見 docs/02-data.md 第 5 節。文字一律保留原文，不合格的整列不收，不做修補。
  * iTaigi 的 DataProvidedBy 欄是貢獻者的名字，這裡不讀取，所以不會進資料庫。
  */
@@ -8,13 +9,23 @@ import { keyTonal, keyToneless, parseWord } from '../../src/core/tl.ts';
 import { readCsv } from '../lib/csv.ts';
 import type { EntryRow } from './types.ts';
 
+/** 順序就是同一個寫法兩個來源都有時留誰的：教育部的學科術語在前 */
 export const EXTENDED_SOURCES = {
+  'moe-terms': {
+    file: 'moe-terms/ttg_20241219.ods',
+    name: '教育部學科術語臺灣台語對譯',
+    license: '教育部網站資料開放宣告',
+    licenseUrl: 'https://stti.moe.edu.tw/website-information-opening-announcement/?lang=sutgi',
+    upstream: 'https://stti.moe.edu.tw/',
+    isMoe: true,
+  },
   itaigi: {
     file: 'chhoetaigi/ChhoeTaigiDatabase/ChhoeTaigi_iTaigiHoataiTuichiautian.csv',
     name: 'iTaigi 華台對照典（ChhoeTaigi 整理）',
     license: 'CC0 1.0',
     licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
     upstream: 'https://itaigi.tw/',
+    isMoe: false,
   },
   taihoa: {
     file: 'chhoetaigi/ChhoeTaigiDatabase/ChhoeTaigi_TaihoaSoanntengTuichiautian.csv',
@@ -22,9 +33,12 @@ export const EXTENDED_SOURCES = {
     license: 'CC BY-SA 4.0',
     licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
     upstream: 'http://ip194097.ntcu.edu.tw/ungian/soannteng/chil/Taihoa.asp',
+    isMoe: false,
   },
 } as const;
 export type ExtendedSource = keyof typeof EXTENDED_SOURCES;
+/** ChhoeTaigi 整理的擴充詞庫，要先下載才有 */
+export type ChhoeTaigiSource = Exclude<ExtendedSource, 'moe-terms'>;
 
 export interface ExtendedRow {
   sourceId: ExtendedSource;
@@ -33,6 +47,10 @@ export interface ExtendedRow {
   /** 第一個是主要讀音，其餘是同一列並列的其他講法 */
   readings: { tl: string; keyTonal: string; keyToneless: string }[];
   mandarin: string | null;
+  /** 對應華語的查詢鍵和原文不同時才有：學科術語後面括號裡的符號不算 */
+  mandarinKey?: string;
+  /** 來源附的華語解釋，原文。只有學科術語有 */
+  gloss?: string | null;
   /** 漢字與讀音都和這個教育部詞條相同 */
   moeEntryId: number | null;
 }
@@ -65,7 +83,7 @@ function parseReadings(unicode: string, numbered: string): ExtendedRow['readings
 }
 
 export function loadExtended(
-  sourceId: ExtendedSource,
+  sourceId: ChhoeTaigiSource,
   csv: string,
   moe: ReadonlyMap<number, EntryRow>,
 ): ExtendedData {

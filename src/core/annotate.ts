@@ -1,4 +1,4 @@
-/** 漢字標音：用教育部詞目做最長優先分詞，再查讀音。規格：docs/05-tools.md 第 5 節。 */
+/** 漢字標音：用教育部詞目分詞，再查讀音。規格：docs/05-tools.md 第 5 節。 */
 import { neighbour } from './borrowed.ts';
 import type { Lexicon } from './lexicon.ts';
 import type { LongestMatch } from './longest.ts';
@@ -33,6 +33,126 @@ export function splitWords(
   return segments;
 }
 
+/**
+ * 標音用的分詞：取詞數最少的分法；詞數一樣多時，取各詞常用度相乘最大的。
+ * 最長優先會把「有機會」切成「有機＋會」，這裡切成「有＋機會」。frequency 是詞目在辭典例句裡出現幾次。
+ */
+export function splitFewest(
+  chars: readonly string[],
+  headwords: LongestMatch,
+  known: (key: string) => boolean,
+  frequency: (key: string) => number,
+): Segment[] {
+  const folded = chars.map(searchText);
+  const size = chars.length;
+  // 從後面往前算：從這個位置到結尾最少幾個詞、常用度的對數和、這個位置的詞到哪裡
+  const words = new Uint32Array(size + 1);
+  const weight = new Float64Array(size + 1);
+  const next = new Uint32Array(size + 1);
+  const keys = new Array<string | null | undefined>(size);
+  for (let from = size - 1; from >= 0; from--) {
+    let found = false;
+    for (const length of headwords.lengths(folded, from)) {
+      const key = folded.slice(from, from + length).join('');
+      if (!hasHan(key) || !known(key)) continue;
+      const to = from + length;
+      const count = (words[to] ?? 0) + 1;
+      const sum = (weight[to] ?? 0) + Math.log(frequency(key) + 0.5);
+      if (found && (count > (words[from] ?? 0) || (count === words[from] && sum <= (weight[from] ?? 0)))) {
+        continue;
+      }
+      found = true;
+      words[from] = count;
+      weight[from] = sum;
+      next[from] = to;
+      keys[from] = key;
+    }
+    if (found) continue;
+    // 查不到的漢字自己算一個詞；其他文字不算
+    const han = /[\p{Script=Han}\p{Co}]/u.test(chars[from] ?? '');
+    words[from] = (words[from + 1] ?? 0) + Number(han);
+    weight[from] = (weight[from + 1] ?? 0) + (han ? Math.log(0.5) : 0);
+    next[from] = from + 1;
+    keys[from] = han ? null : undefined;
+  }
+  const segments: Segment[] = [];
+  for (let from = 0; from < size; from = next[from] ?? size) {
+    const key = keys[from];
+    if (key !== undefined) segments.push({ from, to: next[from] ?? size, key });
+  }
+  return segments;
+}
+
+/**
+ * 逐字唸的數字（年份、電話、編號）用的讀音，都是辭典收的：「一一三專線」it it sam，「空」khòng 是「數字零」。
+ * 「一八三九年」不唸 tsi̍t peh sann káu。
+ */
+const DIGITS: Readonly<Record<string, string>> = {
+  一: 'it',
+  二: 'jī',
+  三: 'sam',
+  四: 'sù',
+  五: 'ngóo',
+  六: 'lio̍k',
+  七: 'tshit',
+  八: 'pat',
+  九: 'kiú',
+  空: 'khòng',
+  零: 'lîng',
+};
+/** 幾個數字連著寫才算逐字唸。兩個的多半是口語的約數（三四个） */
+const DIGIT_RUN = 3;
+/** 數字中間可以夾的零：辭典沒有收，不標音 */
+const ZERO = /^[〇○]$/u;
+
+/**
+ * 逐字唸的數字：連著寫的數字（夾在中間的 〇、○ 也算）至少 DIGIT_RUN 個時，整串拆成單字，各取數字的讀音。
+ * 整串本身是詞目（五四三）、或有詞跨到數字外面（一四界）時不拆。裡面剛好有詞目的照拆：「二空三八年」的「三八」。
+ */
+function spellDigits(
+  chars: readonly string[],
+  folded: readonly string[],
+  segments: readonly Segment[],
+): { segments: readonly Segment[]; spelled: ReadonlySet<Segment> } {
+  const spelled = new Set<Segment>();
+  const isDigit = (at: number) => (folded[at] ?? '') in DIGITS || ZERO.test(chars[at] ?? '');
+  const out: Segment[] = [];
+  let next = 0;
+  for (let from = 0; from < chars.length; ) {
+    let to = from;
+    while (to < chars.length && isDigit(to)) to++;
+    if (to - from < DIGIT_RUN) {
+      from = Math.max(to, from + 1);
+      continue;
+    }
+    while (next < segments.length && (segments[next] as Segment).to <= from)
+      out.push(segments[next++] as Segment);
+    let end = next;
+    while (end < segments.length && (segments[end] as Segment).from < to) end++;
+    const inside = segments.slice(next, end);
+    const whole = inside.length === 1 && inside[0]?.from === from && inside[0]?.to === to;
+    const crossing = inside.some((segment) => segment.from < from || segment.to > to);
+    if (whole || crossing) {
+      out.push(...inside);
+    } else {
+      for (let at = from; at < to; at++) {
+        const key = folded[at] ?? '';
+        if (key in DIGITS) {
+          const segment = { from: at, to: at + 1, key };
+          spelled.add(segment);
+          out.push(segment);
+        } else if (chars[at] === '〇') {
+          out.push({ from: at, to: at + 1, key: null });
+        }
+      }
+    }
+    next = end;
+    from = to;
+  }
+  out.push(...segments.slice(next));
+  return { segments: out, spelled };
+}
+
 export interface WordReading {
   entryId: number;
   tl: string;
@@ -63,13 +183,26 @@ export interface Annotation {
 export function annotateHan(lexicon: Lexicon, text: string): Annotation {
   const unknown = new Set<string>();
   const known = (key: string) => lexicon.readingsOf(key).length > 0;
+  const frequency = (key: string) =>
+    lexicon.byHan(key).reduce((most, owner) => Math.max(most, lexicon.frequency(owner)), 0);
   const lines = text.split(/\r\n|\r|\n/).map((line) => {
     const chars = [...line];
     const folded = chars.map(searchText);
-    return splitWords(chars, lexicon.scan.headword, known).map(({ from, to, key }) => {
+    const { segments, spelled } = spellDigits(
+      chars,
+      folded,
+      splitFewest(chars, lexicon.scan.headword, known, frequency),
+    );
+    return segments.map((segment) => {
+      const { from, to, key } = segment;
       const han = chars.slice(from, to).join('');
       const beside = { before: neighbour(folded, from - 1), after: neighbour(folded, to) };
-      const [reading, ...others] = key === null ? [] : lexicon.readingsOf(key, beside);
+      const readings = key === null ? [] : lexicon.readingsOf(key, beside);
+      if (key !== null && spelled.has(segment)) {
+        const spoken = readings.findIndex((r) => r.tl === DIGITS[key]);
+        if (spoken > 0) readings.unshift(...readings.splice(spoken, 1));
+      }
+      const [reading, ...others] = readings;
       if (!reading) {
         unknown.add(han);
         return han;

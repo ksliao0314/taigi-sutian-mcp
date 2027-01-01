@@ -32,6 +32,8 @@ export interface Report {
   idle: number;
   /** 最大的一次檢查：字數、毫秒數 */
   largest: { chars: number; ms: number };
+  /** 讀音表裡的每個字都檢查過之後，一共佔幾 MB：留到下一次呼叫的快取這時候最大 */
+  full: number;
 }
 
 const CALLS: [name: string, tool: string, args: Record<string, unknown>][] = [
@@ -54,10 +56,14 @@ const LARGEST_CHARS = 290_000;
 const MB = 1e6;
 async function heap(): Promise<number> {
   if (!globalThis.gc) throw new Error('要加 --expose-gc 執行：npm run measure');
-  // 等上一次呼叫完全收尾，它用過的詞表才回收得掉
-  await new Promise((done) => setTimeout(done, 20));
-  globalThis.gc();
-  return process.memoryUsage().heapUsed / MB;
+  // 等上一次呼叫完全收尾，它用過的詞表才回收得掉；型別陣列的內容要再回收一次才釋放
+  for (let i = 0; i < 2; i++) {
+    await new Promise((done) => setTimeout(done, 20));
+    globalThis.gc();
+  }
+  // 距離表是型別陣列，內容放在 JavaScript 的堆積外面，要另外加
+  const { heapUsed, arrayBuffers } = process.memoryUsage();
+  return (heapUsed + arrayBuffers) / MB;
 }
 
 async function measure(dir: string): Promise<Report> {
@@ -116,8 +122,23 @@ async function measure(dir: string): Promise<Report> {
   const line = '伊講這馬欲去佗位食飯，我想講按呢母湯，咱閣參詳一下較好勢\n';
   const text = line.repeat(Math.floor(LARGEST_CHARS / line.length));
   const ms = await timed('taigi_check_text', { text, mode: 'taigi', min_confidence: 'low' });
+  await timed('taigi_check_text', { text: everyChar(pinyinText), mode: 'taigi', min_confidence: 'low' });
+  const full = await heap();
   await client.close();
-  return { files, calls, idle, largest: { chars: text.length, ms } };
+  return { files, calls, idle, largest: { chars: text.length, ms }, full };
+}
+
+/** 讀音表裡的每一個字，十二個一行，換三種排法讓前後的字不同 */
+function everyChar(pinyinText: string): string {
+  const groups = JSON.parse(pinyinText) as Record<string, string>[];
+  const chars = [...new Set(groups.flatMap((group) => Object.values(group).flatMap((list) => [...list])))];
+  const lines: string[] = [];
+  for (const step of [1, 7, 131]) {
+    for (let i = 0; i < chars.length; i += 12) {
+      lines.push(Array.from({ length: 12 }, (_, k) => chars[((i + k) * step) % chars.length]).join(''));
+    }
+  }
+  return lines.join('\n');
 }
 
 const NAMES = { lexicon: '詞表', extended: '擴充詞庫' };
@@ -135,4 +156,5 @@ if (process.argv.includes('--json')) {
     `資料檔的文字 ${report.files.toFixed(0)} MB；各種呼叫都做過之後共 ${report.idle.toFixed(0)} MB`,
   );
   console.log(`最大的一次檢查（${report.largest.chars} 字）${report.largest.ms.toFixed(0)} 毫秒`);
+  console.log(`讀音表的每個字都檢查過之後共 ${report.full.toFixed(0)} MB`);
 }

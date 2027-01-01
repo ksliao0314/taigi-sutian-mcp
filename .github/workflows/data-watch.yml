@@ -1,4 +1,4 @@
-# 每月比對一次教育部官方辭典檔（scripts/check-moe.ts）。內容有變動就開 issue，版本庫更新後自動關閉。
+# 每月比對一次教育部官方辭典檔，並看學科術語彙整檔有沒有換版（scripts/check-moe.ts）。有變動就開 issue，版本庫更新後自動關閉。
 # 只通知，不自動更新：更新要重跑全部測試、換資料庫、重新部署（docs/10-deploy.md）。
 name: data-watch
 
@@ -46,4 +46,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
           OUTCOME: ${{ steps.compare.outputs.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: ./scripts/report-issue.sh 資料更新 '教育部辭典資料有更新' result.txt
+        run: ./scripts/report-issue.sh 資料更新 '教育部資料有更新' result.txt

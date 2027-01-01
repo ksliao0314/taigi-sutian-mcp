@@ -90,8 +90,11 @@ const BORROWED_COST = 2;
 const MAX_HITS = 3;
 /** 一次最多比對幾個不同的片段 */
 const MAX_FRAGMENTS = 20000;
-/** 一個字的距離表約 16 KB，超過這個數量就清掉重算 */
-const MAX_TABLES = 500;
+/**
+ * 有幾個讀音的字，距離表約 7 KB（只有一個讀音的字共用 Matcher 留著的那一份，不另外佔），超過這個數量就清掉重算。
+ * 一份半小時的字幕約有 1,200 個不同的字；上限太小會一直清掉重算
+ */
+const MAX_TABLES = 1400;
 
 /** 一次檢查用一個；快取不留到下一次 */
 export class SingleRuns {
@@ -194,8 +197,7 @@ export class SingleRuns {
       const { hanzi, matcher } = this.#context;
       // 這裡的字多半本來就是正字，不把 ㄣ、ㄥ 讀成 ng：「紅毛城」的「毛城」會變成「眠床」
       const readings = [...hanzi.read(char, false), ...this.#context.usualReadings(char)];
-      const [first, ...others] = readings.map((reading) => matcher.table(reading));
-      table = first ? first.map((d, i) => others.reduce((min, o) => Math.min(min, o[i] ?? min), d)) : null;
+      table = matcher.table(readings);
       if (this.#tables.size >= this.#limits.tables) this.#tables.clear();
       this.#tables.set(char, table);
     }

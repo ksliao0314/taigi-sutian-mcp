@@ -1,6 +1,6 @@
 /**
- * 擴充詞庫（iTaigi、台華線頂）的記憶體詞表，只供以音找字使用。都不是教育部用字，
- * 所以和教育部詞表分開存放、分開比對。內容由 scripts/lib/lexicon.ts 產生。
+ * 辭典以外的詞的記憶體詞表，只供以音找字使用：教育部學科術語的對譯，和擴充詞庫（iTaigi、台華線頂，
+ * 不是教育部用字）。都不是辭典詞目，所以和教育部詞表分開存放、分開比對。內容由 scripts/lib/lexicon.ts 產生。
  */
 import { Matcher, type Word } from './match.ts';
 import type { Reading } from './reading.ts';
@@ -23,12 +23,14 @@ export interface ExtendedFile {
   entries: RawExtended[];
 }
 
-/** 擴充詞庫的一個詞。沒有教育部的詞目編號，也沒有文白註記 */
+/** 學科術語或擴充詞庫的一個詞。沒有教育部的詞目編號，也沒有文白註記 */
 export interface ExtEntry {
   id: null;
   han: string;
   readings: Reading[];
   mandarin: string[];
+  /** 來源附的華語解釋，原文；只有從資料庫讀的學科術語有 */
+  gloss?: string | null;
   sourceId: string;
 }
 

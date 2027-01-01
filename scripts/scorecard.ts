@@ -13,8 +13,9 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { PinyinFile } from '../src/core/hanzi.ts';
 import type { LexiconFile } from '../src/core/lexicon.ts';
-import { build } from './build-data.ts';
+import { build, loadDictionary } from './build-data.ts';
 import { type Failure, type Material, REASONS, type Reason, Scorecard } from './lib/scorecard.ts';
+import { usageExam } from './lib/terms.ts';
 
 const OUT = 'build/scorecard';
 const BASELINE = 'tests/golden/scorecard.json';
@@ -51,7 +52,7 @@ function load(): Material {
     dialects: counts('SELECT entry_id AS id, max(dialects) AS n FROM mandarin_term GROUP BY entry_id'),
     examples: counts('SELECT entry_id AS id, count(*) AS n FROM example GROUP BY entry_id'),
     extended: counts(
-      'SELECT moe_entry_id AS id, count(DISTINCT source_id) AS n FROM ext_entry WHERE moe_entry_id IS NOT NULL GROUP BY moe_entry_id',
+      "SELECT moe_entry_id AS id, count(DISTINCT source_id) AS n FROM ext_entry WHERE moe_entry_id IS NOT NULL AND source_id != 'moe-terms' GROUP BY moe_entry_id",
     ),
   };
   db.close();
@@ -69,6 +70,8 @@ function measure() {
   const { failures: missed, ...leaveOneOut } = card.leaveOneOut();
   failures.逐列拿掉 = missed;
   const total = [0, 1, 2, 3].map((k) => banks.reduce((sum, [, bank]) => sum + (bank.single[k] ?? 0), 0));
+  const { moe, gloss } = loadDictionary();
+  const search = usageExam(moe, gloss);
   return {
     scores: {
       調校用: {
@@ -79,6 +82,7 @@ function measure() {
       },
       驗收用: card.unseen(),
       防護用: card.guard(),
+      用華語找台語: { 不看例句: search.plain, 看另一半例句: search.learned },
     },
     timing: card.timing(),
     failures,
@@ -95,7 +99,7 @@ const checks = ([correct = 0, different = 0, silent = 0]: readonly number[]) =>
   `建議正確 ${rate(correct, correct + different + silent)}　建議不同 ${different}　沒標出來 ${silent}`;
 
 function print({ scores, timing }: ReturnType<typeof measure>): void {
-  const { 調校用: tuning, 驗收用: unseen, 防護用: guard } = scores;
+  const { 調校用: tuning, 驗收用: unseen, 防護用: guard, 用華語找台語: search } = scores;
   const row = (title: string, text: string) => console.log(`  ${title}：${text}`);
   console.log('\n調校用');
   row('★ 三個題庫合計，單一詞、沒有提示', tops(tuning.三個題庫合計));
@@ -127,9 +131,14 @@ function print({ scores, timing }: ReturnType<typeof measure>): void {
     const { high, medium, low } = guard[key as keyof typeof counts];
     row(title, `high ${high}　medium ${medium}　low ${low}`);
   }
+  console.log('\n用華語找台語（辭典例句一半統計、另一半考，兩半輪流）');
+  const [times = 1] = search.看另一半例句.slice(1);
+  row('★ 第一名就是那一句用的詞條', `${rate(search.看另一半例句[0], times)}　共 ${times} 次`);
+  row('不看例句時', rate(search.不看例句[0], times));
   console.log('\n時間（毫秒，只比較前後）');
   row('以音找字', String(timing.sound));
   row('整段檢查', String(timing.check));
+  row('固定的一段運算（這台機器現在多快）', String(timing.machine));
 }
 
 function printFailures(failures: Record<string, Failure[]>): void {
@@ -180,6 +189,12 @@ interface Baseline {
 }
 type Timing = ReturnType<Scorecard['timing']>;
 
+/** 時間是開始前的百分之幾。開始前也量了機器快慢（machine）的話，先把這台機器現在比當時快或慢換算掉 */
+function percent(now: Timing, start: Partial<Timing>, key: 'sound' | 'check'): number {
+  const speed = start.machine && now.machine ? start.machine / now.machine : 1;
+  return Math.round((100 * now[key] * speed) / (start[key] ?? now[key]));
+}
+
 /** 照 docs/12-optimization.md 第 5 節，不收的理由；沒有理由就可以收（完整的測試另外跑） */
 function objections(
   { scores, timing }: ReturnType<typeof measure>,
@@ -189,7 +204,14 @@ function objections(
   const { 調校用: tuning, 驗收用: unseen, 防護用: guard } = scores;
   const gainA = (tuning.三個題庫合計[0] ?? 0) - (old.調校用.三個題庫合計[0] ?? 0);
   const gainB = tuning.逐列拿掉.fixed[0] - old.調校用.逐列拿掉.fixed[0];
-  if (Math.max(gainA, gainB) < 2) out.push(`主要指標沒有進步到 2 題（以音找字 ${gainA}、整段檢查 ${gainB}）`);
+  const [found, times] = scores.用華語找台語.看另一半例句;
+  const gainC = (100 * (found - old.用華語找台語.看另一半例句[0])) / times;
+  if (Math.max(gainA, gainB) < 2 && gainC < 1) {
+    out.push(
+      `主要指標沒有進步（以音找字 ${gainA} 題、整段檢查 ${gainB} 列，要 2；用華語找台語 ${gainC.toFixed(1)} 個百分點，要 1）`,
+    );
+  }
+  if (gainC < -0.5) out.push(`用華語找台語退步 ${(-gainC).toFixed(1)} 個百分點`);
 
   /** 每一項退步超過 allowed 題的。ranks、outcomes 是逐題的紀錄，不是指標 */
   const worse = function* (before: Json, after: Json, allowed: number, path: string): Generator<string> {
@@ -225,8 +247,8 @@ function objections(
     }
   }
   for (const key of ['sound', 'check'] as const) {
-    const percent = Math.round((100 * timing[key]) / start.timing[key]);
-    if (percent > 120) out.push(`${key} 的時間是開始前的 ${percent}%，上限 120%`);
+    const share = percent(timing, start.timing, key);
+    if (share > 120) out.push(`${key} 的時間是開始前的 ${share}%，上限 120%`);
   }
   return out;
 }
@@ -251,8 +273,9 @@ function main(args: readonly string[]): void {
     const list = [...changes(old.scores as unknown as Json, scores as unknown as Json)];
     console.log(`\n和基線比較：${list.length > 0 ? `${list.length} 項不同` : '完全相同'}`);
     for (const line of list) console.log(`  ${line}`);
-    const ratio = (key: keyof Timing) => `${Math.round((100 * timing[key]) / old.start.timing[key])}%`;
-    console.log(`時間是這一輪開始前的：以音找字 ${ratio('sound')}、整段檢查 ${ratio('check')}`);
+    const ratio = (key: 'sound' | 'check') => `${percent(timing, old.start.timing, key)}%`;
+    const adjusted = old.start.timing.machine ? '（已依這台機器當下的快慢換算）' : '';
+    console.log(`時間是這一輪開始前的：以音找字 ${ratio('sound')}、整段檢查 ${ratio('check')}${adjusted}`);
     const against = objections(result, old);
     console.log(
       against.length > 0 ? `不收：\n  ${against.join('\n  ')}` : '成績單這一關可以收，接著跑完整的測試',

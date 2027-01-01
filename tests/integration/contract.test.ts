@@ -232,7 +232,7 @@ describe.each(CALLS)('%s %j', (name, args) => {
     const checked = await fromJsonSchema(schema as JsonSchemaType)['~standard'].validate(data);
     expect(checked.issues).toBeUndefined();
 
-    expect(data.meta.data_version).toBe('moe@2026-12-30');
+    expect(data.meta.data_version).toBe('moe@2027-01-01');
     // 前面可以有這次回傳要注意的事，著作權聲明一定要在
     expect(data.meta.notice.endsWith(NOTICE)).toBe(true);
     expect(typeof data.meta.truncated).toBe('boolean');
@@ -244,7 +244,16 @@ describe.each(CALLS)('%s %j', (name, args) => {
     const proposed = findings.flatMap((f: any) => f.suggestions.flatMap((s: any) => s.entries));
     for (const entry of [...results, ...suggestions, ...candidates, ...segments, ...proposed]) {
       const { name: source, license, url } = entry.source;
-      if (entry.is_moe) {
+      if (entry.is_moe && entry.id === null) {
+        // 教育部學科術語的對譯：教育部的寫法，但不是辭典詞目
+        expect(entry.source).toEqual({
+          name: '教育部學科術語臺灣台語對譯',
+          license: '教育部網站資料開放宣告',
+          url: 'https://stti.moe.edu.tw/',
+        });
+        expect(entry.type).toBe('教育部學科術語對譯，不是辭典詞目');
+        expect(text).toContain('學科術語的對譯出自教育部，但不是辭典的詞目');
+      } else if (entry.is_moe) {
         expect(entry.source).toEqual({
           name: '教育部《臺灣台語常用詞辭典》',
           license: 'CC BY-ND 3.0 TW',

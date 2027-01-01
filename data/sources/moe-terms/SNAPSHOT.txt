@@ -1,0 +1,8 @@
+file          ttg_20241219.ods
+url           https://stti.moe.edu.tw/.galleries/file-download/ttg_20241219.ods
+page          https://stti.moe.edu.tw/file-download/newsData/?lang=sutgi
+downloaded    2027-01-01
+version       2024-12-19
+last-modified Thu, 19 Dec 2024 09:18:57 GMT
+bytes         704258
+sha256        e5f996f374ba5e0ad2462f6d03534eb9df06e79b906116c6d84893c26d19a3ba

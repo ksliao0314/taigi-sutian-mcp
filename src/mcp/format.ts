@@ -86,8 +86,12 @@ export function formatBrief(e: EntryBrief, extra: string[] = []): string {
 export function formatFooter(meta: EntryMeta, entries: readonly EntryBrief[]): string {
   const source = meta.mandarin_source;
   const lines = [NOTICE];
-  if (source && entries.some((e) => e.is_moe && e.mandarin.length > 0)) {
+  // 學科術語（沒有詞目編號）的對應華語就是那個術語，出自它自己的來源
+  if (source && entries.some((e) => e.id !== null && e.is_moe && e.mandarin.length > 0)) {
     lines.unshift(`「對應華語」不在官方現行檔內，取自${source.name}（${source.license}）${source.url}`);
+  }
+  if (entries.some((e) => e.id === null && e.is_moe)) {
+    lines.push('學科術語的對譯出自教育部，但不是辭典的詞目，引用時請寫明各筆標示的出處。');
   }
   if (entries.some((e) => !e.is_moe)) lines.push('擴充詞庫的內容不屬於教育部，請依各筆標示的授權使用。');
   return lines.join('\n');

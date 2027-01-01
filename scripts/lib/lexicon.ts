@@ -11,7 +11,7 @@ import { MAX_CHARS, MIN_CHARS, SingleRuns } from '../../src/core/singles.ts';
 import { searchKey, searchText } from '../../src/core/text.ts';
 import { keyTonal, parseWord } from '../../src/core/tl.ts';
 import type { GlossData } from '../adapters/chhoetaigi-moe.ts';
-import type { ExtendedData, ExtendedSource } from '../adapters/extended.ts';
+import { EXTENDED_SOURCES, type ExtendedData, type ExtendedSource } from '../adapters/extended.ts';
 import type { ExampleRow, MoeData } from '../adapters/types.ts';
 import { TYPE_RANK } from '../adapters/types.ts';
 import type { SingleRow, VariantRow } from '../adapters/variants.ts';
@@ -67,6 +67,7 @@ export function buildLexicon(
     survey: terms
       .filter((t) => t.kind === 'gloss' && t.dialects > 0)
       .map((t) => [t.key, t.entryId, t.dialects]),
+    usage: usageOrder(terms),
     syllables: [...syllables.keys()],
     types: Object.keys(TYPE_RANK),
     entries,
@@ -91,6 +92,16 @@ export function buildLexicon(
   file.singles = singleWords(file, pinyin, moe.examples);
   file.borrowed = borrowedChars(file, pinyin, moe.examples);
   return file;
+}
+
+/** 順序照例句調整過的華語詞：對應華語的詞條（含例句補進來的）依序列出，其他的華語詞記憶體裡自己排 */
+export function usageOrder(terms: readonly MandarinTerm[]): LexiconFile['usage'] {
+  const order = new Map<string, number[]>();
+  for (const { key, entryId, kind, moved } of terms) {
+    if (!moved || (kind !== 'gloss' && kind !== 'usage' && kind !== 'char')) continue;
+    order.set(key, [...(order.get(key) ?? []), entryId]);
+  }
+  return [...order].sort(([a], [b]) => (a < b ? -1 : 1));
 }
 
 /**
@@ -219,6 +230,7 @@ interface Choice {
 
 /** 例句裡的一個詞，和它在這一句裡實際唸的讀音 */
 interface Heard {
+  example: ExampleRow;
   key: string;
   /** 前後的字 */
   before: string;
@@ -239,7 +251,8 @@ function* heardWords(moe: MoeData, examples: readonly ExampleRow[]): Generator<H
     readings.set(key, all);
   }
   const headwords = new LongestMatch(readings);
-  for (const { han, tl } of examples) {
+  for (const example of examples) {
+    const { han, tl } = example;
     const spoken = tl
       .split(/[\s\p{P}]+/u)
       .filter(Boolean)
@@ -259,9 +272,34 @@ function* heardWords(moe: MoeData, examples: readonly ExampleRow[]): Generator<H
       const choices = readings.get(key) ?? [];
       const chosen = choices.findIndex((r) => r.key === heard);
       if (chosen < 0) continue;
-      yield { key, before: neighbour(chars, from - 1), after: neighbour(chars, to), choices, chosen };
+      yield {
+        example,
+        key,
+        before: neighbour(chars, from - 1),
+        after: neighbour(chars, to),
+        choices,
+        chosen,
+      };
     }
   }
+}
+
+/** 每個例句用到哪些詞條：寫法與讀音都對得上的才算，對不齊的句子沒有 */
+export function* usedEntries(
+  moe: MoeData,
+  examples: readonly ExampleRow[] = moe.examples,
+): Generator<[ExampleRow, Set<number>]> {
+  let current: [ExampleRow, Set<number>] | null = null;
+  for (const { example, choices, chosen } of heardWords(moe, examples)) {
+    if (current?.[0] !== example) {
+      if (current) yield current;
+      current = [example, new Set()];
+    }
+    // 寫法與讀音都相同的詞條分不出是哪一個（「閣」koh 有樓閣與「又、再」兩條），都算
+    const heard = choices[chosen]?.key;
+    for (const choice of choices) if (choice.key === heard) current[1].add(choice.entryId);
+  }
+  if (current) yield current;
 }
 
 /**
@@ -330,15 +368,21 @@ export function nearbyReadings(
 }
 
 /**
- * 擴充詞庫的記憶體詞表，寫成 extended.tsv（格式見 src/core/extended.ts）。與教育部詞條相同的不放；同一來源裡漢字與讀音都相同的併成一筆，
- * 兩個來源都有的只留前一個來源的。
+ * 學科術語與擴充詞庫的記憶體詞表，寫成 extended.tsv（格式見 src/core/extended.ts）。與教育部詞條相同的不放；
+ * 同一來源裡漢字與讀音都相同的併成一筆，兩個來源都有的只留前一個來源的（學科術語排第一）。
  */
 export function buildExtended(extended: readonly [ExtendedSource, ExtendedData][]): ExtendedFile {
   const { syllables, indexOf } = syllableTable();
   const entries = new Map<string, RawExtended>();
-  extended.forEach(([, data], source) => {
+  /** 學科術語已經有的寫法與讀音：擴充詞庫同一個寫法、同一個讀音的不放，免得教育部的寫法又被標成不是教育部用字 */
+  const translated = new Set<string>();
+  const spoken = (han: string, readings: readonly { keyTonal: string }[]) =>
+    readings.map((r) => `${searchKey(han)}|${r.keyTonal}`);
+  extended.forEach(([id, data], source) => {
     for (const { han, readings, mandarin, moeEntryId } of data.entries) {
       if (moeEntryId !== null) continue;
+      if (EXTENDED_SOURCES[id].isMoe) for (const word of spoken(han, readings)) translated.add(word);
+      else if (spoken(han, readings).some((word) => translated.has(word))) continue;
       const key = `${searchKey(han)}|${readings.map((r) => r.keyTonal).join('/')}`;
       let entry = entries.get(key);
       if (!entry) {

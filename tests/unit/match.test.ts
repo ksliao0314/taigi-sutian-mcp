@@ -98,7 +98,7 @@ describe('整詞比對與切分', () => {
     const near = (tls: string[], limit: number) =>
       matcher
         .near(
-          tls.map((tl) => matcher.table({ ...query(tl), tone: null })),
+          tls.flatMap((tl) => matcher.table([{ ...query(tl), tone: null }]) ?? []),
           limit,
         )
         .map((n) => [texts[n.owner], Math.round(n.distance * 1e4) / 1e4]);
@@ -106,6 +106,14 @@ describe('整詞比對與切分', () => {
     expect(near(['m', 'tang'], 0.29)).toEqual([]);
     expect(near(['phainn', 'se'], 0)).toEqual([['pháinn sè', 0]]);
     expect(near(['li', 'ho', 'm', 'thang'], 9)).toEqual([]);
+  });
+
+  test('table：一個字有幾個讀音時，每個音節取最近的那個讀音；沒有讀音是 null', () => {
+    const read = (...tls: string[]) => matcher.table(tls.map((tl) => ({ ...query(tl), tone: null })));
+    const [li, ho, both] = [read('li'), read('ho'), read('li', 'ho')];
+    expect(both).toEqual(li?.map((d, i) => Math.min(d, ho?.[i] ?? d)));
+    expect(both).not.toEqual(li);
+    expect(read()).toBeNull();
   });
 
   test('加分只影響排序，不影響回報的距離', () => {

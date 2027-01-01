@@ -63,6 +63,17 @@ const tops = (ranks: readonly number[]): Tops => {
 const finite = (rank: number) => (Number.isFinite(rank) ? rank : MISSED);
 const syllablesOf = (tl: string) => tl.split(/-+/).length;
 
+/** 固定的一段運算：查表相加，和比對做的事同一類 */
+function machineWork(): number {
+  const table = Float64Array.from({ length: 2048 }, (_, i) => (i % 97) / 97);
+  const ids = Uint16Array.from({ length: 1 << 16 }, (_, i) => (i * 40503) % 2048);
+  let sum = 0;
+  for (let round = 0; round < 2000; round++) {
+    for (let i = 0; i < ids.length; i++) sum += table[ids[i] ?? 0] ?? 0;
+  }
+  return sum;
+}
+
 export class Scorecard {
   readonly #lexicon: Lexicon;
   /** 拿掉整張對照表，只量聲音比對 */
@@ -141,8 +152,10 @@ export class Scorecard {
   /** 逐列拿掉：一次把對照表的一列當成不存在，看其他幾層還抓不抓得到 */
   leaveOneOut() {
     const { variants } = this.#lexicon;
-    // LongestMatch 查的就是這份 Map，刪掉一列就等於那一列不存在
+    // LongestMatch 查的就是這份 Map，刪掉一列就等於那一列不存在。
+    // 它的索引（開頭的字有哪些長度、第二個字有哪些）要在整張表都在的時候建好：多記的只是多查一次，少記的就找不到了
     const table = variants as Map<string, Variant>;
+    void this.#lexicon.scan.variant;
     const words = this.#material.examples.map((han) => splitExample(this.#lexicon, han));
     const fixed: Checks = [0, 0, 0];
     const inExample: Checks = [0, 0, 0];
@@ -242,27 +255,38 @@ export class Scorecard {
     };
   }
 
-  /** 本機的運算時間（毫秒），取幾次之中最快的。只用來比較前後 */
+  /**
+   * 本機的運算時間（毫秒），取幾次之中最快的。只用來比較前後。
+   * machine 是一段固定的運算，量這台機器現在多快：同一份程式隔一陣子再量會差到一成，
+   * 和開始前比較時用它換算掉。三樣輪流量，免得機器中途變慢只算在其中一樣上。
+   */
   timing() {
     const queries = ['sound_match', 'sound_match_more'].flatMap((name) =>
       readGolden<HanziCase>(`${name}.hanzi.jsonl`).map((c) => c.q),
     );
     const text = this.#material.examples.slice(0, 5000).join('\n');
-    const fastest = (run: () => void) => {
-      const times = Array.from({ length: 5 }, () => {
-        const start = performance.now();
-        run();
-        return performance.now() - start;
-      });
-      return Math.round(Math.min(...times));
+    const runs = {
+      machine: machineWork,
+      sound: () => queries.reduce((n, q) => n + this.#sound(this.#withoutTable, q, '').candidates.length, 0),
+      check: () => this.#check(text, 'taigi').length,
     };
+    const fastest = {
+      machine: Number.POSITIVE_INFINITY,
+      sound: Number.POSITIVE_INFINITY,
+      check: Number.POSITIVE_INFINITY,
+    };
+    for (let round = 0; round < 5; round++) {
+      for (const key of ['machine', 'sound', 'check'] as const) {
+        const start = performance.now();
+        // 結果要用到，整段運算才不會被省略
+        if (!Number.isFinite(runs[key]())) throw new Error(`timing: ${key} 沒有算出數字`);
+        fastest[key] = Math.min(fastest[key], performance.now() - start);
+      }
+    }
     return {
-      sound: fastest(() => {
-        for (const q of queries) this.#sound(this.#withoutTable, q, '');
-      }),
-      check: fastest(() => {
-        this.#check(text, 'taigi');
-      }),
+      sound: Math.round(fastest.sound),
+      check: Math.round(fastest.check),
+      machine: Math.round(fastest.machine),
     };
   }
 

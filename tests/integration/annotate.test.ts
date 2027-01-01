@@ -154,6 +154,64 @@ describe('taigi_convert 的 annotate_han', () => {
     expect(data.words[0]).not.toHaveProperty('gloss');
   });
 
+  test('分詞取詞數最少的；一樣多時取常用的詞，不是一律最長優先', async () => {
+    const words = async (text: string) =>
+      (await annotate(text)).data.words.map((w: Any) => `${w.han} ${w.tl}`);
+    // 最長優先會切成「有機＋會」「做工＋課」「有意＋思」
+    expect(await words('才有機會補救')).toEqual(['才 tsiah', '有 ū', '機會 ki-huē', '補救 póo-kiù']);
+    expect(await words('伊做工課誠老練')).toEqual([
+      '伊 i',
+      '做 tsò',
+      '工課 khang-khuè',
+      '誠 tsiânn',
+      '老練 láu-liān',
+    ]);
+    expect(await words('對你有意思')).toEqual(['對 tuì', '你 lí', '有 ū', '意思 ì-sù']);
+    // 沒有別的切法時照舊
+    expect(await words('有機')).toEqual(['有機 iú-ki']);
+    expect(await words('伊去做工')).toEqual(['伊 i', '去 khì', '做工 tsò-kang']);
+  });
+
+  test('三個以上的數字連著寫是逐字唸的（年份、電話），用辭典收的那一個讀音', async () => {
+    const read = async (text: string) => (await annotate(text)).data.words.map((w: Any) => w.tl).join(' ');
+    expect(await read('一八三九年')).toBe('it pat sam kiú nî');
+    expect(await read('二空三八年')).toBe('jī khòng sam pat nî');
+    // 辭典例句：咱著通報一一三專線（it it sam tsuan-suànn）
+    expect(await read('一一三專線')).toBe('it it sam tsuan-suànn');
+    // 數字裡剛好有詞目（三八 sam-pat）也照樣逐字唸；整串是詞目、或詞目比數字長的不拆
+    expect(await read('二二八公園')).toBe('Jī-jī-pat Kong-hn̂g');
+    // 兩個的多半是口語的約數；詞目照詞目
+    expect(await read('三四个')).toBe('sann sì ê');
+    expect(await read('五四三')).toBe('gōo-sì-sann');
+    expect(await read('一个人')).toBe('tsi̍t ê lâng');
+  });
+
+  test('逐字唸的數字：其他讀音仍然列出，文白註記與連結照舊', async () => {
+    const { data } = await annotate('一四二九');
+    const nine = data.words[3];
+    expect(nine).toMatchObject({ han: '九', tl: 'kiú', register: '文', entry_id: 42 });
+    expect(nine.url).toBe('https://sutian.moe.edu.tw/zh-hant/su/42/');
+    expect(nine.alternatives.map((a: Any) => `${a.tl}${a.register}`)).toContain('káu白');
+  });
+
+  test('數字中間的「〇」「○」辭典沒有收，不標音，但前後仍然算連著', async () => {
+    const circle = await annotate('二○三八年');
+    expect(circle.data.words.map((w: Any) => `${w.han} ${w.tl}`)).toEqual([
+      '二 jī',
+      '三 sam',
+      '八 pat',
+      '年 nî',
+    ]);
+    const zero = await annotate('二〇三八年');
+    expect(zero.data.words.map((w: Any) => `${w.han} ${w.tl}`)).toEqual([
+      '二 jī',
+      '三 sam',
+      '八 pat',
+      '年 nî',
+    ]);
+    expect(zero.data.unknown).toEqual(['〇']);
+  });
+
   test('最長的詞優先；分行保留；查不到的字列在 unknown', async () => {
     const { data, text } = await annotate('歹勢\n毋通㐂㐂');
     expect(data.words.map((w: Any) => w.han)).toEqual(['歹勢', '毋通']);

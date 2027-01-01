@@ -12,6 +12,7 @@ export default defineConfig({
         'convert',
         'extended',
         'lookup',
+        'moe-terms',
         'search',
         'sound-match',
         'subtitle-workflow',

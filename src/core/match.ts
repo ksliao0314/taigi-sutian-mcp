@@ -2,7 +2,13 @@
  * 以音找字：整詞比對與多詞切分。
  * 規格：docs/04-matching.md 第 4、5 節；行為與 reference/match.py 一致。
  */
-import { baseDistance, type QuerySyllable, toneDistance } from './distance.ts';
+import {
+  initialDistance,
+  initialDropped,
+  type QuerySyllable,
+  rimeDistance,
+  toneDistance,
+} from './distance.ts';
 import { type Likeness, OTHER_LENGTH, SAME_CHAR } from './likeness.ts';
 import { type Syllable, toneless } from './tl.ts';
 
@@ -41,10 +47,21 @@ interface Bucket {
   readings: Uint8Array;
   /** 每個讀法的音節序號接續排列 */
   syllables: Uint16Array;
-  /** 第一個音節 → 以它開頭的讀法；第一次用到 near 時才建 */
-  byFirst?: ReadonlyMap<number, readonly number[]>;
+  /** 依第一個音節分組的讀法；第一次用到 near 時才建 */
+  byFirst?: Groups;
   /** 每個音節是哪個字；第一次比對借音字時才建 */
   chars?: Uint32Array;
+}
+
+/**
+ * 第 g 組的讀法是 words[starts[g]] 到 words[starts[g + 1] - 1]，第一個音節相同。
+ * near 不看聲調，所以這裡記的都是去調音節的序號：firsts[g] 是那一組的第一個音節，forms 是每個讀法的每個音節
+ */
+interface Groups {
+  firsts: Uint16Array;
+  starts: Uint32Array;
+  words: Uint32Array;
+  forms: Uint16Array;
 }
 
 export interface MatchOptions {
@@ -61,6 +78,10 @@ export interface MatchOptions {
 }
 
 export const MAX_DISTANCE = 0.6;
+/** near()：夠近的組不到全部的幾分之一才記下來 */
+const OPENINGS_WORTH_KEEPING = 4;
+/** 成音節的 m，沒有聲母：用來問一個讀法會不會遇到聲母不算的情形 */
+const SYLLABIC_M = { initial: '', vowel: 'm', nasal: false, coda: '' } as const;
 const GAP = 1;
 const MAX_CHUNK = 4;
 const CHUNK_PENALTY = 0.2;
@@ -101,8 +122,13 @@ export class Matcher {
   /** 帶調音節的序號 → 去調音節的序號 */
   readonly #tonelessOf: Uint16Array;
   readonly #tonelessForms: Syllable[] = [];
-  /** table() 的快取 */
+  /** 去調音節的聲母、韻母各是第幾種；距離分開算，每種只算一次 */
+  readonly #initials: { list: string[]; of: Uint16Array };
+  readonly #rimes: { list: Syllable[]; of: Uint16Array };
+  /** table() 的快取：一個讀音與每個去調音節的距離 */
   readonly #tables = new Map<string, Float64Array>();
+  /** near() 的快取：一張距離表當第一個字時，各種音節數裡第一個音節夠近的組。表沒人用了就跟著消失 */
+  readonly #openings = new WeakMap<Float64Array, Map<number, { limit: number; groups: Uint16Array }>>();
   readonly #preference: Preference | null;
 
   constructor(
@@ -122,6 +148,28 @@ export class Matcher {
       known.set(form, index);
       return index;
     });
+
+    const initials = new Map<string, number>();
+    const rimes = new Map<string, number>();
+    const rimeList: Syllable[] = [];
+    this.#initials = {
+      list: [],
+      of: Uint16Array.from(this.#tonelessForms, ({ initial }) => {
+        const index = initials.get(initial) ?? initials.size;
+        initials.set(initial, index);
+        return index;
+      }),
+    };
+    this.#initials.list = [...initials.keys()];
+    this.#rimes = {
+      list: rimeList,
+      of: Uint16Array.from(this.#tonelessForms, (form) => {
+        const key = `${form.vowel} ${form.nasal} ${form.coda}`;
+        const index = rimes.get(key) ?? rimeList.push(form) - 1;
+        rimes.set(key, index);
+        return index;
+      }),
+    };
 
     // 先抄成一欄一個陣列，知道各種音節數有幾個之後再分組：不必為每個讀法留一個物件
     const owners: number[] = [];
@@ -158,26 +206,78 @@ export class Matcher {
     });
   }
 
+  /** 一個讀法（不看聲調）與每個去調音節的距離。算式與 distance.ts 的 baseDistance 相同 */
+  #base(q: QuerySyllable, mandarin: boolean): Float64Array {
+    const forms = this.#tonelessForms;
+    const initials = this.#initials.list.map((t) => initialDistance(q.initial, t, mandarin));
+    const rimes = this.#rimes.list.map((t) => rimeDistance(q, t, mandarin));
+    const out = new Float64Array(forms.length);
+    for (let f = 0; f < out.length; f++) {
+      out[f] = (initials[this.#initials.of[f] ?? 0] ?? 0) + (rimes[this.#rimes.of[f] ?? 0] ?? 0) + q.penalty;
+    }
+    // 聲母不算的情形很少（「母」對 m̄），查詢這一邊符合才逐個音節看
+    if (initialDropped(q, SYLLABIC_M)) {
+      forms.forEach((form, f) => {
+        if (initialDropped(q, form)) out[f] = (rimes[this.#rimes.of[f] ?? 0] ?? 0) + q.penalty;
+      });
+    }
+    return out;
+  }
+
+  /** 每個去調音節取幾個讀法之中最近的。只有一個讀法時就是它本身，不另外複製，拿到的人不可以改 */
+  #merge(bases: readonly Float64Array[]): Float64Array | null {
+    const [first, ...others] = bases;
+    if (!first || others.length === 0) return first ?? null;
+    const nearest = first.slice();
+    for (const other of others) {
+      for (let f = 0; f < nearest.length; f++) {
+        const d = other[f] ?? Number.POSITIVE_INFINITY;
+        if (d < (nearest[f] ?? 0)) nearest[f] = d;
+      }
+    }
+    return nearest;
+  }
+
+  /** 每個去調音節取幾個讀法之中最近的，再照音節總表排開 */
+  #nearest(bases: readonly Float64Array[]): Float64Array {
+    const forms = this.#tonelessOf;
+    const table = new Float64Array(forms.length);
+    const nearest = this.#merge(bases);
+    if (!nearest) return table.fill(Number.POSITIVE_INFINITY);
+    for (let i = 0; i < table.length; i++) table[i] = nearest[forms[i] ?? 0] ?? 0;
+    return table;
+  }
+
   /** query：每個音節一組可能的讀法。mandarin：是否為華語諧音字。 */
   prepare(query: readonly (readonly QuerySyllable[])[], mandarin: boolean): PreparedQuery {
+    const syllables = this.#syllables;
+    const tonelessOf = this.#tonelessOf;
     const positions = query.map((options) => {
-      const base = options.map((q) => this.#tonelessForms.map((t) => baseDistance(q, t, mandarin)));
-      const table = (final: boolean) =>
-        Float64Array.from(this.#syllables, (t, i) => {
+      const base = options.map((q) => this.#base(q, mandarin));
+      const toned = options.some((q) => q.tone !== null);
+      const table = (final: boolean) => {
+        const out = new Float64Array(syllables.length);
+        for (let i = 0; i < out.length; i++) {
+          const form = tonelessOf[i] ?? 0;
           let best = Number.POSITIVE_INFINITY;
-          options.forEach((q, k) => {
-            const d = (base[k]?.[this.#tonelessOf[i] ?? 0] ?? 0) + toneDistance(q.tone, t, final);
+          for (let k = 0; k < options.length; k++) {
+            let d = base[k]?.[form] ?? 0;
+            const tone = options[k]?.tone ?? null;
+            if (tone !== null) d += toneDistance(tone, syllables[i] as Syllable, final);
             if (d < best) best = d;
-          });
-          return best;
-        });
-      const final = table(true);
+          }
+          out[i] = best;
+        }
+        return out;
+      };
+      // 都沒有標調（照華語唸的字都是）就不必看聲調，詞中與詞尾是同一張表
+      const final = toned ? table(true) : this.#nearest(base);
       const [first] = options;
       const heard =
         first?.heard && this.#preference
           ? { char: first.heard.char, ...this.#preference.likeness.tables(first, first.heard.tone) }
           : null;
-      return { heard, final, inner: options.some((q) => q.tone !== null) ? table(false) : final };
+      return { heard, final, inner: toned ? table(false) : final };
     });
     return { positions };
   }
@@ -199,15 +299,19 @@ export class Matcher {
     for (const length of lengths) {
       const bucket = this.#buckets.get(length);
       if (!bucket) continue;
-      const total = length === n ? sameLength(positions, bucket) : aligned(positions, bucket);
       const divisor = Math.max(n, length);
+      // 總和超過這條線的一定超過 maxDistance，不必算完。線放寬一點點，剛好在門檻上的仍照下面的算式判斷
+      const giveUp = maxDistance * divisor * (1 + 1e-9);
+      const total = length === n ? sameLength(positions, bucket, giveUp) : aligned(positions, bucket, giveUp);
       const usual = preference && length === n ? usualness(positions, bucket, preference.han) : null;
       for (let w = 0; w < total.length; w++) {
-        const distance = (total[w] ?? 0) / divisor;
+        const sum = total[w] ?? 0;
+        if (sum > giveUp) continue;
+        const distance = sum / divisor;
         if (distance > maxDistance) continue;
         const owner = bucket.owners[w] ?? 0;
         let score = distance + (this.#priors[owner] ?? 0) - (bonus?.(owner) ?? 0);
-        if (usual) score -= (usual[w] ?? 0) / n;
+        if (usual) score -= usual(w) / n;
         else if (preference) score += OTHER_LENGTH;
         const earlier = best.get(owner);
         if (!earlier || score < earlier.score) {
@@ -221,22 +325,28 @@ export class Matcher {
       .slice(0, limit);
   }
 
-  /** 一個漢字讀音（沒有聲調）與音節總表每個音節的距離。讀音只有幾百種，算過的留著。 */
-  table(reading: QuerySyllable): Float64Array {
-    const { initial, vowel, nasal, coda, penalty } = reading;
-    const key = [initial, vowel, nasal, coda, penalty].join();
-    let table = this.#tables.get(key);
-    if (!table) {
-      const base = this.#tonelessForms.map((form) => baseDistance({ ...reading, tone: null }, form, true));
-      table = Float64Array.from(this.#tonelessOf, (form) => base[form] ?? 0);
-      this.#tables.set(key, table);
-    }
-    return table;
+  /**
+   * 一個漢字的幾個讀音（沒有聲調）與每個去調音節的距離，每個音節取最近的那個讀音。沒有讀音時是 null。
+   * 讀音只有幾百種，各自的距離算過就留著；只有一個讀音的字直接用留著的那一份，所以回傳的表不可以改。
+   */
+  table(readings: readonly QuerySyllable[]): Float64Array | null {
+    return this.#merge(
+      readings.map((reading) => {
+        const { initial, vowel, nasal, coda, penalty } = reading;
+        const key = [initial, vowel, nasal, coda, penalty].join();
+        let base = this.#tables.get(key);
+        if (!base) {
+          base = this.#base({ ...reading, tone: null }, true);
+          this.#tables.set(key, base);
+        }
+        return base;
+      }),
+    );
   }
 
   /**
    * 音節數相同、距離總和不超過 limit 的全部讀法，不排序。
-   * 先看第一個音節再往下比，適合大量的短查詢。tables：每個位置與音節總表的距離，來自 table。
+   * 先看第一個音節再往下比，適合大量的短查詢。tables：每個位置與每個去調音節的距離，來自 table。
    */
   near(tables: readonly Float64Array[], limit: number): Near[] {
     const length = tables.length;
@@ -244,15 +354,17 @@ export class Matcher {
     const [head] = tables;
     if (!bucket || !head) return [];
     const out: Near[] = [];
-    bucket.byFirst ??= groupByFirst(bucket);
-    for (const [first, words] of bucket.byFirst) {
-      const start = head[first] ?? Number.POSITIVE_INFINITY;
+    bucket.byFirst ??= groupByFirst(bucket, this.#tonelessOf);
+    const { firsts, starts, words, forms } = bucket.byFirst;
+    for (const g of this.#opening(head, bucket.byFirst, length, limit)) {
+      const start = head[firsts[g] ?? 0] ?? Number.POSITIVE_INFINITY;
       if (start > limit) continue;
-      for (const w of words) {
+      for (let x = starts[g] ?? 0, end = starts[g + 1] ?? 0; x < end; x++) {
+        const w = words[x] ?? 0;
         const at = w * length;
         let distance = start;
         for (let i = 1; i < length && distance <= limit; i++) {
-          distance += tables[i]?.[bucket.syllables[at + i] ?? 0] ?? 0;
+          distance += tables[i]?.[forms[at + i] ?? 0] ?? 0;
         }
         if (distance > limit) continue;
         const syllables = bucket.syllables.subarray(at, at + length);
@@ -260,6 +372,30 @@ export class Matcher {
       }
     }
     return out;
+  }
+
+  /**
+   * 第一個音節的距離不超過 limit 的組，照原本的順序。同一個字會拿來比很多次，每次只有少數幾組夠近，
+   * 所以記下來；記的是到目前為止最寬的 limit，比它嚴的直接用（呼叫端再濾一次），比它寬的重算。
+   */
+  #opening(head: Float64Array, { firsts }: Groups, length: number, limit: number): Uint16Array {
+    let known = this.#openings.get(head);
+    const cached = known?.get(length);
+    if (cached && limit <= cached.limit) return cached.groups;
+    const close: number[] = [];
+    for (let g = 0; g < firsts.length; g++) {
+      if ((head[firsts[g] ?? 0] ?? Number.POSITIVE_INFINITY) <= limit) close.push(g);
+    }
+    const groups = Uint16Array.from(close);
+    // limit 寬到大部分的組都算近時，記下來也省不了多少，還佔記憶體
+    if (groups.length * OPENINGS_WORTH_KEEPING <= firsts.length) {
+      if (!known) {
+        known = new Map();
+        this.#openings.set(head, known);
+      }
+      known.set(length, { limit, groups });
+    }
+    return groups;
   }
 
   /** 把整串音節切成數個詞，使總代價最小；每段回多個候選。切不出來回 null。 */
@@ -298,7 +434,8 @@ export class Matcher {
   }
 }
 
-function groupByFirst({ length, owners, syllables }: Bucket): Map<number, number[]> {
+/** 組的順序是第一個音節第一次出現的順序，組內照讀法的順序：near 的結果順序靠它 */
+function groupByFirst({ length, owners, syllables }: Bucket, tonelessOf: Uint16Array): Groups {
   const groups = new Map<number, number[]>();
   for (let w = 0; w < owners.length; w++) {
     const first = syllables[w * length] ?? 0;
@@ -306,7 +443,18 @@ function groupByFirst({ length, owners, syllables }: Bucket): Map<number, number
     if (group) group.push(w);
     else groups.set(first, [w]);
   }
-  return groups;
+  const starts = new Uint32Array(groups.size + 1);
+  const words = new Uint32Array(owners.length);
+  let g = 0;
+  let at = 0;
+  for (const group of groups.values()) {
+    words.set(group, at);
+    at += group.length;
+    starts[++g] = at;
+  }
+  // 分組仍然照帶調的第一個音節，結果的順序才和逐一比對時一樣
+  const form = (syllable: number) => tonelessOf[syllable] ?? 0;
+  return { firsts: Uint16Array.from(groups.keys(), form), starts, words, forms: syllables.map(form) };
 }
 
 /** 每個讀法的各個位置是哪個字；字數和音節數不同時是 0 */
@@ -322,56 +470,111 @@ function charCodes({ length, owners }: Bucket, han: (owner: number) => string): 
   return codes;
 }
 
-/** 音節數相同的每個讀法有多合乎借音的規律：各位置查表相加，同一個字再加分 */
-function usualness(positions: readonly Position[], bucket: Bucket, han: Preference['han']): Float64Array {
-  const total = sameLength(
-    positions.map((p) => p.heard),
-    bucket,
-  );
+/**
+ * 音節數相同的讀法有多合乎借音的規律：各位置查表相加，同一個字再加分。
+ * 只有距離夠近的讀法用得到，所以回傳一個函式，問到哪個算哪個。
+ */
+function usualness(
+  positions: readonly Position[],
+  bucket: Bucket,
+  han: Preference['han'],
+): (w: number) => number {
   bucket.chars ??= charCodes(bucket, han);
-  const { length, chars } = bucket;
-  positions.forEach(({ heard }, i) => {
-    if (!heard) return;
-    const code = heard.char.codePointAt(0);
-    for (let w = 0, at = i; w < total.length; w++, at += length) {
-      if (chars[at] === code) total[w] = (total[w] ?? 0) + SAME_CHAR;
-    }
-  });
-  return total;
+  const { length, chars, syllables } = bucket;
+  const heard = positions.flatMap(({ heard: tables }, i) =>
+    tables
+      ? [
+          {
+            at: i,
+            table: i === length - 1 ? tables.final : tables.inner,
+            code: tables.char.codePointAt(0) ?? -1,
+          },
+        ]
+      : [],
+  );
+  return (w) => {
+    const start = w * length;
+    let total = 0;
+    for (const { at, table } of heard) total += table[syllables[start + at] ?? 0] ?? 0;
+    for (const { at, code } of heard) if (chars[start + at] === code) total += SAME_CHAR;
+    return total;
+  };
 }
 
-/** 音節數相同：逐音節查表相加；沒有表的位置不算 */
+/**
+ * 音節數相同：逐音節查表相加。加到一半就超過 giveUp 的不再往下加，留下的數字只保證大於 giveUp。
+ * 能這樣做是因為表裡的距離都不是負數（音節距離、聲調距離、讀音的扣分都是 0 以上），只會越加越多。
+ */
 function sameLength(
-  positions: readonly (Tables | null)[],
+  positions: readonly Tables[],
   { length, owners, syllables }: Bucket,
+  giveUp: number,
 ): Float64Array {
   const total = new Float64Array(owners.length);
-  positions.forEach((tables, i) => {
-    if (!tables) return;
-    const table = i === length - 1 ? tables.final : tables.inner;
-    for (let w = 0, at = i; w < total.length; w++, at += length) {
-      total[w] = (total[w] ?? 0) + (table[syllables[at] ?? 0] ?? 0);
-    }
-  });
+  const tables = positions.map((tables, i) => (i === length - 1 ? tables.final : tables.inner));
+  const [first] = tables;
+  if (!first) return total;
+  for (let w = 0, at = 0; w < total.length; w++, at += length) {
+    let sum = first[syllables[at] ?? 0] ?? 0;
+    for (let i = 1; i < length && sum <= giveUp; i++) sum += tables[i]?.[syllables[at + i] ?? 0] ?? 0;
+    total[w] = sum;
+  }
   return total;
 }
 
-/** 音節數不同：編輯距離，插入或刪除一個音節的代價是 1 */
-function aligned(positions: readonly Tables[], { length, owners, syllables }: Bucket): Float64Array {
+/**
+ * 音節數差一：編輯距離，插入或刪除一個音節的代價是 1。
+ * 距離一定超過 giveUp 的不算，留下的數字只保證大於 giveUp。
+ */
+function aligned(
+  positions: readonly Tables[],
+  { length, owners, syllables }: Bucket,
+  giveUp: number,
+): Float64Array {
+  const n = positions.length;
   const total = new Float64Array(owners.length);
+  const inner = positions.map((tables) => tables.inner);
+  const final = positions.map((tables) => tables.final);
+  /** 查詢的第 i 個音節對上詞的第 j 個音節（都從 0 起算）用哪一張表 */
+  const tableOf = (i: number, j: number) => (j === length - 1 ? final[i] : inner[i]);
+  // 只差一個音節時，空一格的對法之外至少要空三格（代價 3）。門檻低於 3 的時候，
+  // 只有空一格的對法過得了：每個位置只可能對上同一格或隔壁那一格，取小的相加就是下限
+  const shorter = Math.min(n, length);
+  const bound = Math.abs(n - length) === 1 && giveUp < 3 * GAP;
+  const straight = Array.from({ length: shorter }, (_, k) => tableOf(k, k));
+  const shifted = Array.from({ length: shorter }, (_, k) =>
+    length > n ? tableOf(k, k + 1) : tableOf(k + 1, k),
+  );
+  const step = length > n ? 1 : 0;
   let previous = new Float64Array(length + 1);
   let current = new Float64Array(length + 1);
-  for (let w = 0; w < total.length; w++) {
+  for (let w = 0, at = 0; w < total.length; w++, at += length) {
+    if (bound) {
+      let least = GAP;
+      for (let k = 0; k < shorter && least <= giveUp; k++) {
+        const here = straight[k]?.[syllables[at + k] ?? 0] ?? 0;
+        const there = shifted[k]?.[syllables[at + k + step] ?? 0] ?? 0;
+        least += Math.min(here, there);
+      }
+      if (least > giveUp) {
+        total[w] = least;
+        continue;
+      }
+    }
     for (let j = 0; j <= length; j++) previous[j] = j * GAP;
-    positions.forEach(({ inner, final }, i) => {
+    for (let i = 0; i < n; i++) {
+      const within = inner[i];
+      const last = final[i];
       current[0] = (i + 1) * GAP;
       for (let j = 1; j <= length; j++) {
-        const table = j === length ? final : inner;
-        const same = (previous[j - 1] ?? 0) + (table[syllables[w * length + j - 1] ?? 0] ?? 0);
+        const table = j === length ? last : within;
+        const same = (previous[j - 1] ?? 0) + (table?.[syllables[at + j - 1] ?? 0] ?? 0);
         current[j] = Math.min(same, (previous[j] ?? 0) + GAP, (current[j - 1] ?? 0) + GAP);
       }
-      [previous, current] = [current, previous];
-    });
+      const swap = previous;
+      previous = current;
+      current = swap;
+    }
     total[w] = previous[length] ?? 0;
   }
   return total;

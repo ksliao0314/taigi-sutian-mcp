@@ -1,7 +1,7 @@
 /** 官方檔的比對：找得出增、刪、改，順序不同不算變動。列的內容取自官方檔。 */
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { compareSheets } from '../../scripts/check-moe.ts';
+import { compareSheets, termsFileOn } from '../../scripts/check-moe.ts';
 import { readOds } from '../../scripts/lib/ods.ts';
 
 const before = readOds(readFileSync('data/sources/moe-official/kautian.ods'));
@@ -40,4 +40,14 @@ test('同樣的列多出現一次也算變動；沒有詞目編號的工作表�
   expect(compareSheets(before, doubled)).toEqual([
     '- 「姓」：2473 列 → 2474 列，新的內容 1 列、不見的內容 0 列',
   ]);
+});
+
+test('學科術語下載頁：讀得出彙整檔的檔名，快照紀錄的就是這一個', () => {
+  const link = (file: string) =>
+    `<div class="col">臺灣台語彙整檔</div><div class="col"><a href="/.galleries/file-download/${file}" title="臺灣台語彙整檔.ods(下載ods檔案)(另開新視窗)" class="icon-file-ods" target="_blank">ODS</a></div>`;
+  expect(termsFileOn(link('ttg_20241219.ods'))).toBe('ttg_20241219.ods');
+  expect(termsFileOn(link('ttg_20270315.ods'))).toBe('ttg_20270315.ods');
+  expect(termsFileOn('<a href="/other.ods">ODS</a>')).toBeNull();
+  const snapshot = readFileSync('data/sources/moe-terms/SNAPSHOT.txt', 'utf8');
+  expect(snapshot).toMatch(/^file\s+ttg_20241219\.ods$/m);
 });

@@ -1,16 +1,19 @@
-/** 擴充詞庫的過濾與保存（docs/02-data.md 第 5 節）。 */
+/** 擴充詞庫的過濾與保存（docs/02-data.md 第 5 節）。學科術語另見 moe-terms.test.ts。 */
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, describe, expect, inject, test } from 'vitest';
-import { EXTENDED_SOURCES, type ExtendedSource, loadExtended } from '../../scripts/adapters/extended.ts';
+import { type ChhoeTaigiSource, EXTENDED_SOURCES, loadExtended } from '../../scripts/adapters/extended.ts';
 import { readCsv } from '../../scripts/lib/csv.ts';
 import { searchKey } from '../../src/core/text.ts';
 
 const report = inject('report');
 const db = new DatabaseSync(inject('database'), { readOnly: true });
 afterAll(() => db.close());
-const rows = db.prepare('SELECT * FROM ext_entry').all() as Record<string, string | number | null>[];
-const read = (id: ExtendedSource) =>
+const rows = db.prepare("SELECT * FROM ext_entry WHERE source_id != 'moe-terms'").all() as Record<
+  string,
+  string | number | null
+>[];
+const read = (id: ChhoeTaigiSource) =>
   new Map(
     readCsv(readFileSync(`data/sources/${EXTENDED_SOURCES[id].file}`, 'utf8')).map((r) => [r.DictWordID, r]),
   );
@@ -18,7 +21,8 @@ const upstream = { itaigi: read('itaigi'), taihoa: read('taihoa') };
 
 describe('建置報告', () => {
   test('各來源收了幾列、濾掉幾列與原因', () => {
-    expect(report.extended).toEqual({
+    const { 'moe-terms': _terms, ...extended } = report.extended;
+    expect(extended).toEqual({
       itaigi: {
         rows: 19_775,
         kept: 18_955,
@@ -44,7 +48,7 @@ describe('建置報告', () => {
         same_as_moe: 29_666,
       },
     });
-    for (const { rows: total, kept, dropped } of Object.values(report.extended)) {
+    for (const { rows: total, kept, dropped } of Object.values(extended)) {
       expect(kept + Object.values(dropped).reduce((a, b) => a + b, 0)).toBe(total);
     }
   });
@@ -53,7 +57,7 @@ describe('建置報告', () => {
 describe('保存', () => {
   test('漢字、拼音、華語照來源原文', () => {
     const wrong = rows.filter((r) => {
-      const source = upstream[r.source_id as ExtendedSource].get(String(r.upstream_id));
+      const source = upstream[r.source_id as ChhoeTaigiSource].get(String(r.upstream_id));
       const readings = [source?.KipUnicode, source?.KipUnicodeOthers].join('/').split('/');
       return (
         source?.HanLoTaibunKip?.trim() !== r.han ||

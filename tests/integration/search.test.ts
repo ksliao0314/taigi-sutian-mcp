@@ -76,6 +76,21 @@ describe('用華語找台語', () => {
     expect(data.meta.notice).not.toContain('改用');
   });
 
+  test.each([
+    ['房子', '厝', '房子'], // 對應華語是「房子」的還有房屋，辭典例句幾乎都用厝
+    ['沒有', '無', '沒有'],
+    ['小孩', '囡仔', '小孩子'], // 對應華語只是包含「小孩」，但例句多半用它
+    ['還沒', '猶未', '還沒有'],
+  ])('沒有調查過的華語詞，辭典例句實際用的詞條先列：%s → %s', async (query, han, snippet) => {
+    const { data } = await search(query, { scope: 'mandarin' });
+    expect(data.results[0]).toMatchObject({ han, matched_in: 'mandarin', snippet });
+  });
+
+  test('寫法相同的詞條，例句常唸的讀音先列', async () => {
+    const { data } = await search('沒有', { scope: 'mandarin' });
+    expect(data.results.slice(0, 2).map((r: Result & { tl: string }) => r.tl)).toEqual(['bô', 'bû']);
+  });
+
   test('官方「詞彙比較」調查過的華語詞：越多腔調這樣說的越前面，並說明各有幾個', async () => {
     const { data, text } = await search('聊天', { scope: 'mandarin' });
     expect(data.results[0]).toMatchObject({ han: '開講', matched_in: 'mandarin', snippet: '聊天' });
@@ -133,6 +148,32 @@ describe('用華語找台語', () => {
     expect(data.meta.notice).toContain('沒有「很聰明」這個詞，改用「聰明」找');
     expect(data.results.slice(0, 3).map((r: Result) => r.han)).toContain('巧');
     expect(text).toContain('沒有「很聰明」這個詞，改用「聰明」找');
+  });
+
+  test('只在釋義裡找到的說法：去掉程度副詞與語尾以後有對應華語的也列，排在後面', async () => {
+    const { data, text } = await search('很快', { scope: 'mandarin' });
+    const found = data.results.map((r: Result) => r.han);
+    expect(found[0]).toBe('嗄'); // 釋義就寫「很快」
+    expect(found.indexOf('緊')).toBeGreaterThan(0); // 對應華語是「快」
+    const said = '對應華語沒有「很快」這個詞，另外用「快」找的排在後面。請確認意思';
+    expect(data.meta.notice).toContain(said);
+    expect(text).toContain(said);
+    const later = await search('以前的', { scope: 'mandarin' });
+    expect(later.data.results.map((r: Result) => r.han)).toContain('古早');
+    expect(later.data.meta.notice).toContain('另外用「以前」找的排在後面');
+  });
+
+  test.each([
+    ['超車'], // 不是「超」加「車」
+    ['好壞'], // 不是「好」加「壞」
+    ['人死了'], // 剩一個字的，只認「很」「非常」這種不會認錯的
+    ['差一點'],
+    ['很好'], // 對應華語本來就有，不必加找
+  ])('「%s」不加找別的說法', async (query) => {
+    const { data } = await search(query, { scope: 'mandarin' });
+    expect(data.results.length).toBeGreaterThan(0);
+    expect(data.meta.notice).not.toContain('另外用');
+    expect(data.meta.notice).not.toContain('改用');
   });
 
   test('整句查不到時拆成詞來找，說明拆成哪幾個', async () => {
