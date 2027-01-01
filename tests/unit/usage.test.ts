@@ -1,6 +1,6 @@
 /** 照辭典例句的佐證調整順序（scripts/lib/usage.ts）。 */
-import { expect, test } from 'vitest';
-import { mandarinWords, orderByUsage, USAGE } from '../../scripts/lib/usage.ts';
+import { describe, expect, test } from 'vitest';
+import { mandarinWords, orderByUsage, promoteByUsage, USAGE } from '../../scripts/lib/usage.ts';
 import { LongestMatch } from '../../src/core/longest.ts';
 
 const rows = (...ids: number[]) => ids.map((entryId) => ({ entryId }));
@@ -52,6 +52,33 @@ test('每個詞條的句數下限可以不同；沒有往前移的，後面佐�
   const least = (id: number) => (id === 3 ? 1 : 3);
   expect(order([1, 2, 3], { 3: 1 }, undefined, least)).toEqual([3, 1, 2]);
   expect(order([1, 2, 3], { 2: 2, 3: 1 }, undefined, least)).toEqual([1, 2, 3]);
+});
+
+describe('只有釋義這樣寫的，排到對應華語前面', () => {
+  /** 1、2 是對應華語，3 以後是釋義 */
+  const promote = (counts: Record<number, number>, telling: number[]) =>
+    promoteByUsage(
+      [1, 2, 3, 4].map((entryId) => ({ entryId, direct: entryId <= 2 })),
+      {
+        counts: new Map(Object.entries(counts).map(([id, n]) => [Number(id), n])),
+        added: [],
+        telling: new Set(telling),
+      },
+      (row) => row.direct,
+      () => 3,
+      (row) => ({ ...row, direct: true }),
+    ).map(({ entryId, direct }) => `${entryId}${direct ? '對應' : '釋義'}`);
+  const still = ['1對應', '2對應', '3釋義', '4釋義'];
+
+  test('佐證勝過每一個對應華語、而且是特別常用的，移到最前面', () => {
+    expect(promote({ 1: 1, 4: 6 }, [4])).toEqual(['4對應', '1對應', '2對應', '3釋義']);
+  });
+
+  test('到處都有的常用詞、句數不夠、勝不過其中任何一個的，都不動', () => {
+    expect(promote({ 1: 1, 4: 6 }, [])).toEqual(still);
+    expect(promote({ 4: 2 }, [4])).toEqual(still);
+    expect(promote({ 2: 4, 4: 6 }, [4])).toEqual(still);
+  });
 });
 
 test('華語翻譯切成查得到的華語詞，長的優先', () => {

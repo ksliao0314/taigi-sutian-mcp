@@ -151,16 +151,32 @@ describe('用華語找台語', () => {
   });
 
   test('只在釋義裡找到的說法：去掉程度副詞與語尾以後有對應華語的也列，排在後面', async () => {
-    const { data, text } = await search('很快', { scope: 'mandarin' });
+    const { data, text } = await search('很亂', { scope: 'mandarin' });
     const found = data.results.map((r: Result) => r.han);
-    expect(found[0]).toBe('嗄'); // 釋義就寫「很快」
-    expect(found.indexOf('緊')).toBeGreaterThan(0); // 對應華語是「快」
-    const said = '對應華語沒有「很快」這個詞，另外用「快」找的排在後面。請確認意思';
+    expect(found[0]).toBe('挐絞絞'); // 釋義就寫「形容很亂」
+    expect(found.indexOf('亂')).toBeGreaterThan(0); // 對應華語是「亂」
+    const said = '對應華語沒有「很亂」這個詞，另外用「亂」找的排在後面。請確認意思';
     expect(data.meta.notice).toContain(said);
     expect(text).toContain(said);
-    const later = await search('以前的', { scope: 'mandarin' });
-    expect(later.data.results.map((r: Result) => r.han)).toContain('古早');
-    expect(later.data.meta.notice).toContain('另外用「以前」找的排在後面');
+    const later = await search('年輕的', { scope: 'mandarin' });
+    expect(later.data.results.map((r: Result) => r.han)).toContain('少年');
+    expect(later.data.meta.notice).toContain('另外用「年輕」找的排在後面');
+  });
+
+  test.each([
+    ['很快', '緊'],
+    ['很少', '少'],
+    ['以前的', '較早'],
+  ])('去掉程度副詞或語尾的說法，例句也這樣用的，直接排第一：「%s」→「%s」', async (query, expected) => {
+    const { data } = await search(query, { scope: 'mandarin' });
+    expect(data.results[0]).toMatchObject({ han: expected, matched_in: 'mandarin' });
+    expect(data.meta.notice).not.toContain('另外用');
+  });
+
+  test('只有釋義這樣寫、例句幾乎都用它的排第一，命中處列得出查的詞', async () => {
+    const { data } = await search('努力', { scope: 'mandarin' });
+    expect(data.results[0]).toMatchObject({ han: '拍拚', matched_in: 'mandarin' });
+    expect(data.results[0].snippet).toContain('努力');
   });
 
   test.each([

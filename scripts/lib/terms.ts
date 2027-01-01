@@ -8,12 +8,13 @@ import { searchKey, searchText } from '../../src/core/text.ts';
 import type { GlossData } from '../adapters/chhoetaigi-moe.ts';
 import type { ExampleRow, MoeData } from '../adapters/types.ts';
 import { usedEntries } from './lexicon.ts';
-import { exampleUsage, mandarinWords, orderByUsage, USAGE } from './usage.ts';
+import { exampleUsage, mandarinWords, orderByUsage, promoteByUsage, USAGE } from './usage.ts';
 
 /**
  * gloss 對應華語；common、local 只在「詞彙比較」裡，半數以上、不到半數的腔調這樣說；def 官方釋義；
  * char 對應華語，但詞條是「單字不成詞者」（「累」luí 只出現在「連累」裡）；
- * usage 對應華語只是包含這個華語詞，但辭典例句多半用它來說（「小孩」→ 對應華語是「小孩子」的囡仔）
+ * usage 辭典沒有把這個華語詞列成它的對應華語，但例句多半用它來說：對應華語只是包含這個詞（「小孩」→
+ * 對應華語是「小孩子」的囡仔），或只有釋義這樣寫（「努力」→ 拍拚）
  */
 export type TermKind = 'gloss' | 'common' | 'usage' | 'def' | 'local' | 'char';
 
@@ -116,13 +117,18 @@ export function buildMandarinTerms(
       const { ord = 0 } = moe.entries.get(entryId) ?? {};
       return { entryId, kind: 'usage' as const, dialects: 0, main: true, ord, score: 0 };
     });
-    const same = (entryId: number) => searchKey(moe.entries.get(entryId)?.han ?? '') === key;
+    /** 和這個華語詞寫法相同的，一句就算。要越過主詞目的共同詞本來就和華語同形，和其他的一樣要三句 */
+    const least = ({ entryId, main, kind }: (typeof ranked)[number]) => {
+      const same = searchKey(moe.entries.get(entryId)?.han ?? '') === key;
+      return same && (main || kind === 'char') ? USAGE.least.same : USAGE.least.other;
+    };
     const ordered = used
-      ? orderByUsage(
-          [...ranked, ...added],
-          used.counts,
-          (row) => 2 * RANK[row.kind] + Number(!row.main),
-          (row) => (same(row.entryId) ? USAGE.least.same : USAGE.least.other),
+      ? promoteByUsage(
+          orderByUsage([...ranked, ...added], used.counts, (row) => RANK[row.kind], least),
+          used,
+          (row) => RANK[row.kind] === 0,
+          least,
+          (row) => (row.kind === 'def' ? { ...row, kind: 'usage' as const } : undefined),
         )
       : ranked;
     const moved = ordered.some((row, i) => row !== ranked[i]);

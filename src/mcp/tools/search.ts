@@ -73,13 +73,14 @@ function dialectSpread(surveyed: readonly SurveyedWord[]): string {
 }
 
 /**
- * 照例句的實際用法找到的（「很多」→「濟」），對應華語沒有這個詞：命中處是例句的華語翻譯。
- * 例句也沒有同樣的字時，列第一個對應華語
+ * 照例句的實際用法找到的（「很多」→「濟」），對應華語沒有這個詞：命中處是例句的華語翻譯，或釋義（「努力」→「拍拚」）。
+ * 都沒有同樣的字時，列第一個對應華語
  */
 function usedFor({ senses, mandarin }: Entry, query: string): string {
   const wanted = searchText(query.trim());
   const sentences = senses.flatMap(({ examples }) => examples.flatMap((x) => x.mandarin ?? []));
-  const found = sentences.find((sentence) => searchText(sentence).includes(wanted));
+  const texts = [...sentences, ...senses.map(({ definition }) => definition)];
+  const found = texts.find((text) => searchText(text).includes(wanted));
   return found ? excerpt(found, wanted) : (mandarin[0] ?? '');
 }
 
