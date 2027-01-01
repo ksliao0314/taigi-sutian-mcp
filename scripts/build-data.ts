@@ -33,6 +33,7 @@ import { writeCsv } from './lib/csv.ts';
 import { buildEntryDocs } from './lib/docs.ts';
 import { buildGramIndex, COMMON_GRAM } from './lib/grams.ts';
 import { buildExtended, buildLexicon } from './lib/lexicon.ts';
+import { examplePhrases } from './lib/phrases.ts';
 import { buildPinyinTable } from './lib/pinyin.ts';
 import { writeSite } from './lib/site.ts';
 import { buildMandarinTerms, type MandarinTerm } from './lib/terms.ts';
@@ -247,6 +248,8 @@ function writeDatabase(
   }
   const mandarin = inserter('mandarin_term', 5);
   for (const t of terms) mandarin(t.key, t.seq, t.entryId, t.kind, t.dialects);
+  const phrase = inserter('example_phrase', 4);
+  for (const p of examplePhrases(moe, terms)) phrase(p.key, p.han, p.times, p.sentences);
   const spelling = inserter('variant', 7);
   const target = inserter('variant_target', 5);
   variants.forEach((v, i) => {

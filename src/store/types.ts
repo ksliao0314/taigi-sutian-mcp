@@ -114,8 +114,19 @@ export interface SurveyedWord {
   isHeadword: boolean;
 }
 
+/** 辭典例句多半怎麼寫這個華語說法 */
+export interface ExamplePhrase {
+  /** 從例句擷取的片段，原文 */
+  han: string;
+  /** sentences 句裡有幾句這樣寫 */
+  times: number;
+  sentences: number;
+}
+
 export interface SearchResult {
   hits: SearchHit[];
+  /** 沒有單一詞條可以對應的華語說法（「放在」），辭典例句多半怎麼寫；與翻到第幾頁無關 */
+  phrase: ExamplePhrase | null;
   /** 官方「詞彙比較」調查過這個華語詞時，十個腔調的每一種說法，越多腔調用的越前面；與翻到第幾頁無關 */
   surveyed: SurveyedWord[];
   /** 命中總數；讀取量達到上限、沒有全部核對時為 null */

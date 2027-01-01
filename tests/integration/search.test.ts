@@ -173,6 +173,17 @@ describe('用華語找台語', () => {
     expect(data.meta.notice).not.toContain('另外用');
   });
 
+  test('沒有單一詞條可以對應的說法，說明例句多半怎麼寫；只在第一頁說', async () => {
+    const { data, text } = await search('放在', { scope: 'mandarin' });
+    const said = '辭典例句的華語翻譯有「放在」的 27 句，台語有 18 句寫「囥佇」。';
+    expect(data.meta.notice).toContain(said);
+    expect(text).toContain(said);
+    const next = await search('放在', { scope: 'mandarin', offset: 10 });
+    expect(next.data.meta.notice).not.toContain('囥佇');
+    expect((await search('房子', { scope: 'mandarin' })).data.meta.notice).not.toContain('辭典例句');
+    expect((await search('放在', { scope: 'headword' })).data.meta.notice).not.toContain('囥佇');
+  });
+
   test('只有釋義這樣寫、例句幾乎都用它的排第一，命中處列得出查的詞', async () => {
     const { data } = await search('努力', { scope: 'mandarin' });
     expect(data.results[0]).toMatchObject({ han: '拍拚', matched_in: 'mandarin' });

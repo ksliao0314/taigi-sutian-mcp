@@ -1,6 +1,6 @@
 import * as z from 'zod/v4';
 import { excerpt, hasBigram, hasHan, searchText, stripHanMarks } from '../../core/text.ts';
-import type { Entry, SurveyedWord } from '../../store/types.ts';
+import type { Entry, ExamplePhrase, SurveyedWord } from '../../store/types.ts';
 import { formatBrief, formatFooter } from '../format.ts';
 import { presenter } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, sourceSchema } from '../schemas.ts';
@@ -72,6 +72,13 @@ function dialectSpread(surveyed: readonly SurveyedWord[]): string {
     .join('');
 }
 
+/** 沒有單一詞條可以對應的說法（「放在」），辭典例句多半怎麼寫 */
+function exampleWording(query: string, phrase: ExamplePhrase | null): string {
+  if (!phrase) return '';
+  const { han, times, sentences } = phrase;
+  return `辭典例句的華語翻譯有「${query.trim()}」的 ${sentences} 句，台語有 ${times} 句寫「${han}」。`;
+}
+
 /**
  * 照例句的實際用法找到的（「很多」→「濟」），對應華語沒有這個詞：命中處是例句的華語翻譯，或釋義（「努力」→「拍拚」）。
  * 都沒有同樣的字時，列第一個對應華語
@@ -113,7 +120,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         `「${query}」太短，搜尋釋義與例句至少要連續兩個字。只查一個字時，請把 scope 設為 headword（詞目）或 mandarin（華語）。`,
       );
     }
-    const { hits, surveyed, total, extendedTotal, extendedFrom, relaxed, partial } =
+    const { hits, surveyed, phrase, total, extendedTotal, extendedFrom, relaxed, partial } =
       await context.store.search({
         query,
         scope,
@@ -140,7 +147,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       ? `對應華語沒有「${query}」這個詞，另外用${words}找的排在後面。`
       : `沒有「${query}」這個詞，改用${words}找。`;
     const instead = words && `${how}請確認意思，需要時自己組合。`;
-    const spread = offset === 0 ? dialectSpread(surveyed) : '';
+    const spread = offset === 0 ? dialectSpread(surveyed) + exampleWording(query, phrase) : '';
     const next: string[] = [];
     if (results.length === 0) {
       if (!total && !spread && offset === 0) next.push(...notFound(query, context));

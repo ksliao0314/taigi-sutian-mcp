@@ -184,6 +184,12 @@ const surveyStatement = (terms: readonly string[]): Statement => ({
   params: [JSON.stringify(terms)],
 });
 
+/** 沒有單一詞條可以對應的華語說法，例句多半怎麼寫；只看查詢本身，不看換過的說法 */
+const phraseStatement = ([term = '']: readonly string[]): Statement => ({
+  sql: 'SELECT han, times, sentences FROM example_phrase WHERE term_key = ?',
+  params: [term],
+});
+
 /** 排進結果的一筆。term 是實際命中的華語詞；shared 是擴充詞庫指到這個詞條的那一筆 */
 interface Ranked {
   ord: number;
@@ -310,7 +316,7 @@ export class SqlDictStore implements DictStore {
       trimmed,
     );
     const alternatives = byMandarin ? simpler(trimmed) : [];
-    const { terms, surveys, names, extended, common } = await this.#exactMatches(
+    const { terms, surveys, phrase, names, extended, common } = await this.#exactMatches(
       trimmed,
       alternatives,
       plans,
@@ -405,6 +411,7 @@ export class SqlDictStore implements DictStore {
     return {
       hits,
       surveyed,
+      phrase,
       total: complete ? listed.length + others.length : null,
       extendedTotal: others.length,
       extendedFrom: listed.length,
@@ -424,7 +431,9 @@ export class SqlDictStore implements DictStore {
     const name = [searchKey(query), POSTING_ROWS];
     const keys = [searchText(query), ...alternatives];
     const statements: Statement[] = [
-      ...(wanted.byMandarin ? [termStatement(keys, TERM_ROWS), surveyStatement(keys)] : []),
+      ...(wanted.byMandarin
+        ? [termStatement(keys, TERM_ROWS), surveyStatement(keys), phraseStatement(keys)]
+        : []),
       ...(wanted.byName
         ? [
             { sql: 'SELECT id, ord FROM entry WHERE han_key = ? ORDER BY ord LIMIT ?', params: name },
@@ -451,11 +460,15 @@ export class SqlDictStore implements DictStore {
     const next = () => results.shift() ?? [];
     const terms = wanted.byMandarin ? next().map(isTermRow) : [];
     const surveys = wanted.byMandarin ? groupSurveyed(next()) : new Map<string, SurveyedWord[]>();
+    const [said] = wanted.byMandarin ? next() : [];
+    const phrase = said
+      ? { han: String(said.han), times: Number(said.times), sentences: Number(said.sentences) }
+      : null;
     const names = wanted.byName ? [...next(), ...next()].map(isPosting) : [];
     const extended = wanted.extended.map((by) => ({ by, hits: groupExtended(next()) }));
     /** 常見的字組各在幾個詞條出現；不在裡面的就是少見的 */
     const common = new Map(next().map((r) => [`${r.field} ${r.gram}`, Number(r.entries)]));
-    return { terms, surveys, names, extended, common };
+    return { terms, surveys, phrase, names, extended, common };
   }
 
   /** 整串都找不到時，拆成幾個查得到的華語詞 */

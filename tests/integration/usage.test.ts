@@ -1,6 +1,7 @@
 /** 用華語找台語：照辭典例句實際用的詞條排序（docs/02-data.md 第 4 節、docs/09-decisions.md P71）。 */
 import { beforeAll, describe, expect, test } from 'vitest';
 import { loadDictionary } from '../../scripts/build-data.ts';
+import { type ExamplePhrase, examplePhrases, PHRASE } from '../../scripts/lib/phrases.ts';
 import { buildMandarinTerms, type MandarinTerm, usageExam } from '../../scripts/lib/terms.ts';
 import { searchKey } from '../../src/core/text.ts';
 
@@ -314,6 +315,39 @@ describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來'
       const written = new Set(more.map((t) => searchKey(han(t.entryId) ?? '')));
       expect(written.size, term).toBeLessThanOrEqual(1);
     }
+  });
+});
+
+describe('沒有單一詞條可以對應的華語說法，例句多半怎麼寫', () => {
+  let phrases: ExamplePhrase[];
+  beforeAll(() => {
+    phrases = examplePhrases(source.moe, [...learned.values()].flat());
+  });
+
+  test('全部的清單', () => {
+    // 官方檔更新後這份清單可能會變，變了要逐條看過
+    expect(phrases.map(({ key, han }) => `${key}→${han}`).join(' ')).toBe(
+      '一句→一句 一無是處→無一地好 不公平→無公平 什麼事→啥物代誌 他的→伊的 你的→你的 俗諺→俗語講 兩個→兩个 ' +
+        '動不動就→磕袂著就 受到→受著 吃藥→食藥仔 在臺灣→佇臺灣 女朋友→女朋友 幾個→幾个 快一點→較緊咧 ' +
+        '怎麼可能→哪有可能 所謂→人講 拿他沒辦法→無伊法 收到→收著 放在→囥佇 整晚→規暝 日本→日本 是用→是用 ' +
+        '最好的→上好的 會在→會佇 有志氣→有志氣 殺人→刣人 比較重→較要緊 沒事→無代誌 洗碗→洗碗 清理→清清咧 ' +
+        '煮飯→煮飯 的生意→的生理 看到→看著 看過→看過 看開→看較開咧 睡不著→睏袂去 硬要→硬欲 第二→第二 ' +
+        '簡單的→簡單的 肚子痛→腹肚疼 臺灣→臺灣 臺灣人→臺灣人 街上→佇街仔路 親朋好友→親情朋友 話說→俗語講 ' +
+        '賺到→趁著 踏實→跤踏實地 都會→攏會 頭獎→著頭獎',
+    );
+  });
+
+  test('是例句的原文，次數數得出來', () => {
+    for (const { key, han: wording, times, sentences } of phrases) {
+      const rows = source.moe.examples.filter((x) => x.mandarin.includes(key) || key.includes('臺'));
+      expect(rows.filter((x) => x.han.includes(wording)).length, key).toBeGreaterThanOrEqual(times);
+      expect(times / sentences, key).toBeGreaterThanOrEqual(PHRASE.share * PHRASE.longer);
+    }
+  });
+
+  test('有合適詞條的、調查過的不提示', () => {
+    const keys = new Set(phrases.map((p) => p.key));
+    for (const term of ['房子', '弟弟', '不要', '醫生', '問題']) expect(keys.has(term), term).toBe(false);
   });
 });
 

@@ -129,6 +129,14 @@ CREATE TABLE mandarin_term (
   PRIMARY KEY (term_key, seq)
 ) WITHOUT ROWID;
 
+-- 沒有單一詞條可以對應的華語說法（「放在」），辭典例句多半怎麼寫（囥佇）；從例句擷取的片段，照原文
+CREATE TABLE example_phrase (
+  term_key      TEXT PRIMARY KEY,
+  han           TEXT NOT NULL,
+  times         INTEGER NOT NULL, -- 幾句這樣寫
+  sentences     INTEGER NOT NULL  -- 這個華語說法出現在幾句的華語翻譯裡
+) WITHOUT ROWID;
+
 -- 「詞彙比較」工作表裡，用這個詞條來說的華語詞，存原文
 CREATE TABLE dialect_term (
   entry_id      INTEGER NOT NULL REFERENCES entry(id),
