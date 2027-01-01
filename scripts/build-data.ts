@@ -317,6 +317,8 @@ export interface BuildOptions {
   /** 俗寫對照表的位置；測試用壞掉的對照表時才會指定 */
   variantsFile?: string;
   singlesFile?: string;
+  /** 只留下哪些例句（依序從 0 算）；整句考試要把當考題的那一半拿掉時才會指定 */
+  keepExample?: (index: number) => boolean;
 }
 
 /** 官方檔與對應華語。成績單的「用華語找台語」也要從這裡重算 */
@@ -335,6 +337,7 @@ export function build({
   ...options
 }: BuildOptions): BuildReport {
   const { bytes, moe, gloss } = loadDictionary(options.includeMandarinGloss);
+  if (options.keepExample) moe.examples = moe.examples.filter((_, i) => options.keepExample?.(i));
   const snapshot = readSnapshot(MOE_FILE, bytes);
   const termsBytes = readFileSync(TERMS_FILE);
   const termsSnapshot = readSnapshot(TERMS_FILE, termsBytes);

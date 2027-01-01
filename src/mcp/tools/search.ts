@@ -1,6 +1,6 @@
 import * as z from 'zod/v4';
 import { hasBigram, hasHan, stripHanMarks } from '../../core/text.ts';
-import type { ExamplePhrase, SurveyedWord } from '../../store/types.ts';
+import type { ExampleHit, ExamplePhrase, SurveyedWord } from '../../store/types.ts';
 import { formatBrief, formatFooter } from '../format.ts';
 import { presenter } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, sourceSchema } from '../schemas.ts';
@@ -79,6 +79,16 @@ function exampleWording(query: string, phrase: ExamplePhrase | null): string {
   return `辭典例句的華語翻譯有「${query.trim()}」的 ${sentences} 句，台語有 ${times} 句寫「${han}」。`;
 }
 
+/** 沒有單一詞條可以對應時（整句話、「好喝」），辭典裡最像的例句。意思不一定相同，要請呼叫端看過再參考 */
+function similarSentences(query: string, sentences: readonly ExampleHit[], urlTemplate: string): string {
+  if (sentences.length === 0) return '';
+  const listed = sentences.map(({ han, tl, mandarin, entryId, headword }, i) => {
+    const url = urlTemplate.replace('{id}', String(entryId));
+    return `${i + 1}. ${han}　${tl}（${mandarin}）　出自詞條「${stripHanMarks(headword)}」${url} 。`;
+  });
+  return `辭典例句的華語翻譯裡，和「${query.trim()}」用字最像的有這幾句，意思不一定相同，可以參考台語怎麼寫：${listed.join('')}`;
+}
+
 /** 查不到時的下一步。查的常是照聲音寫的借音字，這時照字面猜意思會換成不相干的詞 */
 function notFound(query: string, context: ToolContext): string[] {
   const shorter = '可以換一個較短或較常見的說法再搜尋';
@@ -108,7 +118,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         `「${query}」太短，搜尋釋義與例句至少要連續兩個字。只查一個字時，請把 scope 設為 headword（詞目）或 mandarin（華語）。`,
       );
     }
-    const { hits, surveyed, phrase, total, extendedTotal, extendedFrom, relaxed, partial } =
+    const { hits, surveyed, phrase, sentences, total, extendedTotal, extendedFrom, relaxed, partial } =
       await context.store.search({
         query,
         scope,
@@ -135,6 +145,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       : `沒有「${query}」這個詞，改用${words}找。`;
     const instead = words && `${how}請確認意思，需要時自己組合。`;
     const spread = offset === 0 ? dialectSpread(surveyed) + exampleWording(query, phrase) : '';
+    const similar = similarSentences(query, sentences, context.entryUrlTemplate);
     const next: string[] = [];
     if (results.length === 0) {
       if (!total && !spread && offset === 0) next.push(...notFound(query, context));
@@ -146,7 +157,10 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       }
       if (truncated) next.push(`還有更多結果，把 offset 設為 ${offset + results.length} 可看下一頁。`);
     }
-    const meta = present.meta(truncated, (results.length > 0 ? instead : '') + spread + next.join(''));
+    const meta = present.meta(
+      truncated,
+      (results.length > 0 ? instead : '') + spread + next.join('') + similar,
+    );
 
     const sections: string[] = [];
     if (results.length === 0) {
@@ -171,6 +185,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       );
     }
     sections.push(...next);
+    if (similar) sections.push(similar);
     sections.push(formatFooter(meta, results));
     return {
       structured: { results, total, extended_total: extendedTotal, meta },

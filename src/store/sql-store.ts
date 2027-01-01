@@ -1,6 +1,7 @@
 /** DictStore 的 SQL 實作。SQLite 檔與 D1 共用，差別只在 SqlRunner。 */
 import { type ExtEntry, extendedReadings } from '../core/extended.ts';
 import { isPlainer, pieces, simpler, split } from '../core/mandarin.ts';
+import { gramWeights, pickSimilar } from '../core/similar.ts';
 import { bigrams, excerpt, searchKey, searchText, stripHanMarks } from '../core/text.ts';
 import type {
   DictStore,
@@ -164,7 +165,36 @@ const PICK_EXAMPLES = `
     SELECT j.value FROM json_each(?1) j
     ORDER BY (SELECT c.entries FROM gram_common c WHERE c.field = 'ex' AND c.gram = j.value) LIMIT 1)
   LIMIT ?3`;
+/** 整句話沒有詞條可以對應時，列幾句最像的例句；超過 12 個字的多列兩句 */
+const sentenceCount = (query: string) => ([...query].length > 12 ? 5 : 3);
+/** 找最像的例句時，最多讀幾列倒排表、核對幾個詞條的例句 */
+const SENTENCE_POSTINGS = 1_500;
+const SENTENCE_ENTRIES = 60;
+/** 華語翻譯裡有這些字組的例句：先挑字組分數加起來最高的詞條，再讀它們的例句 */
+const PICK_SENTENCES = `
+  SELECT x.entry_id AS id, x.han AS han, x.tl AS tl, x.mandarin AS mandarin,
+         (SELECT e.han FROM entry e WHERE e.id = x.entry_id) AS headword
+  FROM (SELECT g.entry_id AS id FROM json_each(?1) j
+        CROSS JOIN gram g ON g.field = 'exm' AND g.gram = j.value ->> 0
+        GROUP BY g.entry_id ORDER BY sum(j.value ->> 1) DESC, g.ord LIMIT ?2) p
+  CROSS JOIN example x ON x.entry_id = p.id
+  WHERE x.mandarin IS NOT NULL`;
 const SOURCES: Statement = { sql: 'SELECT * FROM source', params: [] };
+
+/** 找例句的查詢。太常見的字組只拿來算有多像，不拿來找 */
+function sentenceStatement(
+  weights: ReadonlyMap<string, number>,
+  common: ReadonlyMap<string, number>,
+): Statement {
+  let rows = 0;
+  const grams = [...weights]
+    .sort(([, a], [, b]) => b - a)
+    .filter(([gram], i) => {
+      rows += common.get(`exm ${gram}`) ?? 0;
+      return i === 0 || rows <= SENTENCE_POSTINGS;
+    });
+  return { sql: PICK_SENTENCES, params: [JSON.stringify(grams), SENTENCE_ENTRIES] };
+}
 
 const normalize = (field: Field, text: string) => (field === 'han' ? searchKey(text) : searchText(text));
 const isPosting = (row: SqlRow): Posting => ({ id: Number(row.id), ord: Number(row.ord) });
@@ -290,13 +320,7 @@ export class SqlDictStore implements DictStore {
     const [rows = []] = await this.#batch([
       { sql: PICK_EXAMPLES, params: [JSON.stringify(grams), text, limit] },
     ]);
-    return rows.map((r) => ({
-      entryId: Number(r.id),
-      headword: String(r.headword),
-      han: String(r.han),
-      tl: String(r.tl),
-      mandarin: r.mandarin === null ? null : String(r.mandarin),
-    }));
+    return rows.map(toExample);
   }
 
   async search(options: SearchQuery): Promise<SearchResult> {
@@ -347,6 +371,8 @@ export class SqlDictStore implements DictStore {
     const translations = words.filter(official);
     const others = words.filter((hit) => !official(hit));
 
+    // 查詢本身就是詞的，看詞條就好；不是的（整句話、「好喝」），附上最像的例句
+    const isWord = translations.length > 0 || [...best.values()].some(({ tier }) => tier <= EXACT_TIER.term);
     let relaxed: string[] = [];
     let partial = false;
     if (translations.length > 0) {
@@ -358,7 +384,7 @@ export class SqlDictStore implements DictStore {
         if (term === found) offer(id, { ord, tier, field: FIELD_OF_KIND[kind], term, said });
       }
       if (found) relaxed = [found];
-    } else if (![...best.values()].some(({ tier }) => tier <= EXACT_TIER.term)) {
+    } else if (!isWord) {
       // 只在釋義之類的地方找到（「很快」只有釋義寫「很快」的嗄）：別的說法有對應華語的也列，排在後面（緊）
       const direct = ({ kind }: TermRow) => EXACT_TIER[kind] === EXACT_TIER.gloss;
       const found = alternatives.find(
@@ -375,9 +401,11 @@ export class SqlDictStore implements DictStore {
 
     // 查詢本身找不到、改用別的說法時，對應華語也找包含那個說法的：「很累」→「累」→ 對應華語是「疲累」的忝
     const wider = partial ? [] : relaxed.flatMap((term) => planFields(['gloss'], term));
-    const { matches, complete } = await this.#containing(
+    const weights = byMandarin && !isWord && offset === 0 ? gramWeights(trimmed, common) : new Map();
+    const { matches, complete, sentences } = await this.#containing(
       wider.length > 0 ? [...plans.filter(({ field }) => field !== 'gloss'), ...wider] : plans,
       common,
+      weights.size > 0 ? [sentenceStatement(weights, common)] : [],
     );
     for (const [field, postings] of matches) {
       const term = field === 'gloss' && wider.length > 0 ? relaxed[0] : undefined;
@@ -416,6 +444,7 @@ export class SqlDictStore implements DictStore {
       hits,
       surveyed,
       phrase,
+      sentences: pickSimilar(sentences, weights, sentenceCount(trimmed)),
       total: complete ? listed.length + others.length : null,
       extendedTotal: others.length,
       extendedFrom: listed.length,
@@ -482,21 +511,27 @@ export class SqlDictStore implements DictStore {
     const [found = []] = await this.#batch([termStatement(candidates, PIECE_ROWS)]);
     const rows = found.map(isTermRow);
     const terms = split(query, new Set(rows.map((r) => r.term)));
-    return {
-      terms,
-      // 長的先列：「量子電腦」最有用的是「電腦」
-      rows: [...terms]
-        .sort((a, b) => [...b].length - [...a].length)
-        .flatMap((term) => rows.filter((r) => r.term === term).sort((a, b) => a.ord - b.ord)),
-    };
+    // 長的先列：「量子電腦」最有用的是「電腦」。每一段輪流列，第一頁才看得到每一段怎麼說
+    const lists = [...terms]
+      .sort((a, b) => [...b].length - [...a].length)
+      .map((term) => rows.filter((r) => r.term === term).sort((a, b) => a.ord - b.ord));
+    const turns = Array.from({ length: PIECE_ROWS }, (_, turn) => lists.flatMap((list) => list[turn] ?? []));
+    return { terms, rows: turns.flat() };
   }
 
-  /** 各欄位裡包含查詢字串的詞條。用二字組找候選，查詢超過兩個字時再回原文核對。 */
-  async #containing(plans: readonly FieldPlan[], common: ReadonlyMap<string, number>) {
+  /**
+   * 各欄位裡包含查詢字串的詞條。用二字組找候選，查詢超過兩個字時再回原文核對。
+   * beside 是找例句的查詢，和候選同一趟讀回來
+   */
+  async #containing(
+    plans: readonly FieldPlan[],
+    common: ReadonlyMap<string, number>,
+    beside: readonly Statement[],
+  ) {
     const matches = new Map<Field, Posting[]>();
     let complete = true;
 
-    if (plans.length === 0) return { matches, complete };
+    if (plans.length === 0) return { matches, complete, sentences: [] };
 
     // 挑最少見的字組當起點。少見的用一個就夠；都常見時用兩個取交集。
     const lookups = plans.flatMap(({ field, grams }) => {
@@ -504,12 +539,14 @@ export class SqlDictStore implements DictStore {
       const [first = '', second] = [...grams].sort((a, b) => frequency(a) - frequency(b));
       return (second && frequency(first) > 0 ? [first, second] : [first]).map((gram) => ({ field, gram }));
     });
-    const postings = await this.#batch(
-      lookups.map(({ field, gram }) => ({
+    const postings = await this.#batch([
+      ...lookups.map(({ field, gram }) => ({
         sql: 'SELECT entry_id AS id, ord FROM gram WHERE field = ? AND gram = ? ORDER BY ord LIMIT ?',
         params: [field, gram, POSTING_ROWS],
       })),
-    );
+      ...beside,
+    ]);
+    const sentences = postings.slice(lookups.length).flat().map(toExample);
 
     const candidates = new Map<Field, Posting[]>();
     lookups.forEach(({ field }, i) => {
@@ -539,7 +576,7 @@ export class SqlDictStore implements DictStore {
         rows.filter((p) => has(p.id)),
       );
     });
-    return { matches, complete };
+    return { matches, complete, sentences };
   }
 
   /** 各欄位、各詞條的原文 */
@@ -631,6 +668,14 @@ const FIELD_OF_KIND = {
   local: 'survey',
   char: 'gloss',
 } as const;
+
+const toExample = (row: SqlRow): ExampleHit => ({
+  entryId: Number(row.id),
+  headword: String(row.headword),
+  han: String(row.han),
+  tl: String(row.tl),
+  mandarin: row.mandarin === null ? null : String(row.mandarin),
+});
 
 const isTermRow = (row: SqlRow): TermRow => ({
   ...isPosting(row),

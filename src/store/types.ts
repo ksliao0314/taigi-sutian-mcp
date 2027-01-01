@@ -127,6 +127,8 @@ export interface SearchResult {
   hits: SearchHit[];
   /** 沒有單一詞條可以對應的華語說法（「放在」），辭典例句多半怎麼寫；與翻到第幾頁無關 */
   phrase: ExamplePhrase | null;
+  /** 沒有單一詞條可以對應時，華語翻譯和查詢最像的幾句例句；只在第一頁找 */
+  sentences: ExampleHit[];
   /** 官方「詞彙比較」調查過這個華語詞時，十個腔調的每一種說法，越多腔調用的越前面；與翻到第幾頁無關 */
   surveyed: SurveyedWord[];
   /** 命中總數；讀取量達到上限、沒有全部核對時為 null */
