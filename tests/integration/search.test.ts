@@ -339,9 +339,14 @@ describe('用華語找台語', () => {
 
   test('只有釋義、例句裡提到這個詞：說明結果不一定是它的台語說法', async () => {
     const said = '對應華語沒有「有些」這個詞。下面是釋義、例句裡提到它的，不一定是這個意思';
-    const { data, text } = await search('有些', { scope: 'mandarin' });
+    const { data, text } = await search('有些', { scope: 'mandarin', include_extended: false });
     expect(data.meta.notice).toContain(said);
     expect(text).toContain(said);
+    // 擴充詞庫有整個詞相同的：排在這些前面，兩種都說清楚
+    const both = (await search('有些', { scope: 'mandarin' })).data;
+    expect(both.results[0]).toMatchObject({ han: '有寡', is_moe: false });
+    expect(both.meta.notice).toContain('擴充詞庫有，提前列出 2 筆（不是教育部用字，引用時請說明）');
+    expect(both.meta.notice).toContain('其他的是釋義、例句裡提到它的，不一定是這個意思');
     for (const query of ['知道', '很快', '歡喜', '一個人']) {
       expect((await search(query, { scope: 'mandarin' })).data.meta.notice, query).not.toContain('提到它的');
     }

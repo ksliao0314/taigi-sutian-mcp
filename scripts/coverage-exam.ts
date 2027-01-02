@@ -48,7 +48,7 @@ const QUESTIONS = { words: 1200, sentences: 1000, phrases: 600 };
 
 type Used = { example: ExampleRow; used: ReadonlySet<number> };
 
-/** 用華語詞去查：那一句實際用的詞條在不在前幾名；例句佐證寫的和那一句相不相同 */
+/** 用華語詞去查：那一句實際用的詞條（或擴充詞庫的同一個寫法）在不在前幾名；例句佐證寫的和那一句相不相同 */
 async function mandarinWord(
   usage: string,
   context: ToolContext,
@@ -64,9 +64,16 @@ async function mandarinWord(
       includeExtended: true,
     });
     const top = (n: number) =>
-      places.filter(({ example, used }) =>
-        hits.slice(0, n).some(({ id }) => id !== null && id !== example.entryId && used.has(id)),
-      );
+      places.filter(({ example, used }) => {
+        const taigi = searchText(example.han);
+        return hits
+          .slice(0, n)
+          .some(({ id, extended }) =>
+            id === null
+              ? extended !== null && taigi.includes(searchText(extended.han))
+              : id !== example.entryId && used.has(id),
+          );
+      });
     const said = phrase ? places.filter(({ example }) => example.han.includes(phrase.han)) : [];
     const helped = new Set([...top(3), ...said]);
     tally.add(usage, '第一名', top(1).length, places.length);
@@ -74,7 +81,8 @@ async function mandarinWord(
     tally.add(usage, '前三名或例句佐證', helped.size, places.length);
     tally.add(usage, '前二十名（只差排序）', top(20).length, places.length);
     if (phrase) tally.add(usage, '佐證和那一句相同', said.length, places.length);
-    const shown = hits.slice(0, 3).flatMap(({ id }) => {
+    const shown = hits.slice(0, 3).flatMap(({ id, extended }) => {
+      if (extended) return [`${extended.han}*`];
       const owner = id === null ? undefined : context.lexicon.indexOf(id);
       return owner === undefined ? [] : [context.lexicon.entry(owner).han];
     });

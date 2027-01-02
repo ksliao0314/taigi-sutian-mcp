@@ -75,6 +75,22 @@ describe('taigi_lookup', () => {
     expect(text).toContain('確認意思相同的話，請用這裡的寫法');
   });
 
+  test.each([
+    ['九份', 'Káu-hūn', '地名，擴充詞庫，非教育部用字', 'CC0 1.0'],
+    ['人工智慧', 'jîn-kang tì-huī', MARK, 'CC BY 4.0'],
+  ])('公視新詞與地名：標示不是教育部用字，帶自己的出處（%s）', async (query, tl, type, license) => {
+    const { data, text } = await call('taigi_lookup', { query });
+    expect(data.results[0]).toMatchObject({
+      id: null,
+      han: query,
+      tl,
+      type,
+      is_moe: false,
+      source: { license },
+    });
+    expect(text).toContain(`〔${type}〕`);
+  });
+
   test('拼音：教育部沒有這個音才查擴充詞庫', async () => {
     const { data } = await call('taigi_lookup', { query: 'pông-phài' });
     expect(data.results[0]).toMatchObject({ han: '滂湃', match: 'extended', is_moe: false });
@@ -151,6 +167,38 @@ describe('taigi_search', () => {
     expect(pages.slice(0, 50)).toEqual(whole.data.results);
     const { data } = await search({ query: '吝嗇', limit: 5, offset: from });
     expect(data.results.every((r: Any) => !r.is_moe)).toBe(true);
+  });
+
+  test('教育部沒有這個華語詞、只能拆開來找時，擴充詞庫整個詞相同的先列，並說清楚不是教育部用字', async () => {
+    const { data, text } = await search({ query: '英國', scope: 'mandarin', limit: 50 });
+    expect(data.results[0]).toMatchObject({ han: '英國', is_moe: false });
+    // 接著是拆開來找的教育部詞條，再來最多兩筆別的寫法
+    expect(data.results.slice(1, 3).every((r: Any) => r.is_moe)).toBe(true);
+    const flags: boolean[] = data.results.map((r: Any) => r.is_moe);
+    const early = flags.slice(0, 5).filter((f) => !f).length;
+    expect(early).toBe(2);
+    // 後面的照樣是教育部在前、擴充詞庫在最後
+    const later = flags.slice(5);
+    expect(later).toEqual([...later].sort((x, y) => Number(y) - Number(x)));
+    expect(text).toContain(
+      '對應華語沒有「英國」這個詞，擴充詞庫有，提前列出 2 筆（不是教育部用字，引用時請說明）',
+    );
+    const off = await search({ query: '英國', scope: 'mandarin', limit: 50, include_extended: false });
+    expect(off.data.results.every((r: Any) => r.is_moe)).toBe(true);
+    expect(off.text).not.toContain('擴充詞庫');
+  });
+
+  test('提前列的也不重複、不遺漏，總數與翻頁位置正確', async () => {
+    for (const query of ['英國', '國民黨', '九份']) {
+      const whole = (await search({ query, limit: 50 })).data;
+      const pages = [];
+      for (let offset = 0; offset < whole.total; offset += 4) {
+        pages.push(...(await search({ query, limit: 4, offset })).data.results);
+      }
+      expect(pages).toHaveLength(whole.total);
+      expect(pages.slice(0, 50)).toEqual(whole.results);
+      expect(pages.filter((r: Any) => !r.is_moe)).toHaveLength(whole.extended_total);
+    }
   });
 
   test('漢字完全相同也找得到；範圍是釋義、例句時不包含擴充詞庫', async () => {

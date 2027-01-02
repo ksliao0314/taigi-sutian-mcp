@@ -30,7 +30,7 @@ const input = inputObject({
     .boolean({ error: 'include_extended 必須是 true 或 false。' })
     .default(true)
     .describe(
-      '是否包含擴充詞庫（iTaigi、台華線頂，非教育部用字）。只比對華語或漢字完全相同的，排在教育部詞條之後',
+      '是否包含擴充詞庫（公視新詞、台灣地名、iTaigi、台華線頂，非教育部用字）。只比對華語或漢字完全相同的；教育部有這個詞時排在最後',
     ),
 });
 
@@ -45,7 +45,10 @@ const output = z.object({
     }),
   ),
   total: z.number().int().nullable().describe('命中總數；筆數太多、沒有全部核對時為 null'),
-  extended_total: z.number().int().describe('其中有幾筆是擴充詞庫的詞（非教育部用字）；都排在最後'),
+  extended_total: z
+    .number()
+    .int()
+    .describe('其中有幾筆是擴充詞庫的詞（非教育部用字）；教育部有這個詞時都排在最後'),
   meta: entryMetaSchema,
 });
 
@@ -112,7 +115,8 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       offset,
       includeExtended: include_extended,
     });
-    const { hits, surveyed, phrase, sentences, total, extendedTotal, extendedFrom, relaxed, placed } = found;
+    const { hits, surveyed, phrase, sentences, total, relaxed, placed } = found;
+    const { extendedTotal, extendedFrom, extendedEarly } = found;
     // 來源資料在搜尋的第一次往返時已經一起讀進來
     const present = await presenter(context);
     const entries = new Map(
@@ -127,14 +131,18 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     // 超過最後一頁時沒有更多了；沒有算出總數的，也一樣
     const truncated = results.length > 0 && (total === null || offset + results.length < total);
     const words = relaxed.map((t) => `「${asTyped(query, t)}」`).join('、');
+    const whole =
+      extendedEarly > 0
+        ? `對應華語沒有「${query}」這個詞，擴充詞庫有，提前列出 ${extendedEarly} 筆（不是教育部用字，引用時請說明）。`
+        : '';
     const how = {
-      only: `沒有「${query}」這個詞，改用${words}找。`,
-      before: `對應華語沒有「${query}」這個詞。先列用${words}找的，後面是釋義、例句裡提到它的，不一定是這個意思。`,
+      only: whole ? `${whole}其他是用${words}找的教育部詞條。` : `沒有「${query}」這個詞，改用${words}找。`,
+      before: `${whole || `對應華語沒有「${query}」這個詞。`}${whole ? '其他的' : ''}先列用${words}找的，後面是釋義、例句裡提到它的，不一定是這個意思。`,
       after: `對應華語沒有「${query}」這個詞，另外用${words}找的排在後面。`,
     }[placed];
     const similar = similarSentences(query, sentences, context.entryUrlTemplate);
     const mentioned = found.onlyMentioned
-      ? `對應華語沒有「${query}」這個詞。下面是釋義、例句裡提到它的，不一定是這個意思，不要直接當成它的台語說法。${similar && '台語怎麼說，請先看最後附的例句。'}`
+      ? `${whole || `對應華語沒有「${query}」這個詞。`}${whole ? '其他的' : '下面'}是釋義、例句裡提到它的，不一定是這個意思，不要直接當成它的台語說法。${similar && '台語怎麼說，請先看最後附的例句。'}`
       : '';
     const instead = (words && `${how}請確認意思，需要時自己組合。`) || mentioned;
     const spread = offset === 0 ? dialectSpread(surveyed) + exampleWording(query, phrase) : '';
@@ -142,9 +150,10 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     if (results.length === 0) {
       if (!total && !spread && offset === 0) next.push(...notFound(query, context));
     } else {
-      if (extendedTotal > 0) {
+      if (extendedTotal > extendedEarly) {
         const reached = extendedFrom < offset + results.length;
-        const where = reached ? '排在最後' : `排在最後，把 offset 設為 ${extendedFrom} 可看`;
+        const last = reached ? '排在最後' : `排在最後，把 offset 設為 ${extendedFrom} 可看`;
+        const where = extendedEarly > 0 ? `提前列出的 ${extendedEarly} 筆以外都${last}` : last;
         next.push(`其中 ${extendedTotal} 筆出自擴充詞庫，不是教育部用字，${where}。`);
       }
       if (truncated) next.push(`還有更多結果，把 offset 設為 ${offset + results.length} 可看下一頁。`);

@@ -106,6 +106,9 @@ const TERM_ROWS = 200;
 /** 拆開來找時，每一段最多列幾個詞條 */
 const PIECE_ROWS = 5;
 
+/** 教育部沒有這個華語詞時，列幾筆拆開來找的，就穿插幾筆擴充詞庫整個詞相同的 */
+const EARLY_EXTENDED = 2;
+
 /** 學科術語與擴充詞庫只比對完全相同的華語與漢字；沒有例句，釋義也不拿來找 */
 const EXTENDED_OF_SCOPE: Record<SearchScope, ExtendedKey[]> = {
   mandarin: ['mandarin'],
@@ -462,7 +465,7 @@ export class SqlDictStore implements DictStore {
     if (byMandarin && isWeak && relaxed.length === 0 && translations.length === 0) {
       const parts = await this.#byPieces(trimmed, isMentioned);
       relaxed = parts.terms;
-      if ((isMentioned || words.length > 0) && relaxed.length > 0) placed = 'before';
+      if (isMentioned && relaxed.length > 0) placed = 'before';
       parts.rows.forEach(({ id, kind, term, said }, ord) => {
         offer(id, { ord, tier: SIMPLER_TIER, field: FIELD_OF_KIND[kind], term, said });
       });
@@ -472,28 +475,50 @@ export class SqlDictStore implements DictStore {
     // 學科術語的對譯排在完全相同的詞條後面、其餘的前面
     const after = ranked.findIndex(([, { tier }]) => tier > EXACT_TIER.term);
     const cut = after < 0 ? ranked.length : after;
-    const listed = [...ranked.slice(0, cut), ...translations, ...ranked.slice(cut)];
+    // 教育部沒有這個詞，只有拆開來的（英、國）或剛好提到它的：擴充詞庫整個詞相同的先穿插幾筆，其餘照樣排在最後
+    const loose = ranked.findIndex(([, { tier }]) => tier > EXACT_TIER.shared);
+    const split = Math.max(cut, loose < 0 ? ranked.length : loose);
+    const sameSpelling = others.filter(
+      ({ extended: word }) => word && searchKey(word.han) === searchKey(trimmed),
+    );
+    const mixes = byMandarin && isWeak && translations.length === 0;
+    // 教育部的詞條都只是釋義、例句裡提到它（有些 → 上、暢）：整個詞相同的先列完再列那些
+    const [leading] = ranked;
+    const onlyMentioned =
+      byMandarin &&
+      leading !== undefined &&
+      leading[1].tier >= CONTAINS_TIER.def &&
+      translations.length === 0;
+    const between = onlyMentioned ? 0 : EARLY_EXTENDED;
+    const front = mixes ? sameSpelling.slice(0, 1) : [];
+    const rest = others.filter((hit) => !front.includes(hit));
+    const early = mixes ? rest.slice(0, EARLY_EXTENDED) : [];
+    const listed = [
+      ...ranked.slice(0, cut),
+      ...translations,
+      ...ranked.slice(cut, split),
+      ...front,
+      ...ranked.slice(split, split + between),
+      ...early,
+      ...ranked.slice(split + between),
+      ...rest.slice(early.length),
+    ];
     const page = listed.slice(offset, offset + limit);
-    const [first] = listed;
-    const onlyMentioned = byMandarin && Array.isArray(first) && first[1].tier >= CONTAINS_TIER.def;
     const found = await this.#withSnippets(
       page.filter((item) => Array.isArray(item)),
       trimmed,
     );
     const hits = page.flatMap((item) => (Array.isArray(item) ? (found.shift() ?? []) : item));
-    const from = Math.max(0, offset - listed.length);
-    hits.push(...others.slice(from, from + limit - hits.length));
     return {
       hits,
       surveyed,
       phrase,
       sentences: pickSimilar(sentences, weights, sentenceCount(trimmed)),
-      total: complete ? listed.length + others.length : null,
+      total: complete ? listed.length : null,
       extendedTotal: others.length,
-      extendedFrom: listed.length,
-      sameSpelling: others.flatMap(({ extended: word }) =>
-        word && searchKey(word.han) === searchKey(trimmed) ? word : [],
-      ),
+      extendedFrom: listed.length - rest.length + early.length,
+      extendedEarly: front.length + early.length,
+      sameSpelling: sameSpelling.flatMap(({ extended: word }) => word ?? []),
       relaxed,
       placed,
       onlyMentioned,

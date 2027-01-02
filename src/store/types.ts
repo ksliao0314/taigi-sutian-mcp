@@ -137,15 +137,17 @@ export interface SearchResult {
   total: number | null;
   /** total 之中，有幾筆是擴充詞庫（教育部以外）的詞 */
   extendedTotal: number;
-  /** 第一筆擴充詞庫的詞排在第幾（從 0 起算），翻頁用 */
+  /** 排在最後的擴充詞庫的詞從第幾筆開始（從 0 起算），翻頁用 */
   extendedFrom: number;
+  /** 教育部沒有這個華語詞時，擴充詞庫整個詞相同的有幾筆提前列 */
+  extendedEarly: number;
   /** 擴充詞庫裡寫法和查詢相同的詞；與翻到第幾頁無關，用來說明它怎麼唸 */
   sameSpelling: ExtEntry[];
   /** 查詢本身找不到、改用別的華語詞才找到時，是那些詞；否則是空的 */
   relaxed: string[];
   /** 用 relaxed 找的排在哪裡：查詢本身也在釋義之類的地方找得到時，排在那些的前面或後面；都找不到就只有它們 */
   placed: 'only' | 'before' | 'after';
-  /** 排第一的也只是釋義、例句裡提到查詢的華語詞（「有些」），沒有一個是它的台語說法 */
+  /** 教育部詞條只是釋義、例句裡提到查詢的華語詞（「有些」），沒有一個是它的台語說法 */
   onlyMentioned: boolean;
 }
 
