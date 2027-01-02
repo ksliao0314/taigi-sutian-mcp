@@ -69,8 +69,8 @@ export interface MatchOptions {
   maxDistance?: number;
   /** 是否也比對音節數差一的詞 */
   allowLengthDifference?: boolean;
-  /** 額外加分，例如意思與提示相符 */
-  bonus?: ((owner: number) => number) | undefined;
+  /** 額外加分，例如意思與提示相符。from：這一段從第幾個音節開始 */
+  bonus?: ((owner: number, from: number) => number) | undefined;
   /** 是否看借音的規律（likeness.ts）。切分時不看：切得越碎，單字越容易剛好合乎規律 */
   useLikeness?: boolean;
   /** 只有 segment 看：一定要切開，不可以整串當成一個詞 */
@@ -334,7 +334,7 @@ export class Matcher {
         const distance = sum / divisor;
         if (distance > maxDistance) continue;
         const owner = bucket.owners[w] ?? 0;
-        let score = distance + (this.#priors[owner] ?? 0) - (bonus?.(owner) ?? 0);
+        let score = distance + (this.#priors[owner] ?? 0) - (bonus?.(owner, from) ?? 0);
         if (usual) score -= usual(w) / n;
         else if (preference) score += OTHER_LENGTH;
         const earlier = best.get(owner);
@@ -478,7 +478,8 @@ export class Matcher {
         const wanted = { ...options, limit: Math.max(limit, WORDING.hits) };
         const only = { ...wanted, allowLengthDifference: false, useLikeness: false };
         for (const hit of this.match(query, only, from, to)) {
-          const sound = WORDING.distance * hit.distance - WORDING.bonus * (options.bonus?.(hit.owner) ?? 0);
+          const sound =
+            WORDING.distance * hit.distance - WORDING.bonus * (options.bonus?.(hit.owner, from) ?? 0);
           const own = sound * (to - from) + rarity(hit.owner) + WORDING.chunk;
           const piece: Piece = { from, hit, own, cost: own, previous: null };
           for (const before of endingAt[from] ?? []) {

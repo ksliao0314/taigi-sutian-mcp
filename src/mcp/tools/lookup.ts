@@ -4,7 +4,14 @@ import type { ExtEntry } from '../../core/extended.ts';
 import type { Variant } from '../../core/lexicon.ts';
 import { isDefinedAs, isPlainer } from '../../core/mandarin.ts';
 import { type Plain, plainWord, sameReading } from '../../core/query.ts';
-import { bareText, type Confidence, officialMatches } from '../../core/sound.ts';
+import {
+  bareText,
+  type Confidence,
+  MAX_SYLLABLES,
+  mixedParts,
+  officialMatches,
+  readSoundInput,
+} from '../../core/sound.ts';
 import { parseText } from '../../core/subtitle.ts';
 import {
   asTyped,
@@ -125,8 +132,11 @@ const found = (list: { official?: Entry[]; extended?: ExtEntry[] }, match: Match
   };
 };
 
-async function byId({ store }: ToolContext, query: string): Promise<Found> {
-  const id = Number(query.normalize('NFKC'));
+/** 詞目編號：1060、#1060，或直接貼上詞條網址 */
+const ENTRY_ID = /^(?:#|https?:\/\/sutian\.moe\.edu\.tw\/\S*\/su\/)?(\p{Nd}+)(?:\/?(?:#\p{Nd}*)?)$/u;
+
+async function byId({ store }: ToolContext, number: string): Promise<Found> {
+  const id = Number(number.normalize('NFKC'));
   return found({ official: Number.isSafeInteger(id) ? await store.getEntries([id]) : [] }, 'exact', 1);
 }
 
@@ -154,6 +164,8 @@ async function beyond(
 }
 
 /** 詞目 → 教育部異用字 → 俗寫對照表 → 學科術語 → 擴充詞庫，前一層有結果就不往下 */
+const HAS_LATIN = /\p{Script=Latin}/u;
+
 async function byHan(context: ToolContext, query: string, limit: number): Promise<Found> {
   const { store } = context;
   const key = searchKey(query);
@@ -174,6 +186,24 @@ async function byHan(context: ToolContext, query: string, limit: number): Promis
     return { ...found({ official }, 'colloquial_spelling', MAX_LIMIT), variant };
   }
   return (await beyond(context, 'han', key, limit, query)) ?? found({}, 'extended', limit);
+}
+
+/** 漢羅（m̄通、食pn̄g）：漢字相同、羅馬字的讀音也相同的詞條。不是漢羅，或不是一個詞時是 null */
+async function byMixedScript(context: ToolContext, query: string, limit: number): Promise<Found | null> {
+  if (!HAS_LATIN.test(query) || context.lexicon.byHan(query).length > 0) return null;
+  const parts = mixedScript(context, query);
+  const [only, ...others] = parts?.owners ?? [];
+  if (only === undefined || others.length > 0) return null;
+  const official = await context.store.getEntries([context.lexicon.entry(only).id]);
+  return found({ official }, parts?.toned ? 'exact' : 'toneless', limit);
+}
+
+/** 漢羅的每一段是哪個詞 */
+function mixedScript({ lexicon }: ToolContext, query: string): { owners: number[]; toned: boolean } | null {
+  const input = readSoundInput(lexicon, query);
+  if (input.type === 'unreadable' || !input.han || input.count > MAX_SYLLABLES) return null;
+  const parts = mixedParts(lexicon, input);
+  return parts && { owners: parts.map(({ owner }) => owner), toned: input.toned };
 }
 
 /** 連著寫的拼音，辭典沒有的才查擴充詞庫，只試最可能的幾種切法 */
@@ -330,6 +360,15 @@ async function byPieces({ store, entryUrlTemplate }: ToolContext, query: string)
  */
 async function suggestByHan(context: ToolContext, query: string): Promise<Suggested> {
   const { store } = context;
+  const mixed = HAS_LATIN.test(query) ? mixedScript(context, query) : null;
+  if (mixed) {
+    const ids = mixed.owners.map((owner) => context.lexicon.entry(owner).id);
+    const written = mixed.owners.map((owner) => stripHanMarks(context.lexicon.entry(owner).han)).join('');
+    return {
+      suggested: await listed(context, ['spoken', ids]),
+      evidence: `全部用漢字寫是「${written}」（羅馬字的部分照讀音找，同音字很多，請依意思確認）。`,
+    };
+  }
   const [attested, { same, mentioned, simpler, term, plainer, wording }, part] = await Promise.all([
     attest(context, query),
     byMandarin(context, query),
@@ -467,15 +506,25 @@ function explainKin({ han, listedUnder = [] }: Entry): string {
 
 type Answer = ToolResult<z.infer<typeof output>>;
 
+/** 查到的讀音裡，和附上的拼音相同的 */
+const readingsAlike = ({ structured }: Answer, { syllables, written }: Plain): string[] => [
+  ...new Set(
+    structured.results
+      .flatMap(({ readings }) => readings.map(({ tl }) => tl))
+      .filter((tl) => syllables && sameReading(syllables, tl, hasToneInfo(written))),
+  ),
+];
+
 /** 送來的是「毋通（m̄-thang）」「毋通怎麼唸」，只查「毋通」。附了拼音的，說和辭典的一不一樣 */
-function withNote({ structured, text }: Answer, { han, syllables, written }: Plain): Answer {
-  const known = structured.results.flatMap(({ readings }) => readings.map(({ tl }) => tl));
-  const same = syllables ? known.filter((tl) => sameReading(syllables, tl, hasToneInfo(written))) : [];
+function withNote(answer: Answer, plain: Plain): Answer {
+  const { structured, text } = answer;
+  const { han, syllables, written } = plain;
+  const same = readingsAlike(answer, plain);
   const compared =
-    !syllables || known.length === 0 || structured.results.some((r) => r.matched_variant)
+    !syllables || structured.results.length === 0 || structured.results.some((r) => r.matched_variant)
       ? ''
       : same.length > 0
-        ? `附的拼音 ${written} 和這裡的讀音 ${[...new Set(same)].join('、')} 相同。`
+        ? `附的拼音 ${written} 和這裡的讀音 ${same.join('、')} 相同。`
         : `附的拼音 ${written} 不在這裡列的讀音裡：可能寫錯，也可能是別的腔。`;
   const note = `只查了裡面的「${han}」。${compared}`;
   const meta = { ...structured.meta, notice: note + structured.meta.notice };
@@ -524,8 +573,16 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
   input,
   output,
   async run({ query, detail, limit }, context) {
-    const byNumber = /^\p{Nd}+$/u.test(query);
+    const number = ENTRY_ID.exec(query)?.[1];
+    const byNumber = number !== undefined;
     const han = hasHan(query);
+    const plain = han ? plainWord(query) : null;
+    const only = ({ han }: Plain) => lookupTool.run({ query: han, detail, limit }, context);
+    // 附了拼音的（毋通 m̄-thang）先看；讀音對不上、又可能是漢羅的（代 tsì），照漢羅查
+    if (plain?.syllables) {
+      const answer = await only(plain);
+      if (plain.sure || readingsAlike(answer, plain).length > 0) return withNote(answer, plain);
+    }
     const {
       official,
       extended,
@@ -534,12 +591,12 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       variant,
       alsoFor = [],
     } = byNumber
-      ? await byId(context, query)
+      ? await byId(context, number)
       : han
-        ? await byHan(context, query, limit)
+        ? ((await byMixedScript(context, query, limit)) ?? (await byHan(context, query, limit)))
         : await byReading(context, query, limit);
-    const plain = han && official.length + extended.length === 0 ? plainWord(query) : null;
-    if (plain) return withNote(await lookupTool.run({ query: plain.han, detail, limit }, context), plain);
+    if (plain && !plain.syllables && official.length + extended.length === 0)
+      return withNote(await only(plain), plain);
     // 來源資料在上面第一次查詢時已經一起讀進來
     const present = await presenter(context);
 

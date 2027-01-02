@@ -25,9 +25,53 @@ describe('查詞', () => {
     expect(data.meta.notice).not.toContain('附的拼音');
   });
 
+  test.each([
+    '#1060',
+    'https://sutian.moe.edu.tw/zh-hant/su/1060/',
+    'https://sutian.moe.edu.tw/zh-hant/su/1060/#2',
+  ])('詞目編號的寫法：%s', async (query) => {
+    const { data } = await call('taigi_lookup', { query });
+    expect(data.results[0]).toMatchObject({ id: 1060 });
+  });
+
   test('寫成問句', async () => {
     const { data } = await call('taigi_lookup', { query: '毋通怎麼唸？' });
     expect(data.results[0]).toMatchObject({ id: 1060 });
+  });
+});
+
+describe('漢羅：漢字和羅馬字混著寫', () => {
+  test.each([
+    ['m̄通', 1060, 'exact'],
+    ['毋thang', 1060, 'toneless'],
+    ['m̄ 通', 1060, 'exact'],
+  ])('查詞：%s', async (query, id, match) => {
+    const { data } = await call('taigi_lookup', { query });
+    expect(data.results).toHaveLength(1);
+    expect(data.results[0]).toMatchObject({ id, match, matched_variant: null });
+  });
+
+  test('查詞：好幾個詞的，寫出全部用漢字的樣子，依序拆開', async () => {
+    const { data, text } = await call('taigi_lookup', { query: '我 beh 去 tshī-tiûnn' });
+    expect(data.results).toEqual([]);
+    expect(data.suggestions.map((s: { han: string }) => s.han)).toEqual(['我', '欲', '去', '市場']);
+    for (const shown of [data.meta.notice, text]) expect(shown).toContain('全部用漢字寫是「我欲去市場」');
+  });
+
+  test('以音找字：整句', async () => {
+    const { data } = await call('taigi_sound_match', { query: '我 beh 去 tshī-tiûnn 買菜' });
+    expect(data.input_type).toBe('romanization');
+    expect(data.meta.notice).toContain('「我欲去市場買菜」');
+  });
+
+  test('以音找字：打出來的漢字要在同一個位置', async () => {
+    const { data } = await call('taigi_sound_match', { query: '歹sè' });
+    expect(data.candidates[0]?.han).toBe('歹勢');
+  });
+
+  test.each(['A賽', 'K書'])('「%s」唸的是字母的名稱，不是漢羅', async (query) => {
+    const { data } = await call('taigi_sound_match', { query });
+    expect(data.input_type).toBe('hanzi');
   });
 });
 

@@ -398,6 +398,26 @@ export class Lexicon {
     );
   }
 
+  /** 這幾個字（經過 searchKey）在各個詞裡的全部讀音，漢羅用。掃一遍詞表，幾毫秒 */
+  soundsOf(chars: ReadonlySet<string>): Map<string, Syllable[]> {
+    const ids = new Map<string, Set<number>>();
+    const some = [...chars].flatMap((char) => (char === '臺' ? ['臺', '台'] : [char]));
+    for (const [, han, , , , readings] of this.#file.entries) {
+      if (!some.some((char) => han.includes(char))) continue;
+      const written = [...searchKey(stripHanMarks(han))];
+      written.forEach((char, at) => {
+        if (!chars.has(char)) return;
+        for (const [, , , , sounds] of readings) {
+          const id = sounds.length === written.length ? sounds[at] : undefined;
+          if (id !== undefined) ids.set(char, (ids.get(char) ?? new Set()).add(id));
+        }
+      });
+    }
+    return new Map(
+      [...ids].map(([char, found]) => [char, [...found].flatMap((id) => this.syllables[id] ?? [])]),
+    );
+  }
+
   get size(): number {
     return this.#file.entries.length;
   }

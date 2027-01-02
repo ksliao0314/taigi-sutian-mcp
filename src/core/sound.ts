@@ -4,6 +4,7 @@
  */
 import type { QuerySyllable } from './distance.ts';
 import type { ExtEntry, ExtendedLexicon } from './extended.ts';
+import { readHanLo } from './hanlo.ts';
 import type { Lexicon, Variant } from './lexicon.ts';
 import { HAS_BOPOMOFO, readBopomofo, readInline, readLoose } from './loose.ts';
 import { type Hit, MAX_CHUNK, type Wording } from './match.ts';
@@ -35,6 +36,8 @@ export interface ReadableInput {
   text: string;
   /** 把輸入理解成什麼音 */
   interpretedAs: string;
+  /** 漢羅混寫時，每個音節打出來的漢字；寫羅馬字的是空字串。其他輸入沒有 */
+  han?: readonly string[];
 }
 /** unreadable：不是漢字、注音，也拼不出台語的音 */
 export type SoundInput = ReadableInput | { type: 'unreadable' };
@@ -49,7 +52,9 @@ const PIECE = /[\p{Script=Han}\p{Co}]|[\p{Script=Bopomofo}ˊˇˋ˙˪˫]+|[A-Za-z
 
 export function readSoundInput(lexicon: Lexicon, query: string): SoundInput {
   const text = bareText(query);
-  if (hasHan(text) || HAS_BOPOMOFO.test(text)) return readMixed(lexicon, query, text);
+  if (hasHan(text) || HAS_BOPOMOFO.test(text)) {
+    return readMixedScript(lexicon, query, text) ?? readMixed(lexicon, query, text);
+  }
   const syllables = parseWord(query, { acceptPoj: true });
   if (syllables && hasToneInfo(query)) {
     return {
@@ -83,6 +88,42 @@ export function readSoundInput(lexicon: Lexicon, query: string): SoundInput {
     text,
     interpretedAs: chosen.map(([first]) => (first ? toneless(first) : '？')).join('-'),
   };
+}
+
+/**
+ * 漢羅（m̄通、我 beh 去）。不一定是的（母tang），整串照漢羅讀、每一段都找得到聲音和漢字都相同的詞才算。
+ * 不是就回 null
+ */
+function readMixedScript(lexicon: Lexicon, query: string, text: string): ReadableInput | null {
+  const mixed = readHanLo(lexicon, query);
+  if (!mixed) return null;
+  const { syllables, toned, han, sure } = mixed;
+  const input: ReadableInput = {
+    type: 'romanization',
+    borrowed: false,
+    syllables,
+    count: syllables.length,
+    toned,
+    text,
+    interpretedAs: syllables.map(([first]) => (first ? toneless(first) : '？')).join('-'),
+    han,
+  };
+  return sure || (input.count <= MAX_SYLLABLES && mixedParts(lexicon, input)) ? input : null;
+}
+
+/** 漢羅的每一段是哪個詞：整串是一個詞就是那一個，不然依序拆開。有一段聲音對不上、或缺了打出來的漢字，就是 null */
+export function mixedParts(lexicon: Lexicon, input: ReadableInput): SoundCandidate[] | null {
+  const { han = [] } = input;
+  const { candidates, segments } = soundMatch(lexicon, input, { limit: 1, hint: '', segment: true });
+  const covers = (parts: readonly (SoundCandidate | undefined)[]) => {
+    const written = [...parts.map((part) => (part ? lexicon.written(part.owner) : '')).join('')];
+    return (
+      parts.every((part) => part?.distance === 0) && han.every((char, i) => !char || written[i] === char)
+    );
+  };
+  const cut = (segments ?? []).map((segment) => segment.candidates[0]);
+  const ways = [candidates.slice(0, 1), cut].filter((way) => way.length > 0 && covers(way));
+  return (ways[0] as SoundCandidate[] | undefined) ?? null;
 }
 
 /** 漢字，可以夾注音或字母（A賽、ㄍㄧㄥ著） */
@@ -277,11 +318,20 @@ export function soundMatch(
   const { matcher } = lexicon;
   const terms = hintTerms(hint);
   const linked = input.type === 'hanzi' && !variant ? [...others, ...named(lexicon, input.text)] : others;
+  // 漢羅：打出來的漢字佔這一段幾成。除以長度，切成幾段加起來都一樣，不會偏向長的詞
+  const { han: typed = [] } = input;
+  const sameHan = (owner: number, from: number) => {
+    const written = typed.length > 0 ? [...lexicon.written(owner)] : [];
+    return written.filter((char, i) => char === typed[from + i]).length / (written.length || 1);
+  };
+  // 整串當一個詞比時，也會比到長短差一的詞，字的位置對不起來，不加分
+  const sameWhole = (owner: number) =>
+    [...lexicon.written(owner)].length === typed.length ? sameHan(owner, 0) : 0;
   const means = (owner: number) =>
     linked.includes(owner) || terms.some((t) => lexicon.means(owner, t)) ? HINT_BONUS : 0;
   // 提示說的是整串的意思，切開後每一段只是其中一部分，所以反過來也算：「真歹勢」的提示含有「歹勢」的意思
-  const meansPart = (owner: number) =>
-    terms.some((t) => lexicon.isPartOf(owner, t)) ? HINT_BONUS : means(owner);
+  const meansPart = (owner: number, from: number) =>
+    (terms.some((t) => lexicon.isPartOf(owner, t)) ? HINT_BONUS : means(owner)) + sameHan(owner, from);
 
   const candidate = ({ owner, reading, distance }: Hit): SoundCandidate => ({
     owner,
@@ -293,7 +343,9 @@ export function soundMatch(
   const query = matcher.prepare(input.syllables, input.type === 'hanzi');
   const hits = matcher.match(query, {
     limit: limit + 1 + fromTable.length,
-    ...((terms.length > 0 || linked.length > 0) && { bonus: means }),
+    ...((terms.length > 0 || linked.length > 0 || typed.length > 0) && {
+      bonus: (owner: number) => means(owner) + sameWhole(owner),
+    }),
   });
   const sounds = hits.map(candidate);
 
@@ -323,7 +375,7 @@ export function soundMatch(
           limit,
           mustSplit: worthCutting,
           wording: wordingOf(lexicon),
-          ...(terms.length > 0 && { bonus: meansPart }),
+          ...((terms.length > 0 || typed.length > 0) && { bonus: meansPart }),
         })
       : null;
   return {

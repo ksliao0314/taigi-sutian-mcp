@@ -91,6 +91,12 @@ export async function lookupEntries(context: ToolContext, { entries }: MoeData, 
       if (!/^\p{Script=Han}+$/u.test(han)) break;
       tally.one('查詞：附上拼音，或寫成問句', '回傳裡有', await has(query, entry), query);
     }
+    const mixed = mixedScript(han, reading.tl, 2);
+    for (const [name, write] of mixed ? SPELLINGS : []) {
+      const query = mixed?.map((part) => (HAN.test(part) ? part : write(part))).join('') ?? '';
+      const id = name === '不標調' ? '不標調' : '標調';
+      tally.one('查詞：漢羅', id, await has(query, entry), `${query}（${han}）`);
+    }
     for (const [name, write] of SPELLINGS) {
       const query = write(reading.tl);
       tally.one('查詞：拼音', name, await has(query, entry), `${query}（${han}）`);
@@ -104,6 +110,38 @@ export async function lookupEntries(context: ToolContext, { entries }: MoeData, 
     const { results, suggestions } = await lookup(context, han);
     const found = [...results, ...suggestions].some(({ id }) => id === entry.id);
     tally.one('查詞：異用字', '回傳裡有', found, `${han}（${entry.han}）`);
+  }
+}
+
+const HAN = /^\p{Script=Han}$/u;
+
+/** 每 every 個字把一個改寫成拼音，第一個改的是第幾個字看總字數。字和音節對不齊、只有一個字的是 null */
+function mixedScript(han: string, tl: string, every: number): string[] | null {
+  const chars = [...han];
+  const sounds = tl.split(/[\s-]+/).filter(Boolean);
+  if (chars.length < 2 || chars.length !== sounds.length || !chars.every((char) => HAN.test(char)))
+    return null;
+  return chars.map((char, i) => (i % every === chars.length % every ? (sounds[i] ?? char) : char));
+}
+
+/** 漢羅的整句（每三個字有一個寫拼音）：各段第一個候選接起來，和原句一字不差 */
+export async function mixedSentences(
+  context: ToolContext,
+  sentences: readonly { han: string; tl: string }[],
+  tally: Tally,
+) {
+  const usage = '以音找字：漢羅的整句';
+  for (const { han, tl } of sentences) {
+    const bare = han.replace(/[\p{P}\p{S}\s]/gu, '');
+    const parts = mixedScript(bare, tl.replace(/[^\p{L}\p{M}\s-]/gu, ' '), 3);
+    if (!parts || parts.length < 4 || parts.length > 12) continue;
+    for (const [name, write] of SPELLINGS.filter(([name]) => name === '臺羅' || name === '不標調')) {
+      const query = parts.map((part) => (HAN.test(part) ? part : ` ${write(part)} `)).join('');
+      const { structured } = await soundMatchTool.run(soundMatchTool.input.parse({ query }), context);
+      const { candidates, segmentation = [{ syllables: 0, candidates }] } = structured;
+      const joined = segmentation.map((part) => stripHanMarks(part.candidates[0]?.han ?? '？')).join('');
+      tally.one(usage, name, searchKey(joined) === searchKey(bare), `${query} → ${joined}（${bare}）`);
+    }
   }
 }
 

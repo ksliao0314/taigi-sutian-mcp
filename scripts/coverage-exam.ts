@@ -30,6 +30,7 @@ import {
   conversions,
   exampleText,
   lookupEntries,
+  mixedSentences,
   properNames,
   type Scores,
   sample,
@@ -364,6 +365,7 @@ async function half(which: number, tally: Tally): Promise<void> {
     await lookupMandarin('查詞：沒有對應詞條的華語詞', context, without, tally);
     await lookupPhrase(context, rows, tally);
     checkMandarin(context, rows, tally);
+    await mixedSentences(context, sample(unseen, 400), tally);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

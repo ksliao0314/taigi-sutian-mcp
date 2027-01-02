@@ -11,7 +11,7 @@ const SAY = '(?:說|講|唸|念|讀|寫|發音|表達|翻譯)';
 const wrapped = (before: string, after: string) => new RegExp(`^(?:請問)?(?:${before})|(?:${after})$`, 'gu');
 /** 說了是在問台語的 */
 const ASKED = wrapped(
-  `${TAIGI}(?:${HOW}${SAY}\\s*|\\s*[:：]\\s*)|${HOW}用${TAIGI}${SAY}\\s*`,
+  `${TAIGI}(?:的(?=「)|${HOW}${SAY}\\s*|\\s*[:：]\\s*)|${HOW}用${TAIGI}${SAY}\\s*`,
   `[\\s,，]*(?:的|用)?${TAIGI}(?:的)?(?:要|該)?(?:${HOW}${SAY}|是什麼|[說講寫]法)|的${TAIGI}(?:正字)?`,
 );
 /** 問一個詞的讀音、寫法、意思的。華語句子也會這樣結尾（這個字怎麼寫），所以只在查不到時才拿掉。「這是什麼意思」問的不是「這」 */
@@ -45,6 +45,8 @@ export interface Plain {
   han: string;
   syllables: readonly Syllable[] | null;
   written: string;
+  /** 一定是附上的拼音：在括號裡，或音節數和漢字相同、中間有連字號。不然也可能是漢羅（beh 去），要拿讀音來對 */
+  sure: boolean;
 }
 
 /** 整串查不到時，只查裡面的那個詞：毋通（m̄-thang）、毋通怎麼唸。看不出來是 null */
@@ -53,10 +55,14 @@ export function plainWord(query: string): Plain | null {
   if (first !== undefined && second !== undefined) {
     const [han, written] = hasHan(first) ? [first, second.trim()] : [second, first.trim()];
     const syllables = parseWord(written, { acceptPoj: true });
-    return syllables && { han, syllables, written };
+    if (!syllables) return null;
+    const isBracketed = new RegExp(CLOSE.slice(0, -1), 'u').test(query);
+    const isSameLength = [...han].length === syllables.length;
+    if (!isBracketed && !isSameLength) return null;
+    return { han, syllables, written, sure: isBracketed || (isSameLength && written.includes('-')) };
   }
   const han = strip(unwrapQuestion(query), ASKED_WORD);
-  return han === query ? null : { han, syllables: null, written: '' };
+  return han === strip(query, /$^/u) ? null : { han, syllables: null, written: '', sure: true };
 }
 
 /** 有標調時連聲調一起比；沒標調的只比音節 */
@@ -80,11 +86,16 @@ export function separateWords(query: string): Separate {
   const [, outside, inside] = /^([^()（）]+)[(（]([^()（）]+)[)）]$/u.exec(query) ?? [];
   const isNoted = outside !== undefined && inside !== undefined && hasHan(outside);
   const hint = isNoted && hasHan(inside) ? inside.trim() : '';
-  const rest = strip(unwrapQuestion((isNoted ? outside : query).trim()), ASKED_WORD);
+  const plain = isNoted ? null : plainWord(query);
+  const rest = strip(
+    unwrapQuestion((isNoted ? outside : plain?.sure ? plain.han : query).trim()),
+    ASKED_WORD,
+  );
   const split = (separator: RegExp) => rest.split(separator).flatMap((word) => word.trim() || []);
   const marked = split(/[,，、;；/／。]+/u);
   if (marked.length > 1) return { words: marked, hint };
-  const spaced = hasHan(rest) ? split(/\s+/u) : [];
+  // 漢羅的空白是詞或音節的界線（食飽 beh khì），不分開
+  const spaced = hasHan(rest) && !/\p{Script=Latin}/u.test(rest) ? split(/\s+/u) : [];
   const apart = spaced.length > 1 && spaced.every((word) => [...word].length > 1);
   return { words: apart ? spaced : [rest], hint };
 }
