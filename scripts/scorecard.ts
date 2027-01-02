@@ -14,6 +14,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { PinyinFile } from '../src/core/hanzi.ts';
 import type { LexiconFile } from '../src/core/lexicon.ts';
 import { build, loadDictionary } from './build-data.ts';
+import type { Sentence } from './lib/exam.ts';
 import { exampleExam } from './lib/example-exam.ts';
 import { type Failure, type Material, REASONS, type Reason, Scorecard } from './lib/scorecard.ts';
 import { usageExam } from './lib/terms.ts';
@@ -25,7 +26,7 @@ const BANKS = { sound_match: '原題庫', sound_match_more: '後來加的列', s
 
 type Json = number | string | Json[] | { [key: string]: Json };
 
-function load(): Material {
+function load(): Material & { sentences: readonly Sentence[] } {
   const read = <T>(name: string) => JSON.parse(readFileSync(join(OUT, name), 'utf8')) as T;
   const db = new DatabaseSync(join(OUT, 'taigi.sqlite'), { readOnly: true });
   const column = (sql: string) =>
@@ -33,10 +34,15 @@ function load(): Material {
       .prepare(sql)
       .all()
       .map((row) => String(row.text));
+  const sentences = db
+    .prepare('SELECT han, tl FROM example ORDER BY id')
+    .all()
+    .map((row) => ({ han: String(row.han), tl: String(row.tl) }));
   const material = {
     file: read<LexiconFile>('lexicon.json'),
     pinyin: read<PinyinFile>('hanzi-pinyin.json'),
-    examples: column('SELECT han AS text FROM example ORDER BY id'),
+    examples: sentences.map(({ han }) => han),
+    sentences,
     mandarin: [
       ...column('SELECT mandarin AS text FROM example WHERE mandarin IS NOT NULL ORDER BY id'),
       ...column('SELECT definition AS text FROM sense ORDER BY id'),
@@ -90,7 +96,7 @@ function measure() {
         原題庫有提示: card.hinted(),
         逐列拿掉: leaveOneOut,
       },
-      沒看過的例句: exampleExam(material.file, material.pinyin, material.examples),
+      沒看過的例句: exampleExam(material.file, material.pinyin, material.sentences),
       驗收用: card.unseen(),
       防護用: card.guard(),
       用華語找台語: { 不看例句: search.plain, 看另一半例句: search.learned },
@@ -134,6 +140,13 @@ function print({ scores, timing }: ReturnType<typeof measure>): void {
   row('標出來但第一個建議不是', `${different}　沒標出來 ${silent}`);
   row('至少找到一句的寫法', rate(...fresh.rows));
   row('本來就是正字，回報了幾處', String(fresh.falseAlarms));
+  console.log('\n只有拼音，換成漢字（同樣的兩半輪流；每一段的第一個候選接起來）');
+  for (const [name, { sentences, whole, listed, chars, right }] of Object.entries(fresh.romanized)) {
+    row(
+      `${name.startsWith('整句') ? '★ ' : ''}${name}`,
+      `全對 ${rate(whole, sentences)}　每段前五個都有 ${rate(listed, sentences)}　字 ${rate(right, chars)}　共 ${sentences} 題`,
+    );
+  }
   console.log('\n驗收用（只看總數）');
   row('單一詞，沒有提示', tops(unseen.single));
   row('單一詞，有提示', tops(unseen.hinted));
@@ -233,13 +246,17 @@ function objections(
   // 存檔的基線可能還沒有這一項
   const before = (old as Partial<typeof old>).沒看過的例句;
   const gainD = before ? fresh.spelled[0] - before.spelled[0] : 0;
-  if (Math.max(gainA, gainTool, gainB) < 2 && gainC < 1 && gainD < 17) {
+  const wholes = (romanized?: typeof fresh.romanized) =>
+    romanized ? romanized['整句，帶調'].whole + romanized['整句，不帶調'].whole : 0;
+  const gainE = before?.romanized ? wholes(fresh.romanized) - wholes(before.romanized) : 0;
+  if (Math.max(gainA, gainTool, gainB) < 2 && gainC < 1 && gainD < 17 && gainE < 12) {
     out.push(
-      `主要指標沒有進步（以音找字 ${gainA} 題、經過工具 ${gainTool} 題、整段檢查 ${gainB} 列，要 2；用華語找台語 ${gainC.toFixed(1)} 個百分點，要 1；沒看過的例句 ${gainD} 句，要 17）`,
+      `主要指標沒有進步（以音找字 ${gainA} 題、經過工具 ${gainTool} 題、整段檢查 ${gainB} 列，要 2；用華語找台語 ${gainC.toFixed(1)} 個百分點，要 1；沒看過的例句 ${gainD} 句，要 17；整句拼音 ${gainE} 句，要 12）`,
     );
   }
   if (gainC < -0.5) out.push(`用華語找台語退步 ${(-gainC).toFixed(1)} 個百分點`);
   if (gainD < -8) out.push(`沒看過的例句退步 ${-gainD} 句`);
+  if (gainE < -6) out.push(`整句拼音退步 ${-gainE} 句`);
   if (before && fresh.falseAlarms > before.falseAlarms) {
     out.push(`沒看過的例句誤報 ${fresh.falseAlarms} 處，原本 ${before.falseAlarms}`);
   }

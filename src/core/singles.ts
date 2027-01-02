@@ -22,7 +22,7 @@ export interface SinglesFile {
 }
 
 /** 一個詞在例句裡出現幾次，前一個字、後一個字各接過什麼。字後面的數字是次數，1 不寫：「我12你」 */
-interface Around {
+export interface Around {
   times: number;
   before: string;
   after: string;
@@ -131,14 +131,50 @@ export class Singles {
   }
 }
 
+/** 兩個詞接在一起的依據最多算幾分、沒看過這樣接最多扣幾分；看過的次數各加多少 */
+const MAX_JOINED = 9;
+const NEVER_JOINED = -2;
+const JOINED_SMOOTHING = 0.2;
+
+/**
+ * 兩個詞在例句裡接在一起，比照巧合多幾倍（對數）：左邊的詞後面接過右邊的第一個字、右邊的詞前面接過左邊的最後一個字，取平均。
+ * 扣分有上限：例句不多，沒看過這樣接不表示不能這樣接
+ */
+export function joined(left: Edges, right: Edges): number {
+  const after = beside(left.known, 'after', right.first, right.firstShare, JOINED_SMOOTHING);
+  const before = beside(right.known, 'before', left.last, left.lastShare, JOINED_SMOOTHING);
+  return Math.min(MAX_JOINED, Math.max(NEVER_JOINED, (after + before) / 2));
+}
+
+/** 一個詞的頭尾：第一個字、最後一個字各佔例句的幾分之幾，和它在例句裡前後接過哪些字 */
+export interface Edges {
+  known: Around | null;
+  first: string;
+  last: string;
+  firstShare: number;
+  lastShare: number;
+}
+
+export function edgesOf(word: string, singles: Singles, share: (char: string) => number): Edges {
+  const [first = ''] = word;
+  const last = [...word].at(-1) ?? '';
+  return { known: singles.around(word), first, last, firstShare: share(first), lastShare: share(last) };
+}
+
 /**
  * 這個詞跟旁邊那個字接在一起，比照巧合多幾倍（對數）。share 是那個字佔例句的幾分之幾。
  * 句子的頭尾不算：辭典的例句是完整的句子，字幕常常斷在半句，使用者也會只送一個詞
  */
-function beside(known: Around | null, side: 'before' | 'after', char: string, share: number): number {
+function beside(
+  known: Around | null,
+  side: 'before' | 'after',
+  char: string,
+  share: number,
+  smoothing = SMOOTHING,
+): number {
   if (char === '') return 0;
   const expected = (known?.times ?? 0) * share;
-  return Math.log((timesIn(known?.[side] ?? '', char) + SMOOTHING) / (expected + SMOOTHING));
+  return Math.log((timesIn(known?.[side] ?? '', char) + smoothing) / (expected + smoothing));
 }
 
 export interface SoundAlike {

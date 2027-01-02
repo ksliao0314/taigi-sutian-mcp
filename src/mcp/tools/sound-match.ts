@@ -21,7 +21,7 @@ const MAX_CHARS = 120;
 const input = inputObject({
   query: queryString(
     MAX_CHARS,
-    `借音字（母湯、拍謝）或大概的拼音（m thang，不用標調），一次一個詞，最多 ${MAX_SYLLABLES} 個音節`,
+    `借音字（母湯、拍謝），一次一個詞；或大概的拼音（m thang，不用標調），一個詞或一小句，最多 ${MAX_SYLLABLES} 個音節`,
     '缺少 query。請輸入借音字或拼音，例如「母湯」或「m thang」。',
   ),
   hint: z
@@ -84,7 +84,7 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
   title: '以音找台語正字',
   description:
     '只知道發音、不知道怎麼寫的時候用。輸入借音字（如「母湯」「拍謝」）、注音，或大概的拼音（如 m thang，不用標調，隨手拼的 za bo 也可以），回傳發音相近的台語詞，依相近程度排序。' +
-    '一次查一個詞效果最好；長句請先自己分成詞再逐一查。知道意思的話請填 hint，會準很多。' +
+    '借音字一次查一個詞效果最好，長句請先自己分成詞再逐一查；整句的拼音可以直接查，會切成一個個詞。知道意思的話請填 hint，會準很多。' +
     BORROWED_SOUND +
     '回傳的是候選，請依上下文挑選。每個候選都標明命中的讀音是文讀還是白讀。',
   input,
@@ -155,8 +155,15 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
     // 有些 AI 工具只看結構化資料，所以提醒也放進 meta.notice
     const advice = candidates.length === 0 || table_match || hint ? '' : unsure ? UNSURE : UNHINTED;
     const unread = read.syllables ? '' : '有的字查不到讀音，沒有做聲音比對。可以改用拼音再查一次。';
+    // 拼音的整句，各段第一個接起來有一半以上整句都對（docs/08-testing.md「只有拼音」），先寫出來給人看；借音字沒有這麼準
+    const joined =
+      read.type === 'romanization'
+        ? `，各段的第一個候選接起來是「${(segmentation ?? []).map((s) => stripHanMarks(s.candidates[0]?.han ?? '')).join('')}」`
+        : '';
     const several =
-      !table_match && segmentation ? '也可能是多個詞相連。切開的猜測，同音字很多，請依意思挑選。' : '';
+      !table_match && segmentation
+        ? `也可能是多個詞相連${joined}。切開的猜測，同音字很多，請依意思挑選。`
+        : '';
     const attestation = phrase
       ? phrase.evidence + phrase.split + (phrase.kind === 'quoted' ? '' : DOUBTFUL)
       : '';
@@ -187,7 +194,7 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
     if (table_match && segmentation) sections.push('這個寫法由多個詞組成，各段如下。', ...chunks);
     if (candidates.length > 0) {
       const label = segmentation
-        ? '把整串當成一個詞的候選（沒有拆開的可靠，僅供參考）：'
+        ? `把整串當成一個詞的候選${unsure ? '（沒有拆開的可靠，僅供參考）' : ''}：`
         : '候選，越前面越可能：';
       sections.push(label, ...candidates.map(formatCandidate));
     } else if (!table_match) sections.push('找不到發音相近的詞。');

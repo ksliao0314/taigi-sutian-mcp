@@ -6,7 +6,8 @@ import type { QuerySyllable } from './distance.ts';
 import type { ExtEntry, ExtendedLexicon } from './extended.ts';
 import type { Lexicon, Variant } from './lexicon.ts';
 import { HAS_BOPOMOFO, readBopomofo, readInline, readLoose } from './loose.ts';
-import type { Hit } from './match.ts';
+import { type Hit, MAX_CHUNK, type Wording } from './match.ts';
+import { type Edges, edgesOf, joined } from './singles.ts';
 import { hasHan, mandarinText } from './text.ts';
 import { hasToneInfo, parseWord, toneless, toTl } from './tl.ts';
 
@@ -235,6 +236,24 @@ function named(lexicon: Lexicon, text: string): readonly number[] {
   return [...lexicon.byHanVariant(text), ...lexicon.byMandarin(text)];
 }
 
+/** 切分時看詞在例句裡多常用、相鄰的兩個詞接不接在一起。同一個詞會和很多個詞搭配，頭尾只查一次 */
+function wordingOf(lexicon: Lexicon): Wording {
+  const { singles } = lexicon;
+  const known = new Map<number, Edges>();
+  const edges = (owner: number) => {
+    let found = known.get(owner);
+    if (!found) {
+      found = edgesOf(lexicon.written(owner), singles, (char) => lexicon.borrowed.share(char));
+      known.set(owner, found);
+    }
+    return found;
+  };
+  return {
+    rarity: (owner) => -singles.word(lexicon.frequency(owner)),
+    joined: (left, right) => joined(edges(left), edges(right)),
+  };
+}
+
 export function soundMatch(
   lexicon: Lexicon,
   input: ReadableInput,
@@ -294,9 +313,16 @@ export function soundMatch(
     missed ||
     (input.borrowed && !variant) ||
     best > (input.count >= SEGMENT_MIN_SYLLABLES ? SEGMENT_ABOVE : CLOSE);
+  // 整串有夠像的詞，也可能剛好是兩個詞：「kuí huè」聲音像「桂花」，其實是「幾＋歲」。整串當一個詞和切開來，用同一把尺比
+  const maybe = !variant && input.type === 'romanization' && input.count <= MAX_CHUNK;
   const cut =
-    segment && input.count >= 2 && worthCutting
-      ? matcher.segment(query, { limit, mustSplit: true, ...(terms.length > 0 && { bonus: meansPart }) })
+    segment && input.count >= 2 && (worthCutting || maybe)
+      ? matcher.segment(query, {
+          limit,
+          mustSplit: worthCutting,
+          wording: wordingOf(lexicon),
+          ...(terms.length > 0 && { bonus: meansPart }),
+        })
       : null;
   return {
     variant,

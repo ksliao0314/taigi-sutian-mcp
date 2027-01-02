@@ -4,7 +4,15 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, inject, test } from 'vitest';
-import { annotated, quarter, reported, type Sentence } from '../../scripts/lib/exam.ts';
+import {
+  adjacentWords,
+  annotated,
+  quarter,
+  reported,
+  romanized,
+  type Sentence,
+  wholeSentences,
+} from '../../scripts/lib/exam.ts';
 import { loadLexicon } from '../support/lexicon.ts';
 
 const lexicon = loadLexicon();
@@ -42,5 +50,22 @@ describe('把正確的句子當考卷', () => {
     expect(annotated(lexicon, [{ han: `${first.han}ABC`, tl: first.tl }]).sentences).toBe(0);
     // 音節數對不齊的句子不算
     expect(annotated(lexicon, [{ han: first.han, tl: `${first.tl} tsi̍t` }]).sentences).toBe(0);
+  });
+
+  test('只有拼音：音節對得齊、3 到 12 個音節的句子，照每一段的第一個候選算', () => {
+    const [one] = wholeSentences([{ han: '我欲去市場買菜。', tl: 'Guá beh khì tshī-tiûnn bé tshài.' }]);
+    expect(one?.tls).toEqual(['Guá', 'beh', 'khì', 'tshī', 'tiûnn', 'bé', 'tshài']);
+    const right = { sentences: 1, whole: 1, listed: 1, chars: 7, right: 7 };
+    expect(romanized(lexicon, one ? [one] : [], true)).toEqual(right);
+    expect(romanized(lexicon, one ? [one] : [], false)).toEqual(right);
+    const wrong = one ? [{ ...one, chars: [...'我欲去市場賣菜'] }] : [];
+    expect(romanized(lexicon, wrong, true)).toMatchObject({ whole: 0, chars: 7, right: 6 });
+    expect(wholeSentences([{ han: '我去', tl: 'Guá khì' }])).toEqual([]);
+    expect(wholeSentences([{ han: '我欲去', tl: 'Guá khì' }])).toEqual([]);
+    // 相鄰的兩、三個詞，合起來是詞目的不算
+    for (const { chars, tls } of adjacentWords(lexicon, some)) {
+      expect(chars).toHaveLength(tls.length);
+      expect(lexicon.byHan(chars.join(''))).toEqual([]);
+    }
   });
 });

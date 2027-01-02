@@ -7,10 +7,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Lexicon } from '../src/core/lexicon.ts';
-import { annotated, quarter, reported, type Sentence } from './lib/exam.ts';
+import { annotated, quarter, reported, romanized, type Sentence, wholeSentences } from './lib/exam.ts';
 import { readOds } from './lib/ods.ts';
 
 const SHEET = 'naer_data';
+/** 只給拼音的考題最多取幾句：整份都考要好幾分鐘 */
+const ROMANIZED = 1000;
 
 function readCorpus(path: string): Sentence[] {
   const rows = readOds(readFileSync(path)).get(SHEET);
@@ -32,6 +34,14 @@ function print(title: string, lexicon: Lexicon, sentences: readonly Sentence[]):
   console.log(
     `  漢字標音，對得齊的 ${aligned} 句：音節相同 ${percent(right, syllables)}　整句相同 ${percent(same, aligned)}`,
   );
+  const whole = wholeSentences(sentences);
+  const some = whole.filter((_, i) => i % Math.ceil(whole.length / ROMANIZED) === 0);
+  for (const toned of [true, false]) {
+    const r = romanized(lexicon, some, toned);
+    console.log(
+      `  只給${toned ? '' : '不帶調的'}拼音換成漢字，取 ${r.sentences} 句：字 ${percent(r.right, r.chars)}　整句全對 ${percent(r.whole, r.sentences)}`,
+    );
+  }
 }
 
 function main(args: readonly string[]): void {

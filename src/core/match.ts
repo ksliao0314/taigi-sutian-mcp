@@ -75,6 +75,16 @@ export interface MatchOptions {
   useLikeness?: boolean;
   /** 只有 segment 看：一定要切開，不可以整串當成一個詞 */
   mustSplit?: boolean;
+  /** 只有 segment 看：切開的詞排在一起像不像一句話。沒有給就只看聲音 */
+  wording?: Wording;
+}
+
+/** 一串詞像不像一句話，都是機率的對數 */
+export interface Wording {
+  /** 這個詞有多少見：常用的小，少見的大 */
+  rarity(owner: number): number;
+  /** 左右兩個詞接在一起，比照巧合多幾倍 */
+  joined(left: number, right: number): number;
 }
 
 export const MAX_DISTANCE = 0.6;
@@ -83,8 +93,11 @@ const OPENINGS_WORTH_KEEPING = 4;
 /** 成音節的 m，沒有聲母：用來問一個讀法會不會遇到聲母不算的情形 */
 const SYLLABIC_M = { initial: '', vowel: 'm', nasal: false, coda: '' } as const;
 const GAP = 1;
-const MAX_CHUNK = 4;
+/** 切分時一段最多幾個音節 */
+export const MAX_CHUNK = 4;
 const CHUNK_PENALTY = 0.2;
+/** 看詞的常用程度與相鄰的詞時（docs/04-matching.md 第 5 節）：每段留幾個候選來搭配，聲音、切一段、相鄰、意思相符各算幾分 */
+const WORDING = { hits: 10, distance: 30, chunk: 1.5, joined: 1.2, bonus: 20 };
 
 const round = (x: number) => Math.round(x * 1e4) / 1e4;
 
@@ -97,6 +110,17 @@ export function prior(freq: number, rank: number): number {
 export interface PreparedQuery {
   /** 該位置對上詞中的音節、對上詞尾的音節 */
   positions: Position[];
+}
+
+/** 切分時的一段：某一個候選，和最好的前一段 */
+interface Piece {
+  from: number;
+  hit: Hit;
+  /** 這一段自己的代價 */
+  own: number;
+  /** 從頭到這一段的總代價 */
+  cost: number;
+  previous: Piece | null;
 }
 
 interface Tables {
@@ -402,6 +426,7 @@ export class Matcher {
 
   /** 把整串音節切成數個詞，使總代價最小；每段回多個候選。切不出來回 null。 */
   segment(query: PreparedQuery, options: MatchOptions): { syllables: number; hits: Hit[] }[] | null {
+    if (options.wording) return this.#segmentWording(query, options, options.wording);
     const n = query.positions.length;
     const cost = [0, ...Array<number>(n).fill(Number.POSITIVE_INFINITY)];
     const back: { from: number; hits: Hit[] }[] = [];
@@ -434,6 +459,60 @@ export class Matcher {
     }
     return chunks;
   }
+
+  /**
+   * 切分時也看詞有多常用、相鄰的兩個詞接不接得起來：光看聲音，每一串都切得成同音的單字（「足感心」切成「就＋敢＋心」）。
+   * 每一段留幾個候選互相搭配，取總代價最小的一條；各段的候選再照「換成它以後的代價」排。
+   */
+  #segmentWording(
+    query: PreparedQuery,
+    { limit, mustSplit = false, ...options }: MatchOptions,
+    { rarity, joined }: Wording,
+  ): { syllables: number; hits: Hit[] }[] | null {
+    const n = query.positions.length;
+    const joins = (left: number, right: number) => WORDING.joined * joined(left, right);
+    const endingAt: Piece[][] = Array.from({ length: n + 1 }, () => []);
+    for (let to = 1; to <= n; to++) {
+      for (let from = Math.max(0, to - MAX_CHUNK); from < to; from++) {
+        if ((mustSplit && to - from === n) || (from > 0 && endingAt[from]?.length === 0)) continue;
+        const wanted = { ...options, limit: Math.max(limit, WORDING.hits) };
+        const only = { ...wanted, allowLengthDifference: false, useLikeness: false };
+        for (const hit of this.match(query, only, from, to)) {
+          const sound = WORDING.distance * hit.distance - WORDING.bonus * (options.bonus?.(hit.owner) ?? 0);
+          const own = sound * (to - from) + rarity(hit.owner) + WORDING.chunk;
+          const piece: Piece = { from, hit, own, cost: own, previous: null };
+          for (const before of endingAt[from] ?? []) {
+            const cost = before.cost + own - joins(before.hit.owner, hit.owner);
+            if (piece.previous === null || cost < piece.cost)
+              Object.assign(piece, { cost, previous: before });
+          }
+          endingAt[to]?.push(piece);
+        }
+      }
+    }
+    const last = lowest(endingAt[n] ?? [], (piece) => piece.cost)[0];
+    if (!last) return null;
+    const path: Piece[] = [];
+    for (let piece: Piece | null = last; piece; piece = piece.previous) path.unshift(piece);
+    return path.map(({ from }, i) => {
+      const [left, right] = [path[i - 1]?.hit.owner, path[i + 1]?.hit.owner];
+      const to = path[i + 1]?.from ?? n;
+      const same = (endingAt[to] ?? []).filter((piece) => piece.from === from);
+      const fits = lowest(same, ({ hit: { owner }, own }) => {
+        const before = left === undefined ? 0 : joins(left, owner);
+        return own - before - (right === undefined ? 0 : joins(owner, right));
+      });
+      return { syllables: to - from, hits: fits.slice(0, limit).map(({ hit }) => hit) };
+    });
+  }
+}
+
+/** 照代價由小到大排；相同的照原本的順序 */
+function lowest(pieces: readonly Piece[], costOf: (piece: Piece) => number): Piece[] {
+  return pieces
+    .map((piece) => ({ piece, cost: costOf(piece) }))
+    .sort((a, b) => a.cost - b.cost)
+    .map(({ piece }) => piece);
 }
 
 /** 組的順序是第一個音節第一次出現的順序，組內照讀法的順序：near 的結果順序靠它 */

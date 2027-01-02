@@ -402,9 +402,9 @@ export class Lexicon {
     return this.#file.entries[owner]?.[7] ?? [];
   }
 
-  /** 詞條的寫法，經過 searchText */
+  /** 詞條的寫法，經過 searchText；不含「莫【替】」的註記 */
   written(owner: number): string {
-    return searchText(this.#file.entries[owner]?.[1] ?? '');
+    return searchText(stripHanMarks(this.#file.entries[owner]?.[1] ?? ''));
   }
 
   /** 帶調音節相同的讀法是第幾個；沒有時回第一個 */
