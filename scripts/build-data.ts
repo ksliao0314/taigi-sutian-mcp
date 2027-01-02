@@ -379,7 +379,12 @@ export function build({
   });
   renameSync(`${database}.tmp`, database);
   const pinyin = buildPinyinTable();
-  const lexicon = buildLexicon(moe, gloss, terms, variants, single.singles, pinyin);
+  const translated = extended.flatMap(([, { entries }]) =>
+    entries.flatMap(({ sourceId, han, readings }) =>
+      sourceId === 'moe-terms' ? readings.map(({ tl }) => ({ han, tl })) : [],
+    ),
+  );
+  const lexicon = buildLexicon(moe, gloss, terms, variants, single.singles, pinyin, translated);
   const lexiconText = JSON.stringify(lexicon);
   writeFileSync(join(options.outDir, 'lexicon.json'), lexiconText);
   const extraFile = join(options.outDir, 'extended.tsv');

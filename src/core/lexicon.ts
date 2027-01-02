@@ -3,6 +3,7 @@
  * 每種工具只用到其中幾種索引，所以每一種都等第一次用到才建：剛啟動的執行個體少等，也少佔記憶體。
  * 規格：docs/06-architecture.md 第 4 節。
  */
+
 import type { WordReading } from './annotate.ts';
 import { Borrowed, type BorrowedFile } from './borrowed.ts';
 import type { QuerySyllable } from './distance.ts';
@@ -14,6 +15,7 @@ import { COMMON_DIALECTS, closeness, phrases } from './mandarin.ts';
 import { Matcher, prior, type Word } from './match.ts';
 import type { Reading, ReadingKind, Register } from './reading.ts';
 import { Singles, type SinglesFile } from './singles.ts';
+import type { Part } from './stops.ts';
 import { mandarinKey, mandarinText, searchKey, searchText, stripHanMarks } from './text.ts';
 import { keyTonal, parseSyllable, parseWord, type Syllable } from './tl.ts';
 
@@ -48,6 +50,9 @@ export type RawVariant = [
   note: string | null,
   targets: [entryId: number, han: string, tl: string][],
 ];
+
+/** LexiconFile.parts.of 的字碼從這裡開始：避開控制字元與引號 */
+export const PART_BASE = 0x30;
 
 /** LexiconFile.nearby 裡代表「沒有字」：句子的開頭、結尾，或隔壁是標點 */
 export const EDGE = ' ';
@@ -87,6 +92,12 @@ export interface LexiconFile {
    * 但例句的「有通食」都唸 ū thang，所以句子裡拆開來看
    */
   apart: string[];
+  /**
+   * 連讀變調判斷停頓用：每個詞條各義項的詞性（sets 是用到的組合，如 vn；of 的第幾個字就是第幾個詞條，
+   * 字碼減 PART_BASE 是組合的位置），和辭典沒有當詞目、例句與術語裡寫成一個詞的專有名詞（臺灣、荷蘭人）
+   */
+  parts: { sets: string[]; of: string };
+  names: string[];
   /** 對應華語 → 詞條，官方「詞彙比較」的十個腔調裡有幾個這樣說 */
   survey: [mandarin: string, entryId: number, dialects: number][];
   /** 這裡排不出順序、或對應華語裡沒有的華語詞 → 詞條編號，依序（和用華語找台語相同） */
@@ -188,6 +199,7 @@ export class Lexicon {
     );
     return new Singles(this.#file.singles, maxFrequency);
   });
+  readonly #names = lazy(() => new Set(this.#file.names));
   readonly #borrowed = lazy(() => new Borrowed(this.#file.borrowed, this.scan.headword));
   readonly #variants = lazy(
     (): ReadonlyMap<string, Variant> =>
@@ -474,6 +486,25 @@ export class Lexicon {
   isAppendix(key: string): boolean {
     const appendix = this.#file.types.indexOf('附錄');
     return this.byHan(key).every((owner) => this.#file.entries[owner]?.[2] === appendix);
+  }
+
+  /** 詞條各義項的詞性，照辭典的順序，不重複；沒有標的是空的 */
+  partsOf(entryId: number): readonly Part[] {
+    const { entries, parts } = this.#file;
+    let from = 0;
+    let to = entries.length;
+    while (from < to) {
+      const at = (from + to) >> 1;
+      if ((entries[at]?.[0] ?? 0) < entryId) from = at + 1;
+      else to = at;
+    }
+    if (entries[from]?.[0] !== entryId) return [];
+    return [...(parts.sets[parts.of.charCodeAt(from) - PART_BASE] ?? '')] as Part[];
+  }
+
+  /** 辭典沒有當詞目、教育部的文字裡寫成一個詞的專有名詞（LexiconFile.names） */
+  isName(key: string): boolean {
+    return this.#names().has(key);
   }
 
   /** 很常見、台語例句從來不這樣寫的華語詞（LexiconFile.clear）。key 必須先經過 mandarinKey */

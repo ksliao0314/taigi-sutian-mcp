@@ -1,6 +1,9 @@
 import * as z from 'zod/v4';
-import { annotateHan, type WordReading } from '../../core/annotate.ts';
+import { type Annotation, annotateHan, type WordReading } from '../../core/annotate.ts';
 import { convert } from '../../core/convert.ts';
+import type { Lexicon } from '../../core/lexicon.ts';
+import { piecesOf, piecesOfHan, type Spoken, speak } from '../../core/sandhi.ts';
+import { pauses } from '../../core/stops.ts';
 import { formatReading } from '../format.ts';
 import { clip, GLOSS_LIMIT, presenter } from '../present.ts';
 import {
@@ -44,6 +47,13 @@ const input = inputObject({
     .boolean({ error: 'explicit_tone_1_4 必須是 true 或 false。' })
     .default(false)
     .describe('轉成 tl-numeric 時，第 1、4 調是否也寫出數字'),
+  sandhi: z
+    .boolean({ error: 'sandhi 必須是 true 或 false。' })
+    .default(false)
+    .describe(
+      '是否也算出連讀變調後實際唸的聲調，結果在 spoken。漢字（annotate_han 也要 true）會照詞性判斷哪裡停頓；' +
+        '拼音，或判斷得不對時，由你在 text 用「/」標停頓、「--」標後面是輕聲，例如「阮阿母/今仔日/欲去臺北」',
+    ),
 });
 
 const wordReadingSchema = z.object({
@@ -57,6 +67,12 @@ const wordReadingSchema = z.object({
 const output = z.object({
   text: z.string().describe('轉寫後的文字；漢字、標點與無法解析的字串原樣保留'),
   unparsed: z.array(z.string()).describe('無法解析、原樣保留的拉丁字串'),
+  spoken: z
+    .string()
+    .optional()
+    .describe(
+      'sandhi 才有：連讀變調後實際唸的聲調，不是拼音的正式寫法，正式寫法一律標本調。「/」是停頓，「--」後面是輕聲',
+    ),
   words: z
     .array(
       wordReadingSchema.extend({
@@ -77,17 +93,58 @@ const output = z.object({
 
 const LABEL = { tl: '臺羅', poj: '白話字', 'tl-numeric': '臺羅數字調' } as const;
 
+/** 拼音沒有標停頓時，連著幾個詞以上才提醒；兩三個詞多半真的連著唸 */
+const LONG_RUN = 4;
+/** 呼叫端自己標了停頓或輕聲：那一行照標的算，不再判斷 */
+const MARKED = /[/／]|--/;
+
+interface Actual extends Spoken {
+  /** 有沒有哪一行的停頓是這裡判斷的 */
+  judged: boolean;
+}
+
+/** 漢字逐行標音再變調；拼音直接變調 */
+function speakAll(text: string, annotation: Annotation | null, lexicon: Lexicon): Actual {
+  if (!annotation) return { ...speak(piecesOf(text)), judged: false };
+  const lines = text.split(/\r\n|\r|\n/);
+  const spoken = lines.map((line, i) => {
+    const words = annotation.lines[i] ?? [];
+    return speak(piecesOfHan(line, words, MARKED.test(line) ? undefined : pauses(line, words, lexicon)));
+  });
+  return {
+    text: spoken.map((line) => line.text).join('\n'),
+    fifth: spoken.some((line) => line.fifth),
+    longest: Math.max(...spoken.map((line) => line.longest)),
+    judged: lines.some((line, i) => !MARKED.test(line) && (annotation.lines[i]?.length ?? 0) > 1),
+  };
+}
+
+function sandhiNotes({ fifth, longest, judged }: Actual, text: string): string {
+  const where = judged
+    ? '停頓與輕聲是照辭典的詞性判斷的，十個字大約錯一個：請照句意檢查，不對的那一行在漢字裡用「/」標停頓、「--」標輕聲，再送一次。'
+    : longest >= LONG_RUN && !MARKED.test(text)
+      ? `這段拼音沒有標停頓，有 ${longest} 個詞連在一起算，多半不對：請照句意用「/」標出停頓，再送一次。`
+      : '';
+  return (
+    '變調以「/」和標點分組，每組最後一個音節唸本調，前面的都變調；「--」後面是輕聲。' +
+    where +
+    (fifth ? '第 5 聲變調照偏漳的腔唸第 7 聲，偏泉的腔唸第 3 聲。' : '') +
+    '這只說明怎麼唸，正式的拼音一律寫本調。'
+  );
+}
+
 export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof output>> = {
   name: 'taigi_convert',
   title: '台語拼音轉寫',
   description:
     '在臺羅、白話字、數字調之間轉換台語拼音，不需要指定來源寫法。漢字、標點與無法解析的字（例如英文）原樣保留；這是確定的規則轉換。' +
-    '把 annotate_han 設為 true，可以幫台語漢字標音：查辭典得來，只標本調、不處理變調；一字多音時選辭典例句裡最常用的，其他讀音列在 alternatives，請依上下文確認。' +
+    '把 annotate_han 設為 true，可以幫台語漢字標音：查辭典得來，標的是本調；一字多音時選辭典例句裡最常用的，其他讀音列在 alternatives，請依上下文確認。' +
+    '把 sandhi 設為 true，會再算出連讀變調後實際唸的聲調；哪裡停頓是照詞性判斷的，請照句意檢查。' +
     '標音照字面查，俗寫（如「母湯」）請先用 taigi_check_text 換成正字。' +
     `文字是台語歌詞時，回答一定要附上這句警語：「${LYRICS_NOTICE}」。`,
   input,
   output,
-  async run({ text, to, annotate_han, explicit_tone_1_4 }, context) {
+  async run({ text, to, annotate_han, explicit_tone_1_4, sandhi }, context) {
     if (annotate_han && [...text].length > MAX_ANNOTATED) {
       const limit = MAX_ANNOTATED.toLocaleString('en-US');
       throw new InputError(`幫漢字標音時，text 上限 ${limit} 個字元。請分段送。`);
@@ -101,8 +158,12 @@ export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof o
       !annotate_han && /\p{Script=Han}/u.test(text)
         ? '漢字沒有標音，原樣保留。要幫台語漢字標音，請把 annotate_han 設為 true。'
         : '';
+    const annotation = annotate_han ? annotateHan(context.lexicon, text) : null;
+    const actual = sandhi ? speakAll(text, annotation, context.lexicon) : null;
+    const spoken = actual && spell(actual.text);
+    const sandhiNote = actual ? sandhiNotes(actual, text) : '';
     const name = annotate_han ? properSpoken(context, text, spell) : '';
-    const notice = (annotate_han ? name + LYRICS_REMINDER : unannotated) + NOTICE;
+    const notice = (annotate_han ? name + LYRICS_REMINDER : unannotated) + sandhiNote + NOTICE;
     const meta = { data_version: present.dataVersion, notice, truncated };
     const sections: string[] = [];
     // 只有漢字時，轉寫的結果就是原文，不必再印一次
@@ -110,13 +171,18 @@ export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof o
     if (unparsed.length > 0) {
       sections.push(`無法解析、原樣保留：${unparsed.join('、')}${truncated ? '（其餘未列出）' : ''}`);
     }
-    if (!annotate_han) {
+    const spokenSection = spoken && `實際的唸法（連讀變調以後）：\n${spoken}\n${sandhiNote}`;
+    if (!annotation) {
+      if (spokenSection) sections.push(spokenSection);
       if (unannotated) sections.push(unannotated);
       sections.push(`出處：依教育部臺灣台語羅馬字拼音方案與白話字的對應規則計算，不是辭典內容。\n${NOTICE}`);
-      return { structured: { text: converted.text, unparsed, meta }, text: sections.join('\n\n') };
+      return {
+        structured: { text: converted.text, unparsed, ...(spoken && { spoken }), meta },
+        text: sections.join('\n\n'),
+      };
     }
 
-    const { lines, unknown } = annotateHan(context.lexicon, text);
+    const { lines, unknown } = annotation;
     const item = ({ entryId, tl, register }: WordReading) => ({
       tl,
       register,
@@ -159,6 +225,7 @@ export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof o
         '漢字標音（本調，不含變調；一字多音時選辭典例句裡最常用的讀音，請依上下文確認。人名的名字通常唸文讀）：',
         rows.join('\n'),
       );
+      if (spokenSection) sections.push(spokenSection);
       if (name) sections.push(name);
     } else sections.push('沒有可以標音的漢字。');
     if (unknown.length > 0) sections.push(`辭典查不到：${unknown.join('、')}`);
@@ -186,7 +253,7 @@ export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof o
     sections.push(LYRICS_REMINDER);
     sections.push(NOTICE);
     return {
-      structured: { text: converted.text, unparsed, words, unknown, source, meta },
+      structured: { text: converted.text, unparsed, ...(spoken && { spoken }), words, unknown, source, meta },
       text: sections.join('\n\n'),
     };
   },

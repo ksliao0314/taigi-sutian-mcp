@@ -5,11 +5,19 @@ import { context, neighbour } from '../../src/core/borrowed.ts';
 import { checkText, MAX_SUGGESTIONS } from '../../src/core/check.ts';
 import type { ExtendedFile, RawExtended } from '../../src/core/extended.ts';
 import { HanziReader, type PinyinFile } from '../../src/core/hanzi.ts';
-import { EDGE, Lexicon, type LexiconFile, READING_KINDS, type VariantType } from '../../src/core/lexicon.ts';
+import {
+  EDGE,
+  Lexicon,
+  type LexiconFile,
+  PART_BASE,
+  READING_KINDS,
+  type VariantType,
+} from '../../src/core/lexicon.ts';
 import { queryRime, type SoundsFile, wordRime } from '../../src/core/likeness.ts';
 import { LongestMatch } from '../../src/core/longest.ts';
 import { occursIn } from '../../src/core/phrase.ts';
 import { MAX_CHARS, MIN_CHARS, packAround, SingleRuns } from '../../src/core/singles.ts';
+import type { Part } from '../../src/core/stops.ts';
 import { parseText } from '../../src/core/subtitle.ts';
 import { hasHan, mandarinKey, mandarinText, searchKey, searchText } from '../../src/core/text.ts';
 import { keyTonal, parseWord } from '../../src/core/tl.ts';
@@ -18,6 +26,7 @@ import { EXTENDED_SOURCES, type ExtendedData, type ExtendedSource } from '../ada
 import type { ExampleRow, MoeData } from '../adapters/types.ts';
 import { TYPE_RANK } from '../adapters/types.ts';
 import type { SingleRow, VariantRow } from '../adapters/variants.ts';
+import { spokenWords } from './official.ts';
 import type { MandarinTerm } from './terms.ts';
 import { mandarinWords, USAGE } from './usage.ts';
 
@@ -39,6 +48,8 @@ export function buildLexicon(
   variants: readonly VariantRow[],
   singles: readonly SingleRow[],
   pinyin: PinyinFile,
+  /** 教育部的學科術語 */
+  translated: readonly { han: string; tl: string }[] = [],
 ): LexiconFile {
   const { syllables, indexOf } = syllableTable();
   const definitions = new Map<number, string[]>();
@@ -80,6 +91,8 @@ export function buildLexicon(
     syllables: [...syllables.keys()],
     types: Object.keys(TYPE_RANK),
     entries,
+    parts: partsOfSpeech(moe),
+    names: properNouns(moe, translated),
     variants: variants.map((v) => [
       v.variant,
       v.type,
@@ -120,6 +133,60 @@ export function buildLexicon(
   ].sort();
   file.spoken = spokenPhrases(new Lexicon(file, pinyin), terms, moe.examples);
   return file;
+}
+
+/** 辭典的詞性 → stops.ts 的分類。熟語、疑問詞、擬態詞這些照它在句子裡最像的那一類 */
+const PARTS: Readonly<Record<string, Part>> = {
+  名詞: 'n',
+  代詞: 'n',
+  時間詞: 't',
+  方位詞: 'l',
+  動詞: 'v',
+  形容詞: 'a',
+  擬聲詞: 'a',
+  擬態詞: 'a',
+  熟語: 'a',
+  副詞: 'd',
+  助動詞: 'd',
+  疑問詞: 'd',
+  介詞: 'p',
+  連詞: 'c',
+  數詞: 'q',
+  量詞: 'm',
+  助詞: 'x',
+  嘆詞: 'x',
+};
+
+function partsOfSpeech(moe: MoeData): LexiconFile['parts'] {
+  const found = new Map<number, Set<Part>>();
+  for (const { entryId, pos } of moe.senses) {
+    const part = PARTS[pos];
+    if (part) found.set(entryId, (found.get(entryId) ?? new Set()).add(part));
+  }
+  const sets: string[] = [];
+  const of = [...moe.entries.keys()]
+    .sort((a, b) => a - b)
+    .map((id) => {
+      const set = [...(found.get(id) ?? [])].join('');
+      if (!sets.includes(set)) sets.push(set);
+      return String.fromCharCode(PART_BASE + sets.indexOf(set));
+    });
+  return { sets, of: of.join('') };
+}
+
+/** 例句與術語裡大寫開頭、寫成一個詞，辭典沒有當詞目的：臺灣、日本、荷蘭人。句子開頭的大寫不算 */
+function properNouns(moe: MoeData, terms: readonly { han: string; tl: string }[]): string[] {
+  const entries = new Set([...moe.entries.values()].map(({ hanKey }) => hanKey));
+  const names = new Set<string>();
+  const collect = ({ han, tl }: { han: string; tl: string }, from: number) => {
+    for (const [word, spoken] of spokenWords(han, tl).slice(from)) {
+      const key = searchKey(word);
+      if (/^\p{Lu}/u.test(spoken) && [...key].length > 1 && !entries.has(key)) names.add(key);
+    }
+  };
+  for (const example of moe.examples) collect(example, 1);
+  for (const term of terms) collect(term, 0);
+  return [...names].sort();
 }
 
 /**

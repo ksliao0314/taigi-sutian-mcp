@@ -221,6 +221,11 @@ export function annotateHan(lexicon: Lexicon, text: string): Annotation {
         const spoken = readings.findIndex((r) => r.tl === DIGITS[key]);
         if (spoken > 0) readings.unshift(...readings.splice(spoken, 1));
       }
+      // 辭典例句的「的」後面還有字時多半寫 ê（2,693 比 227），在句尾多半是輕聲 --ê（450 比 25）
+      if (key === '的') {
+        const spoken = readings.findIndex((r) => r.tl === (beside.after === '' ? '--ê' : 'ê'));
+        if (spoken > 0) readings.unshift(...readings.splice(spoken, 1));
+      }
       const [reading, ...others] = readings;
       if (!reading) {
         unknown.add(han);

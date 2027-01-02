@@ -12,6 +12,8 @@ const SURNAME = /^全部,(?!首字).+畫$/u;
 /** 辭典的廟名都是這幾個字結尾 */
 const TEMPLE = /[宮廟寺殿府堂巖]$/u;
 const MAX_CHARS = 8;
+/** 有這些字的是句子，不是名稱 */
+const SENTENCE = /[我你伊咱阮恁𪜶的矣咧欲毋無佮予共攏嘛遮遐這啥乜]/u;
 
 type Spoken = { tl: string; register: Register };
 
@@ -90,6 +92,7 @@ export function properName(lexicon: Lexicon, words: readonly (AnnotatedWord | st
     ]);
     return parts && { kind: 'person', parts };
   }
+  if (SENTENCE.test(han)) return null;
   const parts = differs(
     known.map(({ han: word, reading: { tl, register } }) => ({
       han: word,

@@ -45,6 +45,7 @@ export function properSpoken(
   text: string,
   spell: (tl: string) => string = (tl) => tl,
 ): string {
+  if (!/^\p{Script=Han}+$/u.test(text.trim())) return '';
   const { lines } = annotateHan(lexicon, text.trim());
   const name = lines.length === 1 ? properName(lexicon, lines[0] ?? []) : null;
   return name ? explain(name, spell) : '';
