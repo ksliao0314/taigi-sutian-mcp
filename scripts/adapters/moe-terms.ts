@@ -3,10 +3,10 @@
  * 但不是《臺灣台語常用詞辭典》的詞目，所以另立一層來源 moe-terms，不和辭典詞條混在一起。
  * 文字一律保留原文；寫法和讀音對不起來、或讀音解析不了的不收，不做修補。規則見 docs/02-data.md 第 7 節。
  */
-import { hanKey, searchKey, searchText } from '../../src/core/text.ts';
+import { hanKey, mandarinKey } from '../../src/core/text.ts';
 import { keyTonal, keyToneless, parseWord } from '../../src/core/tl.ts';
 import { readOds } from '../lib/ods.ts';
-import type { ExtendedData, ExtendedRow } from './extended.ts';
+import { type ExtendedData, type ExtendedRow, officialEntries } from './extended.ts';
 import type { EntryRow } from './types.ts';
 
 export const TERMS_DIR = 'moe-terms';
@@ -24,7 +24,7 @@ const lines = (cell: string | undefined) =>
 
 /** 術語後面括號裡的符號不算在查詢鍵裡：「公分（cm）」用「公分」找得到 */
 export function termKey(term: string): string {
-  return searchText(term.replace(/[（(][^（(]*[)）]$/u, '').trim() || term);
+  return mandarinKey(term.replace(/[（(][^（(]*[)）]$/u, '').trim() || term);
 }
 
 function parse(tl: string): Reading | null {
@@ -128,13 +128,7 @@ export function loadTerms(bytes: Uint8Array, moe: ReadonlyMap<number, EntryRow>)
   const missing = COLUMNS.filter((column) => !(column in (rows?.[0] ?? {})));
   if (!rows || missing.length > 0) throw new Error(`學科術語彙整檔少了欄位：${missing.join('、')}`);
 
-  const official = new Map<string, number>();
-  for (const e of [...moe.values()].sort((a, b) => a.ord - b.ord)) {
-    for (const r of e.readings) {
-      const key = `${searchKey(e.han)}|${r.keyTonal}`;
-      if (!official.has(key)) official.set(key, e.id);
-    }
-  }
+  const official = officialEntries(moe);
   const known = knownSyllables(moe);
 
   const result: ExtendedData = { entries: [], rows: rows.length, dropped: {}, sameAsMoe: 0 };
@@ -163,9 +157,7 @@ export function loadTerms(bytes: Uint8Array, moe: ReadonlyMap<number, EntryRow>)
         drop(reason);
         continue;
       }
-      const moeEntryId =
-        readings.map((r) => official.get(`${searchKey(han)}|${r.keyTonal}`)).find((id) => id !== undefined) ??
-        null;
+      const moeEntryId = official(han, readings);
       if (moeEntryId !== null) result.sameAsMoe++;
       result.entries.push({
         sourceId: 'moe-terms',

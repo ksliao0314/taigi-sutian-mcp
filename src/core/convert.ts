@@ -61,17 +61,17 @@ const LETTER =
   '[A-Za-zＡ-Ｚａ-ｚ\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u024f\\u1e00-\\u1eff\\u0300-\\u036fⁿᴺ]';
 const DOT =
   '(?<=[Oo\\u00d2-\\u00d4\\u00f2-\\u00f4\\u014c\\u014d\\u0300-\\u036f])[\\u00b7\\u02d1](?![a-gijloq-zA-GIJLOQ-Z])';
-const SYLLABLE = new RegExp(`(?:${LETTER}|${DOT})+(?:[1-9１-９](?![0-9０-９])|[¹²³⁴-⁹])?`, 'g');
+export const SYLLABLE = new RegExp(`(?:${LETTER}|${DOT})+(?:[1-9１-９](?![0-9０-９])|[¹²³⁴-⁹])?`, 'g');
 /** 用連字號連起來的音節是一個詞 */
-const WORD = new RegExp(`${SYLLABLE.source}(?:[-－]{1,2}${SYLLABLE.source})*`, 'g');
+export const WORD = new RegExp(`${SYLLABLE.source}(?:[-－]{1,2}${SYLLABLE.source})*`, 'g');
 
 /** 整個詞都是大寫：TÂI-UÂN、JI̍P-ĪNN。只有一個字母的看不出來，當成句首的大寫 */
-function isAllCaps(word: string): boolean {
+export function isAllCaps(word: string): boolean {
   const letters = word.normalize('NFD').match(/[A-Za-z]/g) ?? [];
   return letters.length >= 2 && word === word.toUpperCase();
 }
 
-function matchCase(raw: string, out: string, allCaps: boolean): string {
+export function matchCase(raw: string, out: string, allCaps: boolean): string {
   if (allCaps) return out.toUpperCase().normalize('NFC');
   const head = raw.charAt(0);
   if (head !== head.toLowerCase()) return (out.charAt(0).toUpperCase() + out.slice(1)).normalize('NFC');

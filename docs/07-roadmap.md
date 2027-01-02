@@ -94,7 +94,7 @@
 | 3.8 | 公開前檢查：版本庫歷史裡沒有憑證、沒有非開放授權的資料、沒有個人資料 | 檢查結果記錄 | 把版本庫改為公開 |
 | 3.9 | （選做）登錄到 MCP 伺服器目錄（[13-listing.md](13-listing.md)） | 在 MCP 官方登錄處與 Claude 的目錄裡查得到 | 用自己的 Claude 帳號送件；決定要不要送 ChatGPT |
 
-**目前進度（2027-01-02）**：3.1 到 3.8 完成，由 M4 的登入版取代。3.9 已登錄到 MCP 官方登錄處；Claude 的目錄已送出，審核中。
+**目前進度（2027-01-02）**：3.1 到 3.8 完成，由 M4 的登入版取代。3.9 已登錄到 MCP 官方登錄處，也已在 Claude 的連接器目錄發布。
 
 **M3 完成的定義**：一個沒看過這個專案的人，照說明頁的步驟，五分鐘內能在自己的 AI 工具裡查到「毋通」。
 
@@ -137,4 +137,4 @@
 1. 同意部署與合併。經同意後，開發代理可以代為執行（[10-deploy.md](10-deploy.md)）。
 2. Cloudflare 與 Google 的帳號設定（[10-deploy.md](10-deploy.md)、[11-accounts.md](11-accounts.md) 第 7 節）。
 3. 審閱俗寫候選（持續）。
-4. 送件到 Claude 的連接器目錄，內容在 [13-listing.md](13-listing.md) 第 3 節。
+4. Claude 連接器目錄的介紹文字、圖示、工具名稱有變動時，到 [claude.ai/directory/manage](https://claude.ai/directory/manage) 修改，內容在 [13-listing.md](13-listing.md) 第 3 節。

@@ -16,11 +16,23 @@ const firstPublic: Record<string, unknown> = JSON.parse(
 );
 
 /** 教育部以外的來源 */
+const WORDS = '擴充詞庫，非教育部用字';
 const EXTENDED = {
-  'CC0 1.0': { name: 'iTaigi 華台對照典（ChhoeTaigi 整理）', url: 'https://itaigi.tw/' },
-  'CC BY-SA 4.0': {
-    name: '台華線頂對照典（鄭良偉、楊允言，ChhoeTaigi 整理）',
+  '公視台語台「台語新詞辭庫」（Kemdict 整理）': {
+    license: 'CC BY 4.0',
+    url: 'https://taigiwords.taigitv.org.tw/zh_tw/dic',
+    type: WORDS,
+  },
+  '台灣地名台語讀音（Supaplextw 整理自 Wikidata）': {
+    license: 'CC0 1.0',
+    url: 'https://github.com/moztw/cc0-sentences',
+    type: '地名，擴充詞庫，非教育部用字',
+  },
+  'iTaigi 華台對照典（ChhoeTaigi 整理）': { license: 'CC0 1.0', url: 'https://itaigi.tw/', type: WORDS },
+  '台華線頂對照典（鄭良偉、楊允言，ChhoeTaigi 整理）': {
+    license: 'CC BY-SA 4.0',
     url: 'http://ip194097.ntcu.edu.tw/ungian/soannteng/chil/Taihoa.asp',
+    type: WORDS,
   },
 };
 
@@ -36,11 +48,15 @@ const CALLS: [string, Record<string, unknown>][] = [
   ['taigi_lookup', { query: '母湯' }],
   ['taigi_lookup', { query: '凊采' }],
   ['taigi_lookup', { query: '貓𡳞' }],
+  ['taigi_lookup', { query: '人工智慧' }],
+  ['taigi_lookup', { query: '九份' }],
   ['taigi_search', { query: '不好意思', scope: 'mandarin' }],
   ['taigi_search', { query: '臺灣', limit: 50 }],
   ['taigi_search', { query: '量子電腦' }],
   ['taigi_search', { query: '吝嗇', scope: 'mandarin', limit: 50 }],
   ['taigi_search', { query: '後來', limit: 50, offset: 20 }],
+  ['taigi_search', { query: '英國', limit: 50 }],
+  ['taigi_search', { query: '九份', limit: 50 }],
   ['taigi_sound_match', { query: '母湯' }],
   ['taigi_sound_match', { query: '金拍謝', limit: 20 }],
   ['taigi_sound_match', { query: '哇謀災', limit: 20 }],
@@ -267,8 +283,8 @@ describe.each(CALLS)('%s %j', (name, args) => {
           url: `https://sutian.moe.edu.tw/zh-hant/su/${entry.id}/`,
         });
       } else {
-        expect(EXTENDED).toMatchObject({ [license]: { name: source, url } });
-        expect(entry).toMatchObject({ id: null, type: '擴充詞庫，非教育部用字' });
+        expect(EXTENDED).toHaveProperty([source], { license, url, type: entry.type });
+        expect(entry.id).toBeNull();
         expect(text).toContain('擴充詞庫的內容不屬於教育部');
       }
       expect(entry.han).not.toContain('【');
@@ -314,12 +330,25 @@ test.skipIf(onWorker)('每次呼叫的讀取列數在預算內（docs/06-archite
     (query) => [
       ['taigi_lookup', { query, limit: 20 }],
       ['taigi_search', { query, scope: 'headword', limit: 50 }],
+      ['taigi_search', { query, limit: 50 }],
     ],
   );
-  for (const [name, args] of [...CALLS, ...heavy]) {
+  // 問句、附上的拼音、漢羅、一次好幾個詞、連著寫的拼音：拆開來查好幾次，也要在預算內
+  const shapes: typeof CALLS = [
+    ['taigi_lookup', { query: '「毋通（m̄-thang）」怎麼唸', limit: 20 }],
+    ['taigi_lookup', { query: '我 beh 去 tshī-tiûnn 買菜', limit: 20 }],
+    ['taigi_lookup', { query: 'guábehkhìtshītiûnn', limit: 20 }],
+    ['taigi_lookup', { query: '這個要怎麼說才好', limit: 20 }],
+    ['taigi_lookup', { query: '當初阿爸好心共無地去的阿叔收留，予伊暫時蹛佇阮兜', limit: 20 }],
+    ['taigi_search', { query: '「我們家的人都很喜歡吃飯」台語怎麼說', limit: 50 }],
+    ['taigi_sound_match', { query: '母湯、拍謝、歐北講、揪甘心、凍未條', limit: 20 }],
+    ['taigi_sound_match', { query: 'guá beh khì tshī-tiûnn bé tshài tsú pn̄g', limit: 20 }],
+  ];
+  for (const [name, args] of [...CALLS, ...heavy, ...shapes]) {
     runner.reset();
     await counted.call(name, args);
     expect(runner.rows, JSON.stringify([name, args])).toBeLessThanOrEqual(budget[name] ?? 0);
+    expect(runner.roundTrips, JSON.stringify([name, args])).toBeLessThanOrEqual(15);
   }
   await counted.close();
 });

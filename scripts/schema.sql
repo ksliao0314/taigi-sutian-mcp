@@ -135,7 +135,9 @@ CREATE TABLE example_phrase (
   term_key      TEXT PRIMARY KEY,
   han           TEXT NOT NULL,
   times         INTEGER NOT NULL, -- 幾句這樣寫
-  sentences     INTEGER NOT NULL  -- 這個華語說法出現在幾句的華語翻譯裡
+  sentences     INTEGER NOT NULL, -- 這個華語說法出現在幾句的華語翻譯裡
+  parts         TEXT NOT NULL,    -- 這個寫法依序是哪幾個詞條（JSON 陣列），對不到詞條的字略過
+  example_id    INTEGER NOT NULL REFERENCES example(id) -- 佐證的例句裡最短的一句
 ) WITHOUT ROWID;
 
 -- 「詞彙比較」工作表裡，用這個詞條來說的華語詞，存原文
@@ -174,7 +176,9 @@ CREATE TABLE ext_entry (
   mandarin      TEXT,
   mandarin_key  TEXT,
   gloss         TEXT,
-  moe_entry_id  INTEGER REFERENCES entry(id)
+  moe_entry_id  INTEGER REFERENCES entry(id),
+  -- 擴充詞庫的詞，教育部自己的文字（別的詞目、學科術語、例句）裡怎麼唸：OfficialReading 的 JSON 陣列
+  official      TEXT
 );
 CREATE INDEX ext_han ON ext_entry(han_key);
 CREATE INDEX ext_tonal ON ext_entry(key_tonal);

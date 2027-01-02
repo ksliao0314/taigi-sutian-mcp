@@ -36,6 +36,20 @@ test('全形與半形的字母找到同樣的結果，回傳的仍是原文', as
   }
 });
 
+test('用簡體字查，和用繁體字查的結果相同', async () => {
+  for (const [simplified, traditional] of [
+    ['不好意思', '不好意思'],
+    ['谢谢', '謝謝'],
+    ['头发', '頭髮'],
+    ['厕所', '廁所'],
+    ['吃饭', '吃飯'],
+    ['以后', '以後'],
+  ] as const) {
+    const ids = async (query: string) => (await search(query)).data.results.map((r: Result) => r.id);
+    expect(await ids(simplified), simplified).toEqual(await ids(traditional));
+  }
+});
+
 describe('用華語找台語', () => {
   test.each([
     ['不好意思', '歹勢'],
@@ -177,7 +191,7 @@ describe('用華語找台語', () => {
 
   test('沒有單一詞條可以對應的說法，說明例句多半怎麼寫；只在第一頁說', async () => {
     const { data, text } = await search('放在', { scope: 'mandarin' });
-    const said = '辭典例句的華語翻譯有「放在」的 27 句，台語有 18 句寫「囥佇」。';
+    const said = '辭典例句的華語翻譯有「放在」的 30 句，台語有 19 句寫「囥佇」。';
     expect(data.meta.notice).toContain(said);
     expect(text).toContain(said);
     const next = await search('放在', { scope: 'mandarin', offset: 10 });
@@ -233,7 +247,7 @@ describe('用華語找台語', () => {
 
   test.each([
     ['水太燙', ['水', '傷', '燙']],
-    ['這個太貴了', ['這', '傷', '貴']],
+    ['這個太貴了', ['這个', '傷', '貴']],
     ['他最高', ['伊', '上', '懸']],
   ])('全是單字的短句也拆開來找：%s', async (query, expected) => {
     const { data } = await search(query, { scope: 'mandarin', limit: 20 });
@@ -321,6 +335,21 @@ describe('用華語找台語', () => {
       // 例句的華語翻譯裡沒有一樣的字的，就不附
       expect((await search('哇災影', { scope: 'mandarin' })).data.meta.notice).not.toContain(LEAD);
     });
+  });
+
+  test('只有釋義、例句裡提到這個詞：說明結果不一定是它的台語說法', async () => {
+    const said = '對應華語沒有「有些」這個詞。下面是釋義、例句裡提到它的，不一定是這個意思';
+    const { data, text } = await search('有些', { scope: 'mandarin', include_extended: false });
+    expect(data.meta.notice).toContain(said);
+    expect(text).toContain(said);
+    // 擴充詞庫有整個詞相同的：排在這些前面，兩種都說清楚
+    const both = (await search('有些', { scope: 'mandarin' })).data;
+    expect(both.results[0]).toMatchObject({ han: '有寡', is_moe: false });
+    expect(both.meta.notice).toContain('擴充詞庫有，提前列出 2 筆（不是教育部用字，引用時請說明）');
+    expect(both.meta.notice).toContain('其他的是釋義、例句裡提到它的，不一定是這個意思');
+    for (const query of ['知道', '很快', '歡喜', '一個人']) {
+      expect((await search(query, { scope: 'mandarin' })).data.meta.notice, query).not.toContain('提到它的');
+    }
   });
 
   test('單字可以搜尋', async () => {
@@ -413,11 +442,22 @@ describe('翻頁與結尾', () => {
   });
 });
 
+test('只有一個字、沒有指定範圍，照樣找對應華語與詞目', async () => {
+  for (const [query, first] of [
+    ['餓', '枵'],
+    ['毋', '毋'],
+    ['给', '予'],
+  ] as const) {
+    const { isError, data } = await search(query);
+    expect(isError).toBe(false);
+    expect(data.results[0].han).toBe(first);
+  }
+});
+
 describe('輸入不合法', () => {
   test.each<[string, Record<string, unknown>, string]>([
     ['單字搜尋釋義', { query: '食', scope: 'definition' }, '至少要連續兩個字'],
     ['單字搜尋例句', { query: '食', scope: 'example' }, '至少要連續兩個字'],
-    ['單字搜尋全部', { query: '食' }, 'scope 設為 headword'],
     ['範圍不對', { query: '歹勢', scope: 'mandrin' }, 'scope 只能是'],
     ['limit 超出範圍', { query: '歹勢', limit: 0 }, 'limit 必須是 1 到 50 的整數'],
     ['offset 是負數', { query: '歹勢', offset: -1 }, 'offset 必須是'],

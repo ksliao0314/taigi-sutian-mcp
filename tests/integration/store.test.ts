@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeEach, describe, expect, inject, test } from 'vitest';
 import { surveyTerms } from '../../src/core/mandarin.ts';
-import { searchKey, searchText } from '../../src/core/text.ts';
+import { mandarinKey, mandarinText, searchKey, searchText } from '../../src/core/text.ts';
 import { EXTENDED_ROWS, SqlDictStore } from '../../src/store/sql-store.ts';
 import type { Entry, SearchScope } from '../../src/store/types.ts';
 import { CountingRunner } from '../support/counting.ts';
@@ -78,7 +78,7 @@ describe('取詞條', () => {
 
 describe('以詞目與讀音找詞條', () => {
   test('依固定排序（類型、常用度、編號）', async () => {
-    const ids = (await store.findByReading('toneless', 'kau', 50)).map((e) => e.id);
+    const ids = (await store.findByReading('toneless', ['kau'], 50)).map((e) => e.id);
     const expected = all(
       'SELECT DISTINCT e.id, e.ord FROM reading r JOIN entry e ON e.id = r.entry_id WHERE key_toneless = ? ORDER BY e.ord LIMIT 50',
       'kau',
@@ -86,7 +86,7 @@ describe('以詞目與讀音找詞條', () => {
     expect(ids).toEqual(expected.map((r) => r.id));
   });
 
-  test('異用字，只在沒有詞目這樣寫時才列', async () => {
+  test('把這個寫法列為異用字的詞條；詞目自己也這樣寫的不重複列', async () => {
     const isHeadword = new Set(all('SELECT han_key FROM entry').map((r) => r.han_key));
     const owners = Map.groupBy(
       all('SELECT DISTINCT entry_id, han_key, ord FROM han_variant ORDER BY ord'),
@@ -98,7 +98,7 @@ describe('以詞目與讀音找詞條', () => {
       expect(
         variants.map((e) => e.id),
         key,
-      ).toEqual(same.length > 0 ? [] : rows.map((r) => r.entry_id));
+      ).toEqual(rows.map((r) => r.entry_id).filter((id) => !same.some((e) => e.id === id)));
     }
   });
 
@@ -108,7 +108,7 @@ describe('以詞目與讀音找詞條', () => {
     expect(same.map((e) => [e.han, e.mandarin])).toEqual([['毋通', ['不可', '不要']]]);
     expect((await cold.meta()).dataVersion).toMatch(/^moe@/);
     expect(runner.roundTrips).toBe(1);
-    await cold.findByReading('tonal', 'm7-thang1', 6);
+    await cold.findByReading('tonal', ['m7-thang1'], 6);
     expect(runner.roundTrips).toBe(2);
   });
 });
@@ -121,16 +121,18 @@ const corpus = {
   ex: all('SELECT entry_id AS id, han AS t FROM example'),
   exm: all('SELECT entry_id AS id, mandarin AS t FROM example WHERE mandarin IS NOT NULL'),
 };
+const foldOf = (field: string) => (field === 'han' || field === 'ex' ? searchText : mandarinText);
 const folded = Object.fromEntries(
   Object.entries(corpus).map(([f, rows]) => [
     f,
-    rows.map((r) => ({ id: Number(r.id), t: searchText(String(r.t)) })),
+    // 華語文字的異體字互通（佈施、布施），台語的照原樣
+    rows.map((r) => ({ id: Number(r.id), t: foldOf(f)(String(r.t)) })),
   ]),
 ) as Record<keyof typeof corpus, { id: number; t: string }[]>;
 const scan = (query: string, fields: readonly (keyof typeof corpus)[]) => {
   const ids = new Set<number>();
   for (const f of fields) {
-    const pattern = f === 'han' ? searchKey(query) : searchText(query);
+    const pattern = f === 'han' ? searchKey(query) : foldOf(f)(query);
     for (const { id, t } of folded[f]) if (t.includes(pattern)) ids.add(id);
   }
   return ids;
@@ -144,6 +146,13 @@ const surveyed = all('SELECT entry_id AS id, term AS t FROM dialect_term').map((
   id: Number(r.id),
   terms: surveyTerms(String(r.t)),
 }));
+/** 沒有單一詞條可以對應的說法（他已經）：例句多半怎麼寫，寫法裡的每一個詞也列 */
+const phrased = new Map(
+  all('SELECT term_key, parts FROM example_phrase').map((r) => [
+    String(r.term_key),
+    JSON.parse(String(r.parts)) as number[],
+  ]),
+);
 const SCOPES: [SearchScope, readonly (keyof typeof corpus)[]][] = [
   ['mandarin', ['gloss', 'def', 'exm']],
   ['headword', ['han']],
@@ -179,16 +188,17 @@ describe('搜尋', () => {
       const { relaxed } = found;
       const expected = scan(query, fields);
       if (fields.includes('gloss')) {
-        for (const { id, terms } of surveyed) if (terms.includes(searchText(query))) expected.add(id);
-        for (const { id, term } of translated) if (term === searchText(query)) expected.add(id);
+        for (const { id, terms } of surveyed) if (terms.includes(mandarinKey(query))) expected.add(id);
+        for (const { id, term } of translated) if (term === mandarinKey(query)) expected.add(id);
+        for (const id of phrased.get(mandarinKey(query)) ?? []) expected.add(id);
       }
       if (fields.includes('han')) {
         for (const { id, han } of translated) if (han === searchKey(query)) expected.add(id);
       }
       if (relaxed.length > 0) {
-        // 改用別的華語詞找到的另外列；包含查詢字串的一樣不可以少
+        // 改用別的華語詞找到的另外列；包含查詢字串的一樣不可以少。太多時不會全部列，總數是 null
         const ids = new Set(hits.map((h) => h.id));
-        for (const id of expected) expect(ids.has(id), `${scope} ${query}`).toBe(true);
+        for (const id of total === null ? [] : expected) expect(ids.has(id), `${scope} ${query}`).toBe(true);
       } else if (total === null) {
         for (const h of hits) expect(expected.has(Number(h.id)), `${scope} ${query}`).toBe(true);
       } else {
@@ -259,7 +269,7 @@ describe('讀取列數上限', () => {
 
   test('以詞目、異用字、讀音查詢', async () => {
     const [worst] = all('SELECT key_toneless AS k FROM reading GROUP BY 1 ORDER BY count(*) DESC LIMIT 1');
-    await store.findByReading('toneless', String(worst?.k), 21);
+    await store.findByReading('toneless', [String(worst?.k)], 21);
     // 查詞的預算是 200 列（docs/06-architecture.md 第 6 節）
     expect(runner.rows).toBeLessThanOrEqual(150);
     let most = 0;

@@ -1,10 +1,10 @@
 /**
- * 辭典以外的詞的記憶體詞表，只供以音找字使用：教育部學科術語的對譯，和擴充詞庫（iTaigi、台華線頂，
+ * 辭典以外的詞的記憶體詞表，只供以音找字使用：教育部學科術語的對譯，和擴充詞庫（公視新詞、台灣地名、iTaigi、台華線頂，
  * 不是教育部用字）。都不是辭典詞目，所以和教育部詞表分開存放、分開比對。內容由 scripts/lib/lexicon.ts 產生。
  */
 import { Matcher, type Word } from './match.ts';
 import type { Reading } from './reading.ts';
-import { searchKey, searchText } from './text.ts';
+import { mandarinText, searchKey } from './text.ts';
 import { parseSyllable, type Syllable } from './tl.ts';
 
 export type RawExtended = [
@@ -23,6 +23,18 @@ export interface ExtendedFile {
   entries: RawExtended[];
 }
 
+/**
+ * 辭典沒收、擴充詞庫有收的詞，教育部自己的文字裡怎麼唸：拼音、幾處這樣寫、其中一處的漢字原文、
+ * 那一處是詞目、學科術語還是例句、屬於哪個詞條（術語沒有編號）
+ */
+export type OfficialReading = [
+  tl: string,
+  times: number,
+  where: string,
+  kind: 'entry' | 'term' | 'example',
+  entryId: number | null,
+];
+
 /** 學科術語或擴充詞庫的一個詞。沒有教育部的詞目編號，也沒有文白註記 */
 export interface ExtEntry {
   id: null;
@@ -31,6 +43,8 @@ export interface ExtEntry {
   mandarin: string[];
   /** 來源附的華語解釋，原文；只有從資料庫讀的學科術語有 */
   gloss?: string | null;
+  /** 教育部的文字裡怎麼唸，次數多的在前；只有從資料庫讀的擴充詞庫有 */
+  official?: OfficialReading[];
   sourceId: string;
 }
 
@@ -166,10 +180,10 @@ export class ExtendedLexicon {
     };
   }
 
-  /** 對應華語是否包含這串字。hint 必須先經過 searchText。 */
+  /** 對應華語是否包含這串字。hint 必須先經過 mandarinText。 */
   means(owner: number, hint: string): boolean {
     return this.#fields(owner)
       .slice(5)
-      .some((term) => searchText(term).includes(hint));
+      .some((term) => mandarinText(term).includes(hint));
   }
 }

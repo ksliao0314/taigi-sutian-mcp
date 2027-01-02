@@ -1,7 +1,7 @@
 /**
- * 辭典以外的詞：教育部學科術語對譯（scripts/adapters/moe-terms.ts），與擴充詞庫 iTaigi 華台對照典、
- * 台華線頂對照典（ChhoeTaigi 整理）。後兩個都不是教育部用字。這裡是各來源的資料，和讀擴充詞庫的程式。
- * 過濾規則見 docs/02-data.md 第 5 節。文字一律保留原文，不合格的整列不收，不做修補。
+ * 辭典以外的詞：教育部學科術語對譯（moe-terms.ts），與擴充詞庫：公視台語台「台語新詞辭庫」（pts-taigi.ts）、
+ * 台灣地名（places.ts）、iTaigi 華台對照典、台華線頂對照典（ChhoeTaigi 整理）。擴充詞庫都不是教育部用字。
+ * 這裡是各來源的資料，和讀 ChhoeTaigi 兩份詞庫的程式。過濾規則見 docs/02-data.md 第 5 節。文字一律保留原文，不合格的整列不收，不做修補。
  * iTaigi 的 DataProvidedBy 欄是貢獻者的名字，這裡不讀取，所以不會進資料庫。
  */
 import { hanKey, searchKey } from '../../src/core/text.ts';
@@ -9,7 +9,7 @@ import { keyTonal, keyToneless, parseWord } from '../../src/core/tl.ts';
 import { readCsv } from '../lib/csv.ts';
 import type { EntryRow } from './types.ts';
 
-/** 順序就是同一個寫法兩個來源都有時留誰的：教育部的學科術語在前 */
+/** 順序就是同一個寫法兩個來源都有時留誰的：教育部的學科術語在前，再來是有專人編審的公視 */
 export const EXTENDED_SOURCES = {
   'moe-terms': {
     file: 'moe-terms/ttg_20241219.ods',
@@ -18,6 +18,22 @@ export const EXTENDED_SOURCES = {
     licenseUrl: 'https://stti.moe.edu.tw/website-information-opening-announcement/?lang=sutgi',
     upstream: 'https://stti.moe.edu.tw/',
     isMoe: true,
+  },
+  'pts-taigi': {
+    file: 'pts-taigi/scrape-20260618T093605Z.json',
+    name: '公視台語台「台語新詞辭庫」（Kemdict 整理）',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    upstream: 'https://taigiwords.taigitv.org.tw/zh_tw/dic',
+    isMoe: false,
+  },
+  places: {
+    file: 'places/places_and_address.txt',
+    name: '台灣地名台語讀音（Supaplextw 整理自 Wikidata）',
+    license: 'CC0 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    upstream: 'https://github.com/moztw/cc0-sentences',
+    isMoe: false,
   },
   itaigi: {
     file: 'chhoetaigi/ChhoeTaigiDatabase/ChhoeTaigi_iTaigiHoataiTuichiautian.csv',
@@ -38,7 +54,7 @@ export const EXTENDED_SOURCES = {
 } as const;
 export type ExtendedSource = keyof typeof EXTENDED_SOURCES;
 /** ChhoeTaigi 整理的擴充詞庫，要先下載才有 */
-export type ChhoeTaigiSource = Exclude<ExtendedSource, 'moe-terms'>;
+export type ChhoeTaigiSource = 'itaigi' | 'taihoa';
 
 export interface ExtendedRow {
   sourceId: ExtendedSource;
@@ -88,11 +104,8 @@ function parseReadings(unicode: string, numbered: string): ExtendedRow['readings
   return readings;
 }
 
-export function loadExtended(
-  sourceId: ChhoeTaigiSource,
-  csv: string,
-  moe: ReadonlyMap<number, EntryRow>,
-): ExtendedData {
+/** 漢字與讀音都相同的教育部詞條；有好幾個時取主詞目在前的。沒有就是 null */
+export function officialEntries(moe: ReadonlyMap<number, EntryRow>) {
   const official = new Map<string, number>();
   for (const e of [...moe.values()].sort((a, b) => a.ord - b.ord)) {
     for (const r of e.readings) {
@@ -100,6 +113,17 @@ export function loadExtended(
       if (!official.has(key)) official.set(key, e.id);
     }
   }
+  return (han: string, readings: ExtendedRow['readings']): number | null =>
+    readings.map((r) => official.get(`${searchKey(han)}|${r.keyTonal}`)).find((id) => id !== undefined) ??
+    null;
+}
+
+export function loadExtended(
+  sourceId: ChhoeTaigiSource,
+  csv: string,
+  moe: ReadonlyMap<number, EntryRow>,
+): ExtendedData {
+  const official = officialEntries(moe);
 
   const rows = readCsv(csv);
   const result: ExtendedData = { entries: [], rows: rows.length, dropped: {}, sameAsMoe: 0 };
@@ -136,9 +160,7 @@ export function loadExtended(
     // 「其他講法」只是補充，解析不了就略過，不影響這一列
     if (KipInputOthers) readings.push(...(parseReadings(KipUnicodeOthers, KipInputOthers) ?? []));
 
-    const moeEntryId =
-      readings.map((r) => official.get(`${searchKey(han)}|${r.keyTonal}`)).find((id) => id !== undefined) ??
-      null;
+    const moeEntryId = official(han, readings);
     if (moeEntryId !== null) result.sameAsMoe++;
     result.entries.push({
       sourceId,

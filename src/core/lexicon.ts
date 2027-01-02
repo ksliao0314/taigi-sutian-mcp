@@ -3,6 +3,7 @@
  * 每種工具只用到其中幾種索引，所以每一種都等第一次用到才建：剛啟動的執行個體少等，也少佔記憶體。
  * 規格：docs/06-architecture.md 第 4 節。
  */
+
 import type { WordReading } from './annotate.ts';
 import { Borrowed, type BorrowedFile } from './borrowed.ts';
 import type { QuerySyllable } from './distance.ts';
@@ -14,7 +15,8 @@ import { COMMON_DIALECTS, closeness, phrases } from './mandarin.ts';
 import { Matcher, prior, type Word } from './match.ts';
 import type { Reading, ReadingKind, Register } from './reading.ts';
 import { Singles, type SinglesFile } from './singles.ts';
-import { searchKey, searchText, stripHanMarks } from './text.ts';
+import type { Part } from './stops.ts';
+import { mandarinKey, mandarinText, searchKey, searchText, stripHanMarks } from './text.ts';
 import { keyTonal, parseSyllable, parseWord, type Syllable } from './tl.ts';
 
 export const READING_KINDS = ['main', 'alt', 'colloquial', 'contracted'] as const satisfies ReadingKind[];
@@ -49,6 +51,9 @@ export type RawVariant = [
   targets: [entryId: number, han: string, tl: string][],
 ];
 
+/** LexiconFile.parts.of 的字碼從這裡開始：避開控制字元與引號 */
+export const PART_BASE = 0x30;
+
 /** LexiconFile.nearby 裡代表「沒有字」：句子的開頭、結尾，或隔壁是標點 */
 export const EDGE = ' ';
 
@@ -70,6 +75,8 @@ export interface LexiconFile {
   variants: RawVariant[];
   /** 對應華語裡，台語例句也這樣寫的詞（「我的」「日本」）：正字檢查不當成華語詞 */
   shared: string[];
+  /** 很常見、台語例句一次都沒有這樣寫的華語詞與字：後面的字接得成別的詞也不影響（那個人、們） */
+  clear: string[];
   /**
    * 漢字標音用：辭典例句裡最常用的讀音不是第一個讀音的詞目，如「人」最常唸 lâng 而不是 jîn。
    * 詞目的查詢鍵、詞目編號、第幾個讀法
@@ -85,6 +92,14 @@ export interface LexiconFile {
    * 但例句的「有通食」都唸 ū thang，所以句子裡拆開來看
    */
   apart: string[];
+  /**
+   * 連讀變調判斷停頓用：每個詞條各義項的詞性（sets 是用到的組合，如 vn；of 的第幾個字就是第幾個詞條，
+   * 字碼減 PART_BASE 是組合的位置），和辭典沒有當詞目、例句與術語裡寫成一個詞的專有名詞（臺灣、荷蘭人）
+   */
+  parts: { sets: string[]; of: string };
+  names: string[];
+  /** 漢字標音用：辭典沒有收、整個詞的唸法和逐段標的不同的詞（斷層 tuān-tsân），packWhole 的格式 */
+  whole: string;
   /** 對應華語 → 詞條，官方「詞彙比較」的十個腔調裡有幾個這樣說 */
   survey: [mandarin: string, entryId: number, dialects: number][];
   /** 這裡排不出順序、或對應華語裡沒有的華語詞 → 詞條編號，依序（和用華語找台語相同） */
@@ -106,6 +121,23 @@ export interface LexiconFile {
   /** 正字檢查用：單字對照表與前後字的統計 */
   borrowed: BorrowedFile;
 }
+
+/** 整個詞怎麼唸，和出自哪裡：教育部的詞條、學科術語、例句，或地名詞庫 */
+export interface WholeReading {
+  tl: string;
+  kind: 'entry' | 'term' | 'example' | 'place';
+  /** 教育部的哪一個詞條或術語這樣寫；整段就是這個詞、是例句或地名時是空的 */
+  where: string;
+  /** 那一段文字屬於哪個詞條；術語和地名沒有 */
+  entryId: number | null;
+}
+
+/** 一行一個詞，用 Tab 分開。兩千多個詞各做一個物件要多佔一倍記憶體，用到標音才讀 */
+export const packWhole = (words: ReadonlyMap<string, WholeReading>): string =>
+  [...words]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([key, { tl, kind, where, entryId }]) => [key, tl, kind, where, entryId ?? ''].join('\t'))
+    .join('\n');
 
 /** 詞條摘要；欄位與 store 的 Entry 相同的部分意思也相同 */
 export interface LexEntry {
@@ -186,6 +218,11 @@ export class Lexicon {
     );
     return new Singles(this.#file.singles, maxFrequency);
   });
+  readonly #names = lazy(() => new Set(this.#file.names));
+  readonly #whole = lazy(() => {
+    const lines = this.#file.whole.split('\n').filter((line) => line !== '');
+    return new Map(lines.map((line) => [line.slice(0, line.indexOf('\t')), line]));
+  });
   readonly #borrowed = lazy(() => new Borrowed(this.#file.borrowed, this.scan.headword));
   readonly #variants = lazy(
     (): ReadonlyMap<string, Variant> =>
@@ -216,7 +253,7 @@ export class Lexicon {
   readonly #headwords = lazy(() => this.#ordered(this.#index(([, han]) => [han], searchKey)));
   readonly #hanVariants = lazy(() => this.#ordered(this.#index((e) => e[8], searchKey)));
   /** 順序等 byMandarin 用到那個詞才排 */
-  readonly #glosses = lazy(() => this.#index((e) => e[6], searchText));
+  readonly #glosses = lazy(() => this.#index((e) => e[6], mandarinKey));
   readonly #spoken = lazy(
     (): ReadonlyMap<string, boolean> => new Map(this.#file.spoken.map(([key, first]) => [key, first === 1])),
   );
@@ -233,6 +270,7 @@ export class Lexicon {
     }
     return nearby;
   });
+  readonly #clear = lazy((): ReadonlySet<string> => new Set(this.#file.clear));
   readonly #apart = lazy((): ReadonlySet<string> => new Set(this.#file.apart));
   /** 順序照例句調整過的華語詞 → 詞條位置 */
   readonly #usage = lazy(() => {
@@ -360,6 +398,26 @@ export class Lexicon {
     );
   }
 
+  /** 這幾個字（經過 searchKey）在各個詞裡的全部讀音，漢羅用。掃一遍詞表，幾毫秒 */
+  soundsOf(chars: ReadonlySet<string>): Map<string, Syllable[]> {
+    const ids = new Map<string, Set<number>>();
+    const some = [...chars].flatMap((char) => (char === '臺' ? ['臺', '台'] : [char]));
+    for (const [, han, , , , readings] of this.#file.entries) {
+      if (!some.some((char) => han.includes(char))) continue;
+      const written = [...searchKey(stripHanMarks(han))];
+      written.forEach((char, at) => {
+        if (!chars.has(char)) return;
+        for (const [, , , , sounds] of readings) {
+          const id = sounds.length === written.length ? sounds[at] : undefined;
+          if (id !== undefined) ids.set(char, (ids.get(char) ?? new Set()).add(id));
+        }
+      });
+    }
+    return new Map(
+      [...ids].map(([char, found]) => [char, [...found].flatMap((id) => this.syllables[id] ?? [])]),
+    );
+  }
+
   get size(): number {
     return this.#file.entries.length;
   }
@@ -387,9 +445,9 @@ export class Lexicon {
     return this.#file.entries[owner]?.[7] ?? [];
   }
 
-  /** 詞條的寫法，經過 searchText */
+  /** 詞條的寫法，經過 searchText；不含「莫【替】」的註記 */
   written(owner: number): string {
-    return searchText(this.#file.entries[owner]?.[1] ?? '');
+    return searchText(stripHanMarks(this.#file.entries[owner]?.[1] ?? ''));
   }
 
   /** 帶調音節相同的讀法是第幾個；沒有時回第一個 */
@@ -473,6 +531,54 @@ export class Lexicon {
     return this.byHan(key).every((owner) => this.#file.entries[owner]?.[2] === appendix);
   }
 
+  /** 詞條各義項的詞性，照辭典的順序，不重複；沒有標的是空的 */
+  partsOf(entryId: number): readonly Part[] {
+    const { entries, parts } = this.#file;
+    let from = 0;
+    let to = entries.length;
+    while (from < to) {
+      const at = (from + to) >> 1;
+      if ((entries[at]?.[0] ?? 0) < entryId) from = at + 1;
+      else to = at;
+    }
+    if (entries[from]?.[0] !== entryId) return [];
+    return [...(parts.sets[parts.of.charCodeAt(from) - PART_BASE] ?? '')] as Part[];
+  }
+
+  /** 辭典沒有當詞目、教育部的文字裡寫成一個詞的專有名詞（LexiconFile.names） */
+  isName(key: string): boolean {
+    return this.#names().has(key);
+  }
+
+  /** 辭典沒有收、整個詞的唸法和逐段標的不同的詞（LexiconFile.whole） */
+  wholeOf(key: string): WholeReading | undefined {
+    const [, tl, kind, where = '', entryId] = this.#whole().get(key)?.split('\t') ?? [];
+    if (tl === undefined) return undefined;
+    return { tl, kind: kind as WholeReading['kind'], where, entryId: entryId ? Number(entryId) : null };
+  }
+
+  /** 很常見、台語例句從來不這樣寫的華語詞（LexiconFile.clear）。key 必須先經過 mandarinKey */
+  isOnlyMandarin(key: string): boolean {
+    return this.#clear().has(key);
+  }
+
+  /** 文字裡只有華語才這樣寫的詞與字（昨天、我們、很），依出現的順序，不重複 */
+  onlyMandarin(text: string): string[] {
+    const clear = this.#clear();
+    const longest = Math.max(...[...clear].map((term) => [...term].length));
+    const chars = [...text];
+    const keys = [...mandarinText(text)];
+    const found = new Set<string>();
+    for (let from = 0; from < keys.length; from++) {
+      for (let to = Math.min(from + longest, keys.length); to > from; to--) {
+        if (!clear.has(keys.slice(from, to).join(''))) continue;
+        found.add(chars.slice(from, to).join(''));
+        from = to - 1;
+      }
+    }
+    return [...found];
+  }
+
   /** 句子裡遇到這幾個字，多半不是這個詞目（LexiconFile.apart） */
   isApart(key: string): boolean {
     return this.#apart().has(key);
@@ -485,7 +591,7 @@ export class Lexicon {
 
   /** 換掉借義的字拼出來的寫法，要不要排在辭典的詞條前面；例句沒有這樣講的是 undefined */
   spokenFirst(term: string): boolean | undefined {
-    return this.#spoken().get(searchText(term));
+    return this.#spoken().get(mandarinKey(term));
   }
 
   /**
@@ -493,7 +599,7 @@ export class Lexicon {
    * 建置時照辭典例句調整過順序的華語詞（「房子」先列「厝」），直接用那個順序，和用華語找台語相同。
    */
   byMandarin(term: string): readonly number[] {
-    const key = searchText(term);
+    const key = mandarinKey(term);
     const fixed = this.#usage().get(key);
     if (fixed) return fixed;
     const owners = this.#glosses().get(key) ?? [];
@@ -502,7 +608,7 @@ export class Lexicon {
       owners.map((owner) => {
         const [id = 0, han = '', type = 0, freq = 0, , , mandarin = [], definitions = []] =
           this.#file.entries[owner] ?? [];
-        const sense = definitions.findIndex((d) => [...phrases(d)].some((p) => searchText(p) === key)) + 1;
+        const sense = definitions.findIndex((d) => [...phrases(d)].some((p) => mandarinKey(p) === key)) + 1;
         const dialects = this.#survey().get(key)?.get(id) ?? 0;
         const score = closeness(key, { han, freq, meanings: mandarin.length, sense, dialects });
         return [owner, [dialects >= COMMON_DIALECTS ? 0 : type, score]] as const;
@@ -514,17 +620,17 @@ export class Lexicon {
     return owners;
   }
 
-  /** 對應華語是否出現在這串字裡，例如「真歹勢」的提示「真不好意思」包含「不好意思」。text 必須先經過 searchText。 */
+  /** 對應華語是否出現在這串字裡，例如「真歹勢」的提示「真不好意思」包含「不好意思」。text 必須先經過 mandarinText。 */
   isPartOf(owner: number, text: string): boolean {
-    return (this.#file.entries[owner]?.[6] ?? []).some((term) => text.includes(searchText(term)));
+    return (this.#file.entries[owner]?.[6] ?? []).some((term) => text.includes(mandarinText(term)));
   }
 
-  /** 對應華語或釋義是否包含這串字。hint 必須先經過 searchText。 */
+  /** 對應華語或釋義是否包含這串字。hint 必須先經過 mandarinText。 */
   means(owner: number, hint: string): boolean {
     let text = this.#meanings.get(owner);
     if (text === undefined) {
       const entry = this.#file.entries[owner];
-      text = searchText([...(entry?.[6] ?? []), ...(entry?.[7] ?? [])].join('\n'));
+      text = mandarinText([...(entry?.[6] ?? []), ...(entry?.[7] ?? [])].join('\n'));
       this.#meanings.set(owner, text);
     }
     return text.includes(hint);

@@ -17,7 +17,11 @@ AI 寫台語時，常把字寫成聲音相近的借音字，因為它沒有可�
 
 ## 開始使用
 
-這是一個 MCP 伺服器。MCP 是讓 AI 工具接上外部資料的共通標準，Claude、ChatGPT 等工具都支援。不必安裝，只要在 AI 工具裡新增一個自訂連接器，貼上這個網址，再用 Google 帳號登入：
+這是一個 MCP 伺服器。MCP 是讓 AI 工具接上外部資料的共通標準，Claude、ChatGPT 等工具都支援。
+
+**用 Claude**：打開[目錄裡的台語辭典](https://claude.ai/directory/connectors/taigi-dictionary)，按「Connect to Claude」，再用 Google 帳號登入。
+
+**用其他 AI 工具**：新增一個 MCP 伺服器，貼上這個網址，再用 Google 帳號登入：
 
 ```
 https://taigi.taiwandreamer.com.tw/mcp
@@ -74,7 +78,7 @@ AI 會自己挑選，不必記：
 - **結果請自己看過。** 用聲音找字是近似比對，AI 也可能判斷錯。
 - 借音寫法收不完，沒被指出來不代表一定正確。
 - **台語歌詞的結果只能參考。** 歌詞表記方式雜亂，須以實際發音為準。
-- 不翻譯整句，不處理聲音，也不處理變調和各地腔調。
+- 不翻譯整句，不處理聲音，也不處理各地腔調。連讀變調會算，但哪裡停頓是照詞性判斷的，大約十個字錯一個。
 - 「正字」在這裡只指教育部辭典的用字。教育部辭典沒收的詞，先查教育部學科術語的台語對譯（標示「不是辭典詞目」），再查其他開放辭典（一律標示「非教育部用字」）。
 - 教育部資料是某一天的版本，會不定期更新，不是即時同步。
 
@@ -126,13 +130,15 @@ npm run data:build
 | 教育部《臺灣台語常用詞辭典》 | CC BY-ND 3.0 TW（創用 CC 姓名標示－禁止改作 3.0 臺灣） | 主資料，原文照錄 |
 | 教育部辭典舊版的「對應華語」（ChhoeTaigi 整理） | CC BY-ND 3.0 TW | 用華語找台語 |
 | 教育部學科術語臺灣台語對譯 | [教育部網站資料開放宣告](https://stti.moe.edu.tw/website-information-opening-announcement/?lang=sutgi)（可重製、改作，須註明出處） | 辭典沒收的學科術語怎麼說，標示「教育部學科術語對譯，不是辭典詞目」 |
+| [公視台語台「台語新詞辭庫」](https://taigiwords.taigitv.org.tw/zh_tw/dic)（[Kemdict](https://github.com/kemdict/kemdict-data-pts-taigitv) 整理） | CC BY 4.0 | 教育部沒收的新詞，標示「非教育部用字」 |
+| [台灣地名台語讀音](https://github.com/moztw/cc0-sentences)（Supaplextw 整理自 Wikidata） | CC0 1.0 | 教育部沒收的地名，標示「非教育部用字」 |
 | iTaigi 華台對照典 | CC0 1.0 | 教育部沒收的詞，標示「非教育部用字」 |
 | 台華線頂對照典 | CC BY-SA 4.0 | 教育部沒收的詞，標示「非教育部用字」 |
 | 本專案的俗寫對照表（`data/variants/`） | CC BY-SA 4.0 | 找出借音字 |
 
 程式碼與文件採 [MIT 授權](LICENSE)，不適用於上表的資料。採「非商業性」授權的辭典（台日大辭典等）不納入。授權聲明見 [NOTICE](NOTICE)，完整說明見 [docs/02-data.md](docs/02-data.md)。
 
-感謝教育部、[ChhoeTaigi 找台語](https://github.com/ChhoeTaigi/ChhoeTaigiDatabase)、iTaigi 與台華線頂的編者，把這些資料開放出來。
+感謝教育部、[ChhoeTaigi 找台語](https://github.com/ChhoeTaigi/ChhoeTaigiDatabase)、公視台語台、Kemdict、Supaplextw 與 MozTW、iTaigi、台華線頂的編者，把這些資料開放出來。
 
 正字檢查與漢字標音在正確台語文字上的表現，是用教育部閩南語語音語料庫（TAT_MOE）的文字檔量測的，該檔由國家教育研究院提供。本專案不含語料內容，只記錄量到的數字（[docs/08-testing.md](docs/08-testing.md) 第 7 節）。感謝教育部。
 
@@ -178,4 +184,5 @@ npm test
 | 登入、用量上限、保存哪些資料 | [11-accounts.md](docs/11-accounts.md) |
 | 怎麼持續改進而不靠人逐項判斷 | [12-optimization.md](docs/12-optimization.md) |
 | 登錄到 MCP 目錄 | [13-listing.md](docs/13-listing.md) |
+| 每一種用法考幾分 | [14-coverage.md](docs/14-coverage.md) |
 | 給 AI 開發代理的規則 | [CLAUDE.md](CLAUDE.md) |

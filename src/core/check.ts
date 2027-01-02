@@ -10,7 +10,7 @@ import { WordBoundaries } from './segment.ts';
 import { SingleRuns } from './singles.ts';
 import type { Confidence } from './sound.ts';
 import { columnOf, type ParsedText, type TextLine } from './subtitle.ts';
-import { searchKey, searchText, stripHanMarks } from './text.ts';
+import { mandarinChar, searchKey, searchText, stripHanMarks } from './text.ts';
 
 export type Mode = 'scan' | 'taigi';
 export type Category = 'custom' | VariantType | 'han_variant' | 'mandarin_word' | 'sound_guess';
@@ -118,7 +118,11 @@ class Checker {
   readonly #sounds = new Map<string, Result | null>();
   readonly #singles: SingleRuns;
   readonly #words = new WordBoundaries();
-  #folded: { chars: readonly string[]; keys: readonly string[] } = { chars: [], keys: [] };
+  #folded: { chars: readonly string[]; keys: readonly string[]; mandarin: readonly string[] } = {
+    chars: [],
+    keys: [],
+    mandarin: [],
+  };
   #soundSkipped = false;
   belowMinimum = 0;
 
@@ -222,6 +226,7 @@ class Checker {
     const { borrowed } = this.#lexicon;
     const { headword, hanVariant, variant } = this.#lexicon.scan;
     const folded = this.#keysOf(chars);
+    const plain = this.#folded.mandarin;
     const variants = this.#variantsIn(chars, folded, custom);
     const written = this.#corrected(folded, variants);
     // 對照表裡可安全掃描的寫法：起點 → 終點
@@ -261,11 +266,15 @@ class Checker {
       );
       const official = hanVariant.at(folded, i, (end) => allowed(i)(end) && !this.#crossed(folded, i, end));
       const length = Math.max(known, spelling, official);
-      // 華語詞常被單字詞目蓋住（「昨天」的「昨」「天」都是詞目），所以比已認出的詞長就算
+      // 華語詞常被單字詞目蓋住（「昨天」的「昨」「天」都是詞目），所以比已認出的詞長就算。
+      // 「知道理」是「知＋道理」，不是「知道」；「那個人」是「那個」，不是「那＋個人」：辭典的例句從來不這樣寫
       const mandarin = this.#lexicon.scan.mandarin.at(
-        folded,
+        plain,
         i,
-        (end) => end - i > Math.max(1, length) && allowed(i)(end) && !this.#crossed(folded, i, end),
+        (end) =>
+          end - i > Math.max(1, length) &&
+          allowed(i)(end) &&
+          (!this.#crossed(folded, i, end) || this.#lexicon.isOnlyMandarin(plain.slice(i, end).join(''))),
       );
       // 換掉借音字之後是詞目：「返去」→「轉去」
       const word = borrowed.word(written, i, (end, first) => {
@@ -371,7 +380,11 @@ class Checker {
 
   /** 整行的查詢鍵。同一行只算一次：一行可以有三十萬字，每碰到一個候選就重算會拖垮伺服器 */
   #keysOf(chars: readonly string[]): readonly string[] {
-    if (this.#folded.chars !== chars) this.#folded = { chars, keys: chars.map(searchText) };
+    if (this.#folded.chars !== chars) {
+      // 比對華語詞時，異體字也互通
+      const keys = chars.map(searchText);
+      this.#folded = { chars, keys, mandarin: keys.map(mandarinChar) };
+    }
     return this.#folded.keys;
   }
 

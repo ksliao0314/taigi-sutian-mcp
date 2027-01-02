@@ -213,6 +213,32 @@ describe('切成多個詞', () => {
     for (const s of data.segmentation) expect(s.candidates.length).toBeLessThanOrEqual(5);
   });
 
+  test('整句的拼音：看詞常不常用、例句裡接不接在一起，各段第一個候選接起來寫在說明裡', async () => {
+    const whole = async (query: string) => {
+      const { data, text } = await match({ query });
+      const joined = data.segmentation.map((s: Any) => s.candidates[0].han.replace(/【.*?】/g, '')).join('');
+      expect(data.meta.notice).toContain(`各段的第一個候選接起來是「${joined}」`);
+      expect(text).toContain(`各段的第一個候選接起來是「${joined}」`);
+      return joined;
+    };
+    expect(await whole('guá beh khì tshī-tiûnn bé tshài')).toBe('我欲去市場買菜');
+    expect(await whole('gua beh khi tshi tiunn be tshai')).toBe('我欲去市場買菜');
+    // 整串的聲音像「桂花」，兩個詞才是對的
+    expect(await whole('kuí huè')).toBe('幾歲');
+  });
+
+  test('借音字切開的不寫接起來的結果：沒有那麼準', async () => {
+    const { data } = await match({ query: '哇謀災' });
+    expect(data.segmentation).toBeDefined();
+    expect(data.meta.notice).not.toContain('接起來');
+  });
+
+  test('拼音本來就是一個詞的不切', async () => {
+    for (const query of ['tshī-tiûnn', 'tshi tiunn', 'kám-siā', 'pháinn-sè', 'sian sinn', 'bo iau kin']) {
+      expect((await match({ query })).data).not.toHaveProperty('segmentation');
+    }
+  });
+
   test('segment: never 不切；整串就很像也不切', async () => {
     expect((await match({ query: '哇謀災', segment: 'never' })).data).not.toHaveProperty('segmentation');
     expect((await match({ query: 'sui tang tang' })).data).not.toHaveProperty('segmentation');

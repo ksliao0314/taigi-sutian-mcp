@@ -1,6 +1,6 @@
 # 開發代理工作守則
 
-這個專案是一個公開、唯讀的 MCP 伺服器，用 Google 帳號登入後就能使用，讓 AI 工具查詢與核對台語正字。開工前先讀 `README.md`，再依序讀 `docs/01` 到 `docs/13`。規格與你的判斷衝突時，以規格為準；規格有錯或不可行，先在 `docs/09-decisions.md` 記下問題與你的處理方式，再動手。
+這個專案是一個公開、唯讀的 MCP 伺服器，用 Google 帳號登入後就能使用，讓 AI 工具查詢與核對台語正字。開工前先讀 `README.md`，再依序讀 `docs/01` 到 `docs/14`。規格與你的判斷衝突時，以規格為準；規格有錯或不可行，先在 `docs/09-decisions.md` 記下問題與你的處理方式，再動手。
 
 ## 不可違反的規則
 
@@ -56,5 +56,6 @@ node scripts/check-moe.ts           # 比對教育部官方檔有沒有更新（
 npm run measure                     # 量尺：每種呼叫第一次花多久、載入什麼、留住多少記憶體（docs/08-testing.md「預算」）
 npm run stats                       # 正式服務的統計：花多久、佔多少記憶體、匿名次數（docs/10-deploy.md「看效能」）
 npm run score                       # 成績單：以音找字與整段檢查的全部數字，和基線比較（docs/12-optimization.md）
+npm run exam:coverage               # 用法總考：五個工具的每一種用法，和基線比較（docs/14-coverage.md）
 AI_MODEL=模型 npm run test:ai -- 提交 提交   # AI 實測：兩個版本各跑 8 輪再比平均（docs/08-testing.md 第 6 節）；會用到 AI 的額度
 ```

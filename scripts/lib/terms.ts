@@ -4,7 +4,7 @@
  */
 import { LongestMatch } from '../../src/core/longest.ts';
 import { COMMON_DIALECTS, closeness, phrases, surveyTerms } from '../../src/core/mandarin.ts';
-import { searchKey, searchText } from '../../src/core/text.ts';
+import { mandarinKey, searchKey } from '../../src/core/text.ts';
 import type { GlossData } from '../adapters/chhoetaigi-moe.ts';
 import type { ExampleRow, MoeData } from '../adapters/types.ts';
 import { usedEntries } from './lexicon.ts';
@@ -61,7 +61,7 @@ export function buildMandarinTerms(
     return known;
   };
   for (const [entryId, terms] of gloss?.terms ?? []) {
-    for (const term of terms) link(searchText(term), entryId).gloss = true;
+    for (const term of terms) link(mandarinKey(term), entryId).gloss = true;
   }
   for (const { entryId, term, dialects } of moe.dialectTerms) {
     for (const key of surveyTerms(term)) {
@@ -71,7 +71,7 @@ export function buildMandarinTerms(
   }
   for (const { entryId, seq, definition } of moe.senses) {
     for (const phrase of phrases(definition)) {
-      const known = link(searchText(phrase), entryId);
+      const known = link(mandarinKey(phrase), entryId);
       known.sense ||= seq;
     }
   }

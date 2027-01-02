@@ -99,6 +99,19 @@ describe('漢字', () => {
     expect(text).toContain('「企台」是另一種寫法，教育部推薦用字是「徛台」。');
   });
 
+  test.each([
+    ['要', '欲', 'beh'],
+    ['合', '佮', 'kah'],
+    ['土', '塗', 'thôo'],
+    ['事', '代', 'tāi'],
+  ])('「%s」自己是詞目，也是「%s」的異用字：詞目照列，另外建議推薦用字', async (query, han, tl) => {
+    const { data, text } = await lookup(query);
+    expect(data.results[0].han).toBe(query);
+    expect(data.suggestions.map((s: { han: string }) => s.han)).toContain(han);
+    expect(data.meta.notice).toContain(`${han}（${tl}`);
+    expect(text).toContain('辭典也把這個寫法列為下面這幾個詞的異用字');
+  });
+
   test('「台」「臺」寫法不同時也查得到，標示為另一種寫法', async () => {
     const { data } = await lookup('台北');
     expect(data.results[0]).toMatchObject({ han: '臺北', match: 'han_variant', matched_variant: '台北' });
@@ -238,6 +251,78 @@ describe('查無結果不是錯誤', () => {
     expect((await lookup(query)).data.meta.notice).not.toContain('意思相');
   });
 
+  test('簡體字寫的台語詞一樣查得到', async () => {
+    expect((await lookup('欢喜')).data.results[0]).toMatchObject({ han: '歡喜' });
+    expect((await lookup('吃饭')).data.suggestions[0]).toMatchObject({ han: '食' });
+  });
+
+  test.each([
+    ['有點', ['有', '點']],
+    ['住在', ['蹛']],
+    ['他的', ['伊', '的']],
+  ])('很常見的華語說法「%s」：有建議，不說查不到', async (query, first) => {
+    const { data } = await lookup(query);
+    expect(data.suggestions.map((s: { han: string }) => s.han).slice(0, first.length)).toEqual(first);
+  });
+
+  test.each([
+    ['母湯按', '母湯', '毋通', '是俗寫，正字是'],
+    ['安捏講', '安捏', '按呢', '是俗寫，正字是'],
+    ['甲意你', '甲意', '佮意', '是俗寫，正字是'],
+    ['大誌足濟', '大誌', '代誌', '可能是俗寫，意思相符的話正字是'],
+  ])('短語「%s」裡有俗寫「%s」：指出正字是「%s」', async (query, found, han, label) => {
+    const { data, text } = await lookup(query);
+    expect(data.results).toEqual([]);
+    expect(data.suggestions[0]).toMatchObject({ han });
+    expect(data.meta.notice).toContain(`「${found}」${label}「${han}」`);
+    expect(text).toContain(`「${found}」${label}「${han}」`);
+  });
+
+  test('拆得開、但有很少單獨使用的字：兩種可能都說，不說可以這樣寫', async () => {
+    const { data } = await lookup('拔辣');
+    expect(data.suggestions.map((s: { han: string }) => s.han)).toEqual(['拔', '辣']);
+    expect(data.meta.notice).toContain('也可能是照聲音寫的借音字');
+    expect(data.meta.notice).toContain('請用 taigi_sound_match 查');
+    expect(data.meta.notice).not.toContain('意思相符就可以這樣寫');
+  });
+
+  test.each([
+    ['吃飯', '食飯', ['食', '飯']],
+    ['給我', '予我', ['予', '我']],
+    ['他的', '伊的', ['伊', '的']],
+  ])('日常的華語說法「%s」：說明例句多半寫「%s」，列拆開來的詞', async (query, han, parts) => {
+    const { data, text } = await lookup(query);
+    expect(data.meta.notice).toMatch(new RegExp(`「${query}」的 \\d+ 句，台語有 \\d+ 句寫「${han}」。`));
+    expect(text).toContain(`寫「${han}」。`);
+    expect(data.suggestions.map((s: { han: string }) => s.han).slice(0, parts.length)).toEqual(parts);
+  });
+
+  test('辭典的華語文字裡有、但沒有詞條對應的：拆開來列每一段', async () => {
+    const { data } = await lookup('一次');
+    expect(data.meta.notice).toContain(
+      '辭典的華語文字裡有「一次」，但沒有單一詞條可以對應，所以拆成「一」「次」找。',
+    );
+    expect(data.suggestions.map((s: { han: string }) => s.han)).toContain('擺');
+  });
+
+  test('例句的華語翻譯裡就有的說法（有些、再來）：是華語，附上那幾句，不說是借音字、不猜聲音', async () => {
+    for (const query of ['有些', '每個人', '再來']) {
+      const { data, text } = await lookup(query);
+      expect(data.meta.notice, query).toContain(`辭典例句的華語翻譯裡，和「${query}」用字最像的有這幾句`);
+      expect(text, query).not.toContain('發音接近');
+    }
+  });
+
+  test('每個詞辭典都有收，卻是華語的說法（都是）：附上台語怎麼寫（攏是）', async () => {
+    const { data } = await lookup('都是');
+    expect(data.meta.notice).toContain('攏是');
+  });
+
+  test('只在一句翻譯裡剛好接起來的字（耍賴打滾）不算華語的說法', async () => {
+    const { data } = await lookup('賴打');
+    expect(JSON.stringify(data.meta.notice ?? '')).not.toContain('辭典例句的華語翻譯裡，和「賴打」');
+  });
+
   test('例句裡剛好跨過兩個詞的字不算', () => {
     const lexicon = loadLexicon();
     expect(occursIn(lexicon, '伊講無代誌矣', '無代誌')).toBe(true);
@@ -246,6 +331,16 @@ describe('查無結果不是錯誤', () => {
 
   test('好幾個詞的拼音：依序列出每一段聲音相同的詞', async () => {
     const { data } = await lookup('guá beh khì');
+    expect(data.suggestions.map((s: { han: string }) => s.han)).toEqual(['我', '欲', '去']);
+  });
+
+  test('連著寫的拼音：切成音節再查', async () => {
+    for (const query of ['tngkhi', 'tńgkhì', 'tng2khi3']) {
+      const { data } = await lookup(query);
+      expect(data.results[0]?.han, query).toBe('轉去');
+      expect(data.results[0]?.match, query).toBe(query === 'tngkhi' ? 'toneless' : 'exact');
+    }
+    const { data } = await lookup('guábehkhì');
     expect(data.suggestions.map((s: { han: string }) => s.han)).toEqual(['我', '欲', '去']);
   });
 

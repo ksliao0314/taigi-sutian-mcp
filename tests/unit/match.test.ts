@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { baseDistance, type QuerySyllable, toneDistance } from '../../src/core/distance.ts';
-import { Matcher, prior } from '../../src/core/match.ts';
+import { Matcher, prior, type Wording } from '../../src/core/match.ts';
 import { parseWord, type Syllable } from '../../src/core/tl.ts';
 
 const syllable = (tl: string): Syllable => {
@@ -138,6 +138,23 @@ describe('整詞比對與切分', () => {
       [1, 'm̄'],
     ]);
     expect(matcher.segment(prepare('gua', 'm'), { limit: 5 })).toBeNull();
+  });
+
+  test('切分時給了詞的常用程度與相鄰的依據：照它們選，聲音一樣近也分得出來', () => {
+    const at = (tl: string) => texts.indexOf(tl);
+    const first = (wording: Wording) =>
+      matcher
+        .segment(prepare('li', 'm'), { limit: 5, mustSplit: true, wording })
+        ?.map((c) => texts[c.hits[0]?.owner ?? -1]);
+    const plain = { rarity: () => 1, joined: () => 0 };
+    expect(first(plain)).toEqual(['lí', 'm̄']);
+    // 只有這兩個詞接在一起過
+    const [left, right] = [at('lí'), at('m̄')];
+    expect(first({ ...plain, joined: (a, b) => (a === left && b === right ? 9 : -2) })).toEqual(['lí', 'm̄']);
+    expect(matcher.segment(prepare('gua', 'm'), { limit: 5, wording: plain })).toBeNull();
+    // 整串當一個詞也在比較之列，很少見又沒有依據就不切開
+    const cut = matcher.segment(prepare('m', 'thang'), { limit: 5, wording: plain });
+    expect(cut?.map((c) => c.syllables)).toEqual([2]);
   });
 });
 

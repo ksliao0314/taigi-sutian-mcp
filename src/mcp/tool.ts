@@ -3,6 +3,7 @@ import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import type { ExtendedLexicon } from '../core/extended.ts';
 import type { Lexicon } from '../core/lexicon.ts';
+import { toTraditional } from '../core/simplified.ts';
 import { halfWidth } from '../core/text.ts';
 import { typedRomanization } from '../core/tl.ts';
 import type { DictStore } from '../store/types.ts';
@@ -205,12 +206,12 @@ export function inputObject<Shape extends z.ZodRawShape>(shape: Shape) {
   });
 }
 
-/** 查詢字串：去掉頭尾空白，全形英數字當成半形，1 到 max 個字元 */
+/** 查詢字串：去掉頭尾空白，全形英數字當成半形，簡體字換成繁體字，1 到 max 個字元 */
 export function queryString(max: number, description: string, missing: string) {
   return z
     .string({ error: missing })
     .trim()
-    .overwrite((text) => typedRomanization(halfWidth(text)))
+    .overwrite((text) => toTraditional(typedRomanization(halfWidth(text))))
     .refine((s) => s !== '', { error: missing })
     .refine((s) => [...s].length <= max, {
       error: `query 太長，上限 ${max} 個字元。請縮短後再查，一次查一個詞。`,

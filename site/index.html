@@ -36,19 +36,17 @@
 </div>
 
 <h2 id="connect">接上你的 AI 工具</h2>
-<p>在 AI 工具裡新增一個自訂連接器，貼上這個網址，再用 Google 帳號登入：</p>
+<p>用 Claude 的話，從它的連接器目錄加入就好。其他 AI 工具，新增一個 MCP 伺服器，貼上這個網址，再用 Google 帳號登入：</p>
 <div class="url"><code data-endpoint>https://taigi.taiwandreamer.com.tw/mcp</code></div>
 
 <details open>
   <summary>Claude（網頁、桌面、手機）</summary>
   <ol>
-    <li>打開 <a href="https://claude.ai/customize/connectors">Claude 的連接器頁面</a>。</li>
-    <li>選「Add」，再選「Add custom connector」。</li>
-    <li>貼上上面的網址，按「Add」。</li>
-    <li>按「Connect」，在打開的頁面用 Google 帳號登入。</li>
+    <li>打開 <a href="https://claude.ai/directory/connectors/taigi-dictionary">Claude 目錄裡的台語辭典</a>。</li>
+    <li>按「Connect to Claude」（有的畫面是「Add」），在打開的頁面用 Google 帳號登入。</li>
     <li>開一個新對話，問：「毋通怎麼唸？」</li>
   </ol>
-  <p class="soft">免費帳號可以加一個自訂連接器。公司或團隊帳號要由管理者在組織設定裡新增。</p>
+  <p class="soft">公司或團隊帳號要先由管理者加入。以前用網址加過的照樣能用，不必重加。目錄頁打不開時，到 <a href="https://claude.ai/customize/connectors">Claude 的連接器頁面</a>選「Add」→「Add custom connector」，貼上上面的網址。</p>
 </details>
 <details>
   <summary>ChatGPT（網頁版）</summary>
@@ -92,7 +90,7 @@
   <dt>教育部學科術語對譯</dt>
   <dd>辭典沒收的學科用語，例如「光合作用」「最大公因數」，會列出教育部學科術語網站的台語說法。這是教育部的寫法，但不是辭典的詞目，沒有例句。</dd>
   <dt>非教育部用字</dt>
-  <dd>教育部沒收的詞，會改查 iTaigi 和台華線頂，並且一律標明。這些寫法不是教育部的用字。</dd>
+  <dd>教育部沒收的詞，會改查公視台語台的新詞、台灣地名、iTaigi 和台華線頂，並且一律標明。這些寫法不是教育部的用字。</dd>
   <dt>信心：高、中、低</dt>
   <dd>用諧音找字是近似比對。只有借音字、沒有其他線索時，正解大約九成落在前五名，所以請看過再採用。</dd>
 </dl>
@@ -103,7 +101,8 @@
   <li>不翻譯整句，也不處理聲音。</li>
   <li>借音寫法收不完，沒被指出來不代表一定正確。</li>
   <li>歌詞表記方式雜亂，須以實際發音為準，結果僅供參考。</li>
-  <li>讀音以辭典的主音讀與又音為準，不處理變調和各地腔調。</li>
+  <li>讀音以辭典的主音讀與又音為準，不處理各地腔調。</li>
+  <li>連讀變調會算，但句子哪裡停頓是照詞性判斷的，大約十個字錯一個，請照句意檢查。</li>
   <li>教育部資料是 {{DATA_DATE}} 下載的版本，之後的修訂要等下次更新。</li>
 </ul>
 
@@ -118,6 +117,10 @@
   <dd>由 <a href="https://github.com/ChhoeTaigi/ChhoeTaigiDatabase">ChhoeTaigi 找台語</a> 整理，CC BY-ND 3.0 TW。用來從華語找台語，不在教育部現行的下載檔內。</dd>
   <dt><a href="https://stti.moe.edu.tw/">教育部學科術語臺灣台語對譯</a></dt>
   <dd>中小學學科術語的台語說法。著作權屬於教育部，依<a href="https://stti.moe.edu.tw/website-information-opening-announcement/?lang=sutgi">網站資料開放宣告</a>使用，原文照錄。不是辭典的詞目。</dd>
+  <dt><a href="https://taigiwords.taigitv.org.tw/zh_tw/dic">公視台語台「台語新詞辭庫」</a></dt>
+  <dd><a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>，<a href="https://github.com/kemdict/kemdict-data-pts-taigitv">Kemdict</a> 整理。非教育部用字。</dd>
+  <dt><a href="https://github.com/moztw/cc0-sentences">台灣地名台語讀音</a></dt>
+  <dd>CC0 1.0，Supaplextw 整理自 Wikidata。非教育部用字。</dd>
   <dt><a href="https://itaigi.tw/">iTaigi 華台對照典</a></dt>
   <dd>CC0 1.0，ChhoeTaigi 整理。非教育部用字。</dd>
   <dt><a href="http://ip194097.ntcu.edu.tw/ungian/soannteng/chil/Taihoa.asp">台華線頂對照典</a></dt>

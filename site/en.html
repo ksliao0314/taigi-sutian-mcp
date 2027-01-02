@@ -25,19 +25,17 @@
 </div>
 
 <h2 id="connect">Connect your AI tool</h2>
-<p>You need a Google account. Add a custom connector in your AI tool, paste this address, and sign in with Google:</p>
+<p>You need a Google account. In Claude, add it from the connector directory. In other AI tools, add an MCP server, paste this address, and sign in with Google:</p>
 <div class="url"><code data-endpoint>https://taigi.taiwandreamer.com.tw/mcp</code></div>
 
 <details open>
   <summary>Claude (web, desktop, mobile)</summary>
   <ol>
-    <li>Open <a href="https://claude.ai/customize/connectors">Connectors in Claude</a>.</li>
-    <li>Choose “Add”, then “Add custom connector”.</li>
-    <li>Paste the address above and choose “Add”.</li>
-    <li>Choose “Connect” and sign in with Google on the page that opens.</li>
+    <li>Open <a href="https://claude.ai/directory/connectors/taigi-dictionary">the Taiwanese dictionary in Claude’s directory</a>.</li>
+    <li>Choose “Connect to Claude” (or “Add”) and sign in with Google on the page that opens.</li>
     <li>Start a new chat and ask: “How do you pronounce <span lang="nan-Hant-TW">毋通</span>?”</li>
   </ol>
-  <p class="soft">Free accounts can add one custom connector. In a team or company account, an owner adds it in the organization settings.</p>
+  <p class="soft">In a team or company account, an owner adds it first. If you already added it by address, it keeps working and you don’t need to add it again. If the directory page doesn’t open, go to <a href="https://claude.ai/customize/connectors">Connectors in Claude</a>, choose “Add”, then “Add custom connector”, and paste the address above.</p>
 </details>
 <details>
   <summary>ChatGPT (web)</summary>
@@ -99,7 +97,7 @@
   <dt><span lang="zh-Hant-TW">教育部學科術語對譯</span></dt>
   <dd>A school-subject term, such as “photosynthesis”, from the Ministry's list of Taiwanese terminology. It is the Ministry's wording but not a dictionary entry.</dd>
   <dt><span lang="zh-Hant-TW">非教育部用字</span></dt>
-  <dd>The Ministry's dictionary does not have this word. It comes from iTaigi or the Taihoa dictionary, and the characters are not the Ministry's recommendation.</dd>
+  <dd>The Ministry's dictionary does not have this word. It comes from Taigi TV's list of new words, a list of place names, iTaigi or the Taihoa dictionary, and the characters are not the Ministry's recommendation.</dd>
   <dt><span lang="zh-Hant-TW">信心：高、中、低</span></dt>
   <dd>Confidence: high, medium, low. Matching by sound is approximate. With nothing but a sound-alike spelling to go on, the right word is among the first five about nine times in ten, so check before you use it.</dd>
 </dl>
@@ -110,7 +108,8 @@
   <li>It does not translate whole sentences or handle audio.</li>
   <li>No list of sound-alike spellings is complete. A word that is not flagged is not necessarily right.</li>
   <li>Song lyrics are written in many inconsistent ways. Go by the actual pronunciation and treat the results as reference only.</li>
-  <li>Readings follow the dictionary's main and alternate pronunciations. Tone sandhi and regional accents are not covered.</li>
+  <li>Readings follow the dictionary's main and alternate pronunciations. Regional accents are not covered.</li>
+  <li>Tone sandhi is worked out, but where a sentence pauses is judged from parts of speech. About one character in ten comes out wrong, so check it against the meaning.</li>
   <li>The Ministry's data was downloaded on {{DATA_DATE}}. Later revisions appear after the next update.</li>
 </ul>
 
@@ -125,6 +124,10 @@
   <dd>Compiled by <a href="https://github.com/ChhoeTaigi/ChhoeTaigiDatabase">ChhoeTaigi</a>, CC BY-ND 3.0 TW. Used to find Taiwanese words from Mandarin. Not part of the Ministry's current download.</dd>
   <dt><a href="https://stti.moe.edu.tw/">Ministry of Education, Taiwanese terminology for school subjects</a></dt>
   <dd>Copyright belongs to the Ministry of Education. Used under the site's <a href="https://stti.moe.edu.tw/website-information-opening-announcement/?lang=sutgi">open data notice</a>, with the text unchanged.</dd>
+  <dt><a href="https://taigiwords.taigitv.org.tw/zh_tw/dic">Taigi TV (PTS), <span lang="zh-Hant-TW">台語新詞辭庫</span></a></dt>
+  <dd>New words used in news and programmes. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, compiled by <a href="https://github.com/kemdict/kemdict-data-pts-taigitv">Kemdict</a>.</dd>
+  <dt><a href="https://github.com/moztw/cc0-sentences">Place names in Taiwan</a></dt>
+  <dd>CC0 1.0, compiled by Supaplextw from Wikidata.</dd>
   <dt><a href="https://itaigi.tw/">iTaigi</a></dt>
   <dd>CC0 1.0, compiled by ChhoeTaigi.</dd>
   <dt><a href="http://ip194097.ntcu.edu.tw/ungian/soannteng/chil/Taihoa.asp">Taihoa dictionary (<span lang="zh-Hant-TW">台華線頂對照典</span>)</a></dt>

@@ -9,6 +9,9 @@ import type { ToolContext } from './tool.ts';
 
 export const GLOSS_LIMIT = 60;
 const EXTENDED_TYPE = '擴充詞庫，非教育部用字';
+/** 地名的讀音常和當一般的詞時不同（三千 Sam-tshian、九份 Káu-hūn），要看得出是地名 */
+const PLACE_TYPE = '地名，擴充詞庫，非教育部用字';
+const PLACES = 'places';
 /** 教育部自己的對譯，但不在《常用詞辭典》裡：沒有詞目編號、例句與文白註記 */
 const TERMS_TYPE = '教育部學科術語對譯，不是辭典詞目';
 
@@ -46,7 +49,7 @@ export async function presenter({ store, entryUrlTemplate }: ToolContext) {
         is_substitute: false,
         tl: entry.readings[0]?.tl ?? '',
         readings: entry.readings,
-        type: isMoe ? TERMS_TYPE : EXTENDED_TYPE,
+        type: isMoe ? TERMS_TYPE : entry.sourceId === PLACES ? PLACE_TYPE : EXTENDED_TYPE,
         categories: [],
         gloss: entry.gloss ? clip(entry.gloss, GLOSS_LIMIT) : null,
         mandarin: entry.mandarin,

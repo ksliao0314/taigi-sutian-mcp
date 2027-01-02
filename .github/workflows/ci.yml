@@ -36,6 +36,8 @@ jobs:
             command: npx vitest run
           - name: 雲端版
             command: npm run test:worker
+          - name: 用法總考
+            command: npm run exam:coverage -- --check
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

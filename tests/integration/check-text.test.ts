@@ -193,6 +193,24 @@ describe('taigi 模式', () => {
     expect(data.findings[0]).toMatchObject({ category: 'mandarin_word', also_mandarin: true });
   });
 
+  test.each([
+    ['我有事情欲講', '事情→代誌/工課/代 low'],
+    ['食飯之前愛洗手', '之前→進前/以前/代先 low'],
+    ['那個人真好', '那個→彼个 low'],
+    ['今天下晡較閒', '今天→今仔日 low'],
+    ['逐家一起來', '一起→做伙/鬥陣/佮 low'],
+  ])('很常見的華語詞，台語例句偶爾用過、或後面的字接得成別的詞，仍然要標：%s', async (sentence, expected) => {
+    expect(await taigi(sentence)).toEqual([expected]);
+  });
+
+  test('前後兩個詞剛好湊成的不算：「知道理」是「知＋道理」', async () => {
+    expect(await taigi('伊真知道理')).toEqual([]);
+  });
+
+  test('例句裡的名字不猜聲音', async () => {
+    expect(await taigi('阿瑄是我的朋友')).toEqual([]);
+  });
+
   test('華語詞的建議照辭典例句實際用的詞條排，和用華語找台語相同', async () => {
     const { data } = await check({ text: '阮兜的房子真大', mode: 'taigi' });
     expect(data.findings).toHaveLength(1);

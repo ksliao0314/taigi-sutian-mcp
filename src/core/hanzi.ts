@@ -176,6 +176,8 @@ export class HanziReader {
   readonly #first = new Map<string, string>();
   /** 字 → 第二個讀音 */
   readonly #second = new Map<string, string>();
+  /** 華語有的音節，沒有聲調 */
+  readonly #sounds = new Set<string>();
   readonly #taigi: (char: string) => readonly Syllable[];
 
   /** taigi：這個字在辭典裡作為單字詞目的全部讀音 */
@@ -183,6 +185,7 @@ export class HanziReader {
     this.#taigi = taigi;
     for (const group of file) {
       for (const [key, chars] of Object.entries(group)) {
+        this.#sounds.add(key.replace(/\d$/, ''));
         for (const char of chars) (this.#first.has(char) ? this.#second : this.#first).set(char, key);
       }
     }
@@ -191,6 +194,19 @@ export class HanziReader {
   /** 華語拼音，多音字取前兩個 */
   pinyinOf(char: string): readonly string[] {
     return [this.#first.get(char), this.#second.get(char)].flatMap((key) => key?.replace(/\d$/, '') ?? []);
+  }
+
+  /** 第一個華語讀音，帶聲調（tang1） */
+  firstOf(char: string): string | undefined {
+    return this.#first.get(char);
+  }
+
+  /** 注音寫的華語音節（無調的拼音，加聲調；0 是不知道），讀法和同音的字相同。華語沒有這個音節時是空的 */
+  readPinyin(pinyin: string, tone: number): QuerySyllable[] {
+    const key = /^[jqx]v/.test(pinyin) ? pinyin.replace('v', 'u') : pinyin;
+    if (!this.#sounds.has(key)) return [];
+    const [first, ...others] = pinyinToTaigi(key);
+    return first ? [{ ...first, heard: { char: '', tone } }, ...others] : [];
   }
 
   /**
@@ -210,7 +226,7 @@ export class HanziReader {
     }
     const readings = [...out.values()];
     const [first] = readings;
-    const key = this.#first.get(char);
+    const key = this.firstOf(char);
     // 有華語讀音時，第一個讀法就是照華語唸的
     if (first && key !== undefined) {
       readings[0] = { ...first, heard: { char, tone: Number(/\d$/.exec(key)?.[0] ?? 0) } };

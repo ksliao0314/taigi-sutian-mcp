@@ -274,12 +274,90 @@ const BOPOMOFO_RIME: Readonly<Record<string, readonly string[]>> = {
   ㄩㄥ: ['iong'],
 };
 const BOPOMOFO_STOP: Readonly<Record<string, string>> = { ㆴ: 'p', ㆵ: 't', ㆶ: 'k', ㆷ: 'h', ㆻ: 'k' };
-const BOPOMOFO = /([ㄅ-ㄙㄪ-ㄬㆠ-ㆣ]?)([ㄧㄨㄩ]?[ㄚ-ㄦㆤ-ㆲ]|[ㄧㄨㄩ])([ㆴ-ㆷㆻ]?)[ˊˇˋ˙˪˫]?/uy;
+const BOPOMOFO =
+  /(?:([ㄅ-ㄙㄪ-ㄬㆠ-ㆣ]?)([ㄧㄨㄩ]?[ㄚ-ㄦㆤ-ㆲ]|[ㄧㄨㄩ])|([ㄓ-ㄙ]))([ㆴ-ㆷㆻ]?)([ˊˇˋ˙˪˫]?)/uy;
+
+const PINYIN_INITIAL: Readonly<Record<string, string>> = {
+  ㄅ: 'b',
+  ㄆ: 'p',
+  ㄇ: 'm',
+  ㄈ: 'f',
+  ㄉ: 'd',
+  ㄊ: 't',
+  ㄋ: 'n',
+  ㄌ: 'l',
+  ㄍ: 'g',
+  ㄎ: 'k',
+  ㄏ: 'h',
+  ㄐ: 'j',
+  ㄑ: 'q',
+  ㄒ: 'x',
+  ㄓ: 'zh',
+  ㄔ: 'ch',
+  ㄕ: 'sh',
+  ㄖ: 'r',
+  ㄗ: 'z',
+  ㄘ: 'c',
+  ㄙ: 's',
+};
+/** 注音的韻母 → 漢語拼音的韻母；後一個是前面沒有聲母時的寫法 */
+const PINYIN_RIME: Readonly<Record<string, readonly [string, string]>> = {
+  '': ['i', ''],
+  ㄧ: ['i', 'yi'],
+  ㄨ: ['u', 'wu'],
+  ㄩ: ['v', 'yu'],
+  ㄚ: ['a', 'a'],
+  ㄛ: ['o', 'o'],
+  ㄜ: ['e', 'e'],
+  ㄞ: ['ai', 'ai'],
+  ㄟ: ['ei', 'ei'],
+  ㄠ: ['ao', 'ao'],
+  ㄡ: ['ou', 'ou'],
+  ㄢ: ['an', 'an'],
+  ㄣ: ['en', 'en'],
+  ㄤ: ['ang', 'ang'],
+  ㄥ: ['eng', 'eng'],
+  ㄦ: ['er', 'er'],
+  ㄧㄚ: ['ia', 'ya'],
+  ㄧㄛ: ['io', 'yo'],
+  ㄧㄝ: ['ie', 'ye'],
+  ㄧㄠ: ['iao', 'yao'],
+  ㄧㄡ: ['iu', 'you'],
+  ㄧㄢ: ['ian', 'yan'],
+  ㄧㄣ: ['in', 'yin'],
+  ㄧㄤ: ['iang', 'yang'],
+  ㄧㄥ: ['ing', 'ying'],
+  ㄨㄚ: ['ua', 'wa'],
+  ㄨㄛ: ['uo', 'wo'],
+  ㄨㄞ: ['uai', 'wai'],
+  ㄨㄟ: ['ui', 'wei'],
+  ㄨㄢ: ['uan', 'wan'],
+  ㄨㄣ: ['un', 'wen'],
+  ㄨㄤ: ['uang', 'wang'],
+  ㄨㄥ: ['ong', 'weng'],
+  ㄩㄝ: ['ve', 'yue'],
+  ㄩㄢ: ['van', 'yuan'],
+  ㄩㄣ: ['vn', 'yun'],
+  ㄩㄥ: ['iong', 'yong'],
+};
+/** 台語方音符號才有的字母與聲調 */
+const TAIGI_ONLY = /[ㄪ-ㄬㆠ-ㆻ˪˫]/u;
+const MANDARIN_TONE: Readonly<Record<string, number>> = { ˊ: 2, ˇ: 3, ˋ: 4, '˙': 0 };
 
 export const HAS_BOPOMOFO = /\p{Script=Bopomofo}/u;
 
-/** 注音或台語方音符號；有一個音節讀不出來就回 null */
-export function readBopomofo(text: string): Readings[] | null {
+/**
+ * 注音或台語方音符號；有一個音節讀不出來就回 null。
+ * 華語有的音節（ㄍㄢ、ㄕˋ）和同音的借音字一樣讀：打「ㄍㄢㄎㄨˇㄖㄣˊ」和打「甘苦人」是同一件事。
+ * 華語沒有的（ㄍㄧㄥ）照台語的音讀；用到台語方音符號的（ㆠㄚˋ、ㄍㄚ˪），整串都照台語的音讀。mandarin：漢語拼音與聲調 → 照華語唸的讀法，沒有這個音節是空的
+ */
+export function readBopomofo(
+  text: string,
+  mandarin: (pinyin: string, tone: number) => Readings = () => [],
+): Readings[] | null {
+  // 一個聲調都沒標的，不是每個字都唸第一聲，是沒寫
+  const unmarked = /[ˊˇˋ˙]/.test(text) ? 1 : 0;
+  const isTaigi = TAIGI_ONLY.test(text);
   const out: Readings[] = [];
   BOPOMOFO.lastIndex = 0;
   while (BOPOMOFO.lastIndex < text.length) {
@@ -290,11 +368,19 @@ export function readBopomofo(text: string): Readings[] | null {
       BOPOMOFO.lastIndex = from;
       return null;
     }
-    const [, initial = '', rime = '', stop = ''] = found;
+    const [, onset = '', rime = '', alone = '', stop = '', mark = ''] = found;
+    const initial = onset || alone;
+    const [after, bare] = PINYIN_RIME[rime] ?? [];
+    const pinyin = initial ? `${PINYIN_INITIAL[initial] ?? '?'}${after ?? '?'}` : (bare ?? '?');
+    const heard = isTaigi ? [] : mandarin(pinyin, MANDARIN_TONE[mark] ?? unmarked);
     const medial = /^[ㄧㄨ]/.test(rime) && rime.length > 1 ? (rime.startsWith('ㄧ') ? 'i' : 'u') : '';
-    const rimes = BOPOMOFO_RIME[rime] ?? (BOPOMOFO_RIME[rime.slice(1)] ?? []).map((r) => medial + r);
-    const onset = BOPOMOFO_INITIAL[initial] ?? '';
-    const readings = rimes.flatMap((r, i) => plain(onset + r + (BOPOMOFO_STOP[stop] ?? ''), GUESS * i));
+    const rimes = alone
+      ? ['i', 'u']
+      : (BOPOMOFO_RIME[rime] ?? (BOPOMOFO_RIME[rime.slice(1)] ?? []).map((r) => medial + r));
+    const spelled = rimes.flatMap((r, i) =>
+      plain((BOPOMOFO_INITIAL[initial] ?? '') + r + (BOPOMOFO_STOP[stop] ?? ''), GUESS * i),
+    );
+    const readings = heard.length > 0 ? heard : spelled;
     if (readings.length === 0) return null;
     out.push(readings);
   }

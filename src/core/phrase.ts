@@ -26,6 +26,8 @@ export interface Phrase {
   words: AnnotatedWord[];
   /** 每個詞辭典都有收，而且拆出來的單字都是平常單獨使用的，或例句裡就這樣跟旁邊的詞接 */
   plain: boolean;
+  /** 每個詞辭典都有收，但有不常單獨使用的單字：分不出是正確的寫法，還是剛好拆得開的借音字（甲＋意） */
+  apart: boolean;
 }
 
 /** 拆成辭典有收的詞。不全是漢字、或拆不成兩個以上的，回傳 null */
@@ -41,7 +43,8 @@ export function splitPhrase(lexicon: Lexicon, query: string): Phrase | null {
   const met = (left: string | undefined, right: string | undefined) =>
     left === undefined || right === undefined || haveMet(lexicon, left, right);
   const plain = keys.every((key, i) => common(key) || (met(keys[i - 1], key) && met(key, keys[i + 1])));
-  return { text, words, plain: unknown.length === 0 && plain };
+  const known = unknown.length === 0;
+  return { text, words, plain: known && plain, apart: known && !plain };
 }
 
 /** 例句裡這兩個詞前後接在一起過，而且不是偶然一兩次 */

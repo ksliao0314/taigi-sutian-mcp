@@ -81,6 +81,8 @@ export interface SearchQuery {
   offset: number;
   /** 是否包含教育部以外的擴充詞庫；排在全部教育部詞條之後。教育部學科術語的對譯一律會查 */
   includeExtended: boolean;
+  /** 只要知道是哪些詞條時設成 false，不讀命中處的文字，少一次往返 */
+  snippets?: boolean;
 }
 
 /** 學科術語或擴充詞庫的一筆；漢字與讀音都和某個教育部詞條相同時，moeEntryId 是那個詞條 */
@@ -121,6 +123,8 @@ export interface ExamplePhrase {
   /** sentences 句裡有幾句這樣寫 */
   times: number;
   sentences: number;
+  /** 依序是哪幾個詞條 */
+  parts: number[];
 }
 
 export interface SearchResult {
@@ -135,12 +139,18 @@ export interface SearchResult {
   total: number | null;
   /** total 之中，有幾筆是擴充詞庫（教育部以外）的詞 */
   extendedTotal: number;
-  /** 第一筆擴充詞庫的詞排在第幾（從 0 起算），翻頁用 */
+  /** 排在最後的擴充詞庫的詞從第幾筆開始（從 0 起算），翻頁用 */
   extendedFrom: number;
+  /** 教育部沒有這個華語詞時，擴充詞庫整個詞相同的有幾筆提前列 */
+  extendedEarly: number;
+  /** 擴充詞庫裡寫法和查詢相同的詞；與翻到第幾頁無關，用來說明它怎麼唸 */
+  sameSpelling: ExtEntry[];
   /** 查詢本身找不到、改用別的華語詞才找到時，是那些詞；否則是空的 */
   relaxed: string[];
-  /** 查詢本身只在釋義之類的地方找到，relaxed 是另外加找的說法，排在後面 */
-  partial: boolean;
+  /** 用 relaxed 找的排在哪裡：查詢本身也在釋義之類的地方找得到時，排在那些的前面或後面；都找不到就只有它們 */
+  placed: 'only' | 'before' | 'after';
+  /** 教育部詞條只是釋義、例句裡提到查詢的華語詞（「有些」），沒有一個是它的台語說法 */
+  onlyMentioned: boolean;
 }
 
 /** 一句例句，和它所在的詞條 */
@@ -159,6 +169,12 @@ export interface MandarinHit {
   inDefinition: boolean;
 }
 
+export interface MandarinMatch {
+  hits: MandarinHit[];
+  /** 辭典例句多半怎麼寫查詢本身；沒有把握時是 null */
+  phrase: ExamplePhrase | null;
+}
+
 export interface Meta {
   dataVersion: string;
   sources: ReadonlyMap<string, Source>;
@@ -169,16 +185,16 @@ export interface DictStore {
   /** 依傳入的編號順序回傳；不存在的編號略過。讀取列數：編號數 × 5 ＋ 對應華語筆數。 */
   getEntries(ids: readonly number[]): Promise<Entry[]>;
   /**
-   * 詞目的查詢鍵完全相同的詞條，依固定排序；一個都沒有時，才列教育部異用字相同的。各至多 limit 個，一次往返。
+   * 詞目的查詢鍵完全相同的詞條（same），和把這個寫法列為異用字的詞條（variants），依固定排序。各至多 limit 個，一次往返。
    * 讀取列數：詞條數 × 4 ＋ 對應華語筆數 ＋ 幾列收尾。
    */
   findByHan(key: string, limit: number): Promise<{ same: Entry[]; variants: Entry[] }>;
   /** 任一讀音的鍵完全相同的詞條，至多 limit 個，一次往返。讀取列數：同上，詞條數改為讀音數。 */
-  findByReading(by: 'tonal' | 'toneless', key: string, limit: number): Promise<Entry[]>;
+  findByReading(by: 'tonal' | 'toneless', keys: readonly string[], limit: number): Promise<Entry[]>;
   /** 學科術語與擴充詞庫裡查詢鍵完全相同的詞，學科術語在前。讀取列數：至多 61。 */
   findExtended(by: ExtendedKey, key: string): Promise<ExtendedHit[]>;
-  /** 華語詞（對應華語或釋義裡的短語）完全相同的詞條；沒有時改用去掉「很」「了」的說法。讀取列數：至多 limit × 7。 */
-  findByMandarin(term: string, limit: number): Promise<MandarinHit[]>;
+  /** 華語詞（對應華語或釋義裡的短語）完全相同的詞條；沒有時改用去掉「很」「了」的說法。讀取列數：至多 limit × 7，加 1。 */
+  findByMandarin(term: string, limit: number): Promise<MandarinMatch>;
   /**
    * 原文裡有這串字的例句，至多 limit 句，一次往返。text 是連續的漢字，至少兩個字；
    * 「台」「臺」視為不同的字。讀取列數：至多 3,000。
