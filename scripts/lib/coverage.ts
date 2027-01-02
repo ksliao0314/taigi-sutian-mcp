@@ -1,0 +1,210 @@
+/** 用法總考的共用部分：計分、抽題，和「不看例句」的每一種用法（docs/14-coverage.md） */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { convert, type Notation } from '../../src/core/convert.ts';
+import type { LexiconFile } from '../../src/core/lexicon.ts';
+import { stripHanMarks } from '../../src/core/text.ts';
+import type { ToolContext } from '../../src/mcp/tool.ts';
+import { lookupTool } from '../../src/mcp/tools/lookup.ts';
+import { searchTool } from '../../src/mcp/tools/search.ts';
+import { soundMatchTool } from '../../src/mcp/tools/sound-match.ts';
+import type { EntryRow, MoeData } from '../adapters/types.ts';
+
+/** 用法 → 各項指標的 [對幾次, 共幾次] */
+export type Scores = Record<string, Record<string, [right: number, total: number]>>;
+/** 用法 → 錯的題目與次數 */
+export type Misses = Record<string, [what: string, times: number][]>;
+
+export function sumInto(
+  scores: Scores,
+  usage: string,
+  metric: string,
+  [right, times]: readonly [number, number],
+): void {
+  const metrics = scores[usage] ?? {};
+  const [known, total] = metrics[metric] ?? [0, 0];
+  metrics[metric] = [known + right, total + times];
+  scores[usage] = metrics;
+}
+
+export class Tally {
+  readonly scores: Scores = {};
+  readonly misses: Misses = {};
+
+  add(usage: string, metric: string, right: number, total: number): void {
+    sumInto(this.scores, usage, metric, [right, total]);
+  }
+
+  /** 一題一分的；錯了順便記下題目 */
+  one(usage: string, metric: string, right: boolean, what?: string): void {
+    this.add(usage, metric, Number(right), 1);
+    if (!right && what) this.miss(usage, what, 1);
+  }
+
+  miss(usage: string, what: string, times: number): void {
+    if (times > 0) this.misses[usage] = [...(this.misses[usage] ?? []), [what, times]];
+  }
+}
+
+/** 從整份考題裡等距抽出固定的題數 */
+export function sample<T>(items: readonly T[], size: number): T[] {
+  if (items.length <= size) return [...items];
+  const step = items.length / size;
+  return Array.from({ length: size }, (_, i) => items[Math.floor(i * step)] as T);
+}
+
+const lookup = async (context: ToolContext, query: string) =>
+  (await lookupTool.run(lookupTool.input.parse({ query, limit: 10 }), context)).structured;
+
+const NO_TONE = /[\u0300-\u036f]/g;
+/** 每一種拼音寫法 */
+const SPELLINGS: [name: string, write: (tl: string) => string][] = [
+  ['臺羅', (tl) => tl],
+  ['白話字', (tl) => rewrite(tl, 'poj')],
+  ['數字調', (tl) => rewrite(tl, 'tl-numeric')],
+  ['不標調', (tl) => tl.normalize('NFD').replace(NO_TONE, '').normalize('NFC')],
+];
+const rewrite = (tl: string, to: Notation) => convert(tl, to).text;
+
+/** 查詞：詞目、異用字、四種拼音寫法，回傳裡有沒有那個詞條 */
+export async function lookupEntries(context: ToolContext, { entries }: MoeData, tally: Tally) {
+  const all = [...entries.values()].filter((e) => e.type === '主詞目');
+  const has = async (query: string, { id }: EntryRow) =>
+    (await lookup(context, query)).results.some((r) => r.id === id);
+  for (const entry of sample(all, 400)) {
+    const han = stripHanMarks(entry.han);
+    tally.one('查詞：詞目', '回傳裡有', await has(han, entry), han);
+    const [reading] = entry.readings;
+    if (!reading) continue;
+    for (const [name, write] of SPELLINGS) {
+      const query = write(reading.tl);
+      tally.one('查詞：拼音', name, await has(query, entry), `${query}（${han}）`);
+    }
+  }
+  const spelled = all.flatMap((entry) => entry.hanVariants.map((han) => ({ entry, han })));
+  for (const { entry, han } of sample(spelled, 400)) {
+    const { results, suggestions } = await lookup(context, han);
+    const found = [...results, ...suggestions].some(({ id }) => id === entry.id);
+    tally.one('查詞：異用字', '回傳裡有', found, `${han}（${entry.han}）`);
+  }
+}
+
+/** 簡體字：和用繁體字查的結果相同。繁簡對照是另外準備的，不跟著程式的表變 */
+export async function simplified(context: ToolContext, words: readonly string[], tally: Tally) {
+  const usage = '搜尋：簡體字的華語詞';
+  const file = new URL('../../tests/golden/simplified.txt', import.meta.url);
+  const pairs = new Map(
+    readFileSync(fileURLToPath(file), 'utf8')
+      .split(/\s+/)
+      .filter((pair) => pair !== '')
+      .map((pair) => [...pair] as [string, string]),
+  );
+  const first = async (query: string) => {
+    const input = searchTool.input.parse({ query, scope: 'mandarin', limit: 3 });
+    return (await searchTool.run(input, context)).structured.results.map(({ id }) => id).join();
+  };
+  const asked = words.flatMap((word) => {
+    const simple = [...word].map((char) => pairs.get(char) ?? char).join('');
+    return simple === word ? [] : [[word, simple] as const];
+  });
+  for (const [word, simple] of sample(asked, 400)) {
+    tally.one(
+      usage,
+      '前三名和繁體相同',
+      (await first(simple)) === (await first(word)),
+      `${simple}（${word}）`,
+    );
+  }
+}
+
+/** 搜尋例句：例句裡連續的六個字，找不找得到那一句的詞條 */
+export async function exampleText({ store }: ToolContext, { examples }: MoeData, tally: Tally) {
+  for (const { han, entryId } of sample(examples, 400)) {
+    const clause = /\p{Script=Han}{6}/u.exec(han)?.[0];
+    if (!clause) continue;
+    const options = { scope: 'example', limit: 50, offset: 0, includeExtended: false } as const;
+    const { hits } = await store.search({ query: clause, ...options });
+    tally.one(
+      '搜尋：例句裡的一段話',
+      '找得到',
+      hits.some(({ id }) => id === entryId),
+      clause,
+    );
+  }
+}
+
+type Target = readonly [entryId: number, han: string, tl: string];
+type VariantRow = LexiconFile['variants'][number];
+
+/**
+ * 以音找字，經過完整的工具。對照表每次拿掉要考的那一列，量沒看過的寫法：
+ * 一個詞（有、沒有提示），和好幾個詞連在一起的
+ */
+export async function soundMatches(
+  without: (rows: ReadonlySet<string>) => ToolContext,
+  variants: readonly VariantRow[],
+  { entries }: MoeData,
+  tally: Tally,
+) {
+  const rows = variants.flatMap(([variant, type, , , , targets]) =>
+    type === 'homophone' ? [{ variant, targets: targets as readonly Target[] }] : [],
+  );
+  const single = rows.filter((row) => row.targets.length === 1);
+  const several = rows.filter((row) => row.targets.length > 1);
+  const ask = async (context: ToolContext, query: string, hint: string) =>
+    (await soundMatchTool.run(soundMatchTool.input.parse({ query, hint }), context)).structured;
+  const blank = without(new Set(single.map((row) => row.variant)));
+  for (const { variant, targets } of single) {
+    const [[id, han] = [0, '']] = targets;
+    const meaning = blank.lexicon.entry(blank.lexicon.indexOf(id) ?? 0).mandarin[0] ?? '';
+    for (const [usage, hint] of [
+      ['以音找字：沒看過的借音字', ''],
+      ['以音找字：沒看過的借音字，有提示', meaning],
+    ] as const) {
+      if (usage.endsWith('有提示') && hint === '') continue;
+      const { candidates } = await ask(blank, variant, hint);
+      const rank = candidates.findIndex((c) => c.id === id);
+      tally.one(usage, '第一名', rank === 0);
+      const shown = candidates.slice(0, 3).map((c) => c.han);
+      tally.one(usage, '前五名', rank >= 0 && rank < 5, `${variant} → ${shown.join('、')}（${han}）`);
+    }
+  }
+  const unseen = without(new Set(several.map((row) => row.variant)));
+  for (const { variant, targets } of several) {
+    const usage = '以音找字：好幾個詞連在一起';
+    const { segmentation: parts = [] } = await ask(unseen, variant, '');
+    const cut = parts.length === targets.length;
+    const at = (n: number) =>
+      cut && targets.every(([id], i) => parts[i]?.candidates.slice(0, n).some((c) => c.id === id));
+    const shown = parts.map((part) => part.candidates[0]?.han ?? '？').join('＋');
+    const want = targets.map(([, han]) => han).join('＋');
+    tally.one(usage, '每一段的第一名都對', at(1), `${variant} → ${shown}（${want}）`);
+    tally.one(usage, '每一段的前五名都有', at(5));
+  }
+  const spoken = sample(
+    [...entries.values()].filter((e) => e.type === '主詞目' && [...stripHanMarks(e.han)].length >= 2),
+    400,
+  );
+  for (const entry of spoken) {
+    const query = entry.readings[0]?.tl.normalize('NFD').replace(NO_TONE, '').replace(/-+/g, ' ') ?? '';
+    const { candidates } = await ask(blank, query, '').catch(() => ({ candidates: [] }));
+    const rank = candidates.findIndex((c) => c.id === entry.id);
+    tally.one('以音找字：大概的拼音', '第一名', rank === 0);
+    tally.one('以音找字：大概的拼音', '前五名', rank >= 0 && rank < 5, `${query}（${entry.han}）`);
+  }
+}
+
+/** 轉寫：臺羅換成白話字、數字調再換回來，要和原來相同 */
+export function conversions({ entries }: MoeData, tally: Tally): void {
+  const same = (tl: string) => tl.normalize('NFC').toLowerCase();
+  for (const { readings } of entries.values()) {
+    for (const { tl } of readings) {
+      for (const [name, to] of [
+        ['白話字', 'poj'],
+        ['數字調', 'tl-numeric'],
+      ] as const) {
+        tally.one('轉寫：換過去再換回來', name, same(rewrite(rewrite(tl, to), 'tl')) === same(tl), tl);
+      }
+    }
+  }
+}

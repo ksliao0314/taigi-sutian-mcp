@@ -25,6 +25,18 @@ import { lookupTool } from '../src/mcp/tools/lookup.ts';
 import { openSqliteStore } from '../src/store/sqlite.ts';
 import type { ExampleRow } from './adapters/types.ts';
 import { build, loadDictionary } from './build-data.ts';
+import {
+  conversions,
+  exampleText,
+  lookupEntries,
+  type Misses,
+  type Scores,
+  sample,
+  simplified,
+  soundMatches,
+  sumInto,
+  Tally,
+} from './lib/coverage.ts';
 import { usedEntries } from './lib/lexicon.ts';
 import { mandarinWords } from './lib/usage.ts';
 
@@ -32,43 +44,6 @@ const BASELINE = fileURLToPath(new URL('../tests/golden/coverage.json', import.m
 const HAN = /^\p{Script=Han}{2,6}$/u;
 /** 每一種用法、每一半最多考幾題 */
 const QUESTIONS = { words: 1200, sentences: 1000, phrases: 600 };
-
-/** 用法 → 各項指標的 [對幾次, 共幾次] */
-type Scores = Record<string, Record<string, [right: number, total: number]>>;
-/** 用法 → 錯的題目與次數 */
-type Misses = Record<string, [what: string, times: number][]>;
-
-function sumInto(
-  scores: Scores,
-  usage: string,
-  metric: string,
-  [right, times]: readonly [number, number],
-): void {
-  const metrics = scores[usage] ?? {};
-  const [known, total] = metrics[metric] ?? [0, 0];
-  metrics[metric] = [known + right, total + times];
-  scores[usage] = metrics;
-}
-
-class Tally {
-  readonly scores: Scores = {};
-  readonly misses: Misses = {};
-
-  add(usage: string, metric: string, right: number, total: number): void {
-    sumInto(this.scores, usage, metric, [right, total]);
-  }
-
-  miss(usage: string, what: string, times: number): void {
-    if (times > 0) this.misses[usage] = [...(this.misses[usage] ?? []), [what, times]];
-  }
-}
-
-/** 從整份考題裡等距抽出固定的題數 */
-function sample<T>(items: readonly T[], size: number): T[] {
-  if (items.length <= size) return [...items];
-  const step = items.length / size;
-  return Array.from({ length: size }, (_, i) => items[Math.floor(i * step)] as T);
-}
 
 type Used = { example: ExampleRow; used: ReadonlySet<number> };
 
@@ -83,7 +58,7 @@ async function mandarinWord(
     const { hits, phrase } = await context.store.search({
       query: word,
       scope: 'mandarin',
-      limit: 10,
+      limit: 20,
       offset: 0,
       includeExtended: true,
     });
@@ -96,6 +71,7 @@ async function mandarinWord(
     tally.add(usage, '第一名', top(1).length, places.length);
     tally.add(usage, '前三名', top(3).length, places.length);
     tally.add(usage, '前三名或例句佐證', helped.size, places.length);
+    tally.add(usage, '前二十名（只差排序）', top(20).length, places.length);
     if (phrase) tally.add(usage, '佐證和那一句相同', said.length, places.length);
     const shown = hits.slice(0, 3).flatMap(({ id }) => {
       const owner = id === null ? undefined : context.lexicon.indexOf(id);
@@ -121,11 +97,18 @@ async function lookupMandarin(
       ids.some((id) => id !== null && id !== example.entryId && used.has(id)),
     );
     const said = /有 \d+ 句寫「([^」]+)」/u.exec(structured.meta.notice)?.[1];
-    const written = places.filter((p) => helped.includes(p) || (said && p.example.han.includes(said)));
+    // 台語也這樣寫的（看起來），直接說可以這樣寫
+    const same = structured.meta.notice.includes('例句就這樣寫');
+    const written = places.filter(
+      (p) =>
+        helped.includes(p) ||
+        (said && p.example.han.includes(said)) ||
+        (same && p.example.han.includes(word)),
+    );
     tally.add(usage, '建議裡有', helped.length, places.length);
-    tally.add(usage, '建議裡有或例句佐證', written.length, places.length);
+    tally.add(usage, '建議、佐證或說可以這樣寫', written.length, places.length);
     const shown = structured.suggestions.slice(0, 3).map(({ han }) => han);
-    tally.miss(usage, `${word} → ${shown.join('、')}`, places.length - helped.length);
+    tally.miss(usage, `${word} → ${shown.join('、')}`, places.length - written.length);
   }
 }
 
@@ -384,7 +367,15 @@ async function whole(tally: Tally): Promise<void> {
   }
   const { moe, gloss } = loadDictionary(true);
   await lookupWithin(context, moe.examples, tally);
-  await spelledOtherwise(context, [...new Set([...(gloss?.terms.values() ?? [])].flat())].sort(), tally);
+  const terms = [...new Set([...(gloss?.terms.values() ?? [])].flat())].sort();
+  await spelledOtherwise(context, terms, tally);
+  await simplified(context, terms, tally);
+  await lookupEntries(context, moe, tally);
+  await exampleText(context, moe, tally);
+  const without = (rows: ReadonlySet<string>) =>
+    open(dir, (file) => ({ ...file, variants: file.variants.filter(([variant]) => !rows.has(variant)) }));
+  await soundMatches(without, variants, moe, tally);
+  conversions(moe, tally);
   const entries = sample(
     [...moe.entries.values()].filter((e) => e.type === '主詞目'),
     400,
