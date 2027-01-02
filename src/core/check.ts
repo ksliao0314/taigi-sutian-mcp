@@ -81,6 +81,7 @@ const SOUND_MEDIUM = 0.15;
 const MAX_SOUND_FRAGMENTS = 50;
 const IS_HEADWORD = '這個寫法本身也是辭典詞目，請看那句的意思';
 const BORROWED_CHAR = '看前後的字，可能是下面這個字的借音或借義，請看那句的意思';
+const MANDARIN_WORD = '這是華語詞，建議是意思相當的台語詞';
 const BORROWED_WORD = '換掉借音或借義的字就是下面的詞，請看那句的意思';
 const OFFICIAL_VARIANT = '教育部收錄的異用字';
 const CROSSES_WORDS =
@@ -258,16 +259,20 @@ class Checker {
       });
       if (word && word.length >= mandarin) {
         flush();
-        const meaning = word.length === mandarin ? this.#mandarin(folded, i, mandarin) : [];
+        const spelled = this.#suggest(this.#lexicon.byHan(word.han));
+        const meaning = (word.length === mandarin ? this.#mandarin(folded, i, mandarin) : []).filter(
+          ({ han }) => han !== word.han,
+        );
+        // 換字之後雖然是詞目，例句卻多半用別的詞：「老闆」是「頭家」，不是「老板」
+        const rare =
+          word.length === mandarin &&
+          this.#lexicon.spokenFirst(folded.slice(i, i + mandarin).join('')) === false;
         this.#report(line, i, word.length, {
-          category: word.type,
+          category: rare ? 'mandarin_word' : word.type,
           confidence: 'low',
-          alsoMandarin: false,
-          suggestions: [
-            ...this.#suggest(this.#lexicon.byHan(word.han)),
-            ...meaning.filter(({ han }) => han !== word.han),
-          ].slice(0, MAX_SUGGESTIONS),
-          note: BORROWED_WORD,
+          alsoMandarin: rare,
+          suggestions: (rare ? [...meaning, ...spelled] : [...spelled, ...meaning]).slice(0, MAX_SUGGESTIONS),
+          note: rare ? MANDARIN_WORD : BORROWED_WORD,
         });
         i += word.length;
         continue;
@@ -480,7 +485,7 @@ class Checker {
       confidence: 'low',
       alsoMandarin: true,
       suggestions,
-      note: '這是華語詞，建議是意思相當的台語詞',
+      note: MANDARIN_WORD,
     });
   }
 
@@ -493,6 +498,7 @@ class Checker {
     if (length > SOUND_MAX_CHARS) return;
     const fragment = line.chars.slice(at, at + length);
     const key = fragment.join('');
+    if (this.#lexicon.singles.mandarin.has(key)) return;
     let result = this.#sounds.get(key);
     if (result === undefined) {
       if (this.#sounds.size >= MAX_SOUND_FRAGMENTS) {

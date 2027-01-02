@@ -16,6 +16,8 @@ export interface SinglesFile {
   alone: [char: string, count: number][];
   /** 例句裡就這樣寫、聲音卻剛好像別的詞的片段：「這軀」不是「做出」 */
   seen: string[];
+  /** 辭典的華語翻譯裡就這樣寫、聲音卻剛好像某個台語詞的片段：「鞋子」不是「細膩」 */
+  mandarin: string[];
   /** 1 到 3 個字的詞在例句裡前後各接過哪些字，一個詞一行（見 packAround）。句子的頭尾不算 */
   around: string;
 }
@@ -75,6 +77,7 @@ const SMOOTHING = 0.5;
 /** 詞表載入後的統計 */
 export class Singles {
   readonly seen: ReadonlySet<string>;
+  readonly mandarin: ReadonlySet<string>;
   readonly #alone: ReadonlyMap<string, number>;
   readonly #total: number;
   readonly #chars: number;
@@ -82,8 +85,9 @@ export class Singles {
   readonly topWord: number;
   readonly #around: () => ReadonlyMap<string, string>;
 
-  constructor({ chars, alone, seen, around }: SinglesFile, maxFrequency: number) {
+  constructor({ chars, alone, seen, mandarin, around }: SinglesFile, maxFrequency: number) {
     this.seen = new Set(seen);
+    this.mandarin = new Set(mandarin);
     this.#alone = new Map(alone);
     this.#total = alone.reduce((sum, [, count]) => sum + count, 1);
     this.#chars = chars + 1;
@@ -242,7 +246,7 @@ export class SingleRuns {
   ): { score: number; hits: Near[] } | null {
     const { singles } = this.#context;
     const key = folded.join('');
-    if (singles.seen.has(key)) return null;
+    if (singles.seen.has(key) || singles.mandarin.has(key)) return null;
     const least = known ? MIN_SCORE : MIN_SCORE_UNKNOWN;
     const apart = folded.reduce((sum, char) => sum + this.#alone(char), 0);
     const spare = this.#spare(apart, known);

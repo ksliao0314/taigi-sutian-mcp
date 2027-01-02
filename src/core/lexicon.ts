@@ -82,7 +82,7 @@ export interface LexiconFile {
   nearby: [char: string, tl: string, after: string, before: string][];
   /** 對應華語 → 詞條，官方「詞彙比較」的十個腔調裡有幾個這樣說 */
   survey: [mandarin: string, entryId: number, dialects: number][];
-  /** 順序照辭典例句調整過的華語詞 → 詞條編號，依序（和用華語找台語的第 1、8 層相同） */
+  /** 這裡排不出順序、或對應華語裡沒有的華語詞 → 詞條編號，依序（和用華語找台語相同） */
   usage: [mandarin: string, entryIds: number[]][];
   /**
    * 辭典有對應詞條的華語詞，換掉借義的字拼出來的寫法（是不是 → 是毋是）例句也這樣講的。
@@ -252,7 +252,9 @@ export class Lexicon {
     this.#pinyin = pinyin;
     const headword = lazy(() => new LongestMatch(this.#headwords()));
     const hanVariant = lazy(() => new LongestMatch(this.#hanVariants()));
-    const mandarin = lazy(() => new LongestMatch(without(this.#glosses(), file.shared)));
+    const mandarin = lazy(
+      () => new LongestMatch(without(new Map([...this.#glosses(), ...this.#usage()]), file.shared)),
+    );
     const variant = lazy(() => new LongestMatch(this.variants));
     const spelled = lazy(() => new LongestMatch(this.spelled));
     this.scan = {

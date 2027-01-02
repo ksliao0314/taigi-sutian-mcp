@@ -100,6 +100,28 @@ describe('看前後的字判斷', () => {
     expect(wordings('伊的錢較多', '較多')?.[0]).toBe('較濟');
   });
 
+  test.each([
+    ['伊有很多朋友', '很多', '濟'],
+    ['你走很快', '很快', '緊'],
+    ['兩个人咧打架', '打架', '相拍'],
+    ['咱去山上耍', '山上', '山頂'],
+    ['他們攏來矣', '他們', '𪜶'],
+    ['這真好吃', '好吃', '好食'],
+    ['否則就莫去', '否則', '若無'],
+    // 換字之後雖然也是詞目（拍電話），例句多半說敲電話
+    ['伊咧打電話', '打電話', '敲電話'],
+  ])('常見的華語詞：第一個建議和用華語找台語相同，不照聲音猜：%s', (text, found, wanted) => {
+    const finding = check(text).find((f) => f.found === found);
+    expect(finding?.category).toBe('mandarin_word');
+    expect(finding?.suggestions[0]?.han).toBe(wanted);
+  });
+
+  test('辭典的華語文字就這樣寫的，不照聲音猜成別的詞', () => {
+    for (const text of ['彼雙鞋子', '彼个女孩', '個人各自去', '感覺很熱', '供奉神明']) {
+      expect(check(text).filter((f) => f.category === 'sound_guess')).toEqual([]);
+    }
+  });
+
   test('不是漢字的俗寫也認得', () => {
     expect(firsts('這是我ㄟ冊')).toEqual({ ㄟ: '的' });
   });
