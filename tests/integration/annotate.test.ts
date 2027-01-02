@@ -19,7 +19,7 @@ type Any = any;
 
 describe('與辭典例句的標音比對', () => {
   let moe: MoeData;
-  let lexiconWith: (learned: Pick<LexiconFile, 'usual' | 'nearby' | 'apart'>) => Lexicon;
+  let lexiconWith: (learned: Partial<LexiconFile>) => Lexicon;
   let learnApart: (examples: readonly ExampleRow[]) => string[];
   beforeAll(() => {
     moe = loadMoe(readFileSync('data/sources/moe-official/kautian.ods'));
@@ -49,6 +49,15 @@ describe('與辭典例句的標音比對', () => {
     }
     return right / total;
   }
+
+  test('辭典的台語例句，沒有一句被說成華語；華語翻譯認得出七成以上', () => {
+    const lexicon = lexiconWith({});
+    const taigi = moe.examples.filter((e) => lexicon.onlyMandarin(e.han).length > 0);
+    expect(taigi.map((e) => e.han)).toEqual([]);
+    const long = moe.examples.filter((e) => [...(e.mandarin ?? '')].length >= 12);
+    const noticed = long.filter((e) => lexicon.onlyMandarin(e.mandarin ?? '').length > 0);
+    expect(noticed.length / long.length).toBeGreaterThan(0.7);
+  });
 
   test('抽查 20 句 ≥ 85%；全部例句 ≥ 93%', () => {
     const apart = learnApart(moe.examples);
@@ -275,6 +284,14 @@ describe('taigi_convert 的 annotate_han', () => {
     expect(data.text).toBe('食飯 góa');
     expect(data.words[0]).toMatchObject({ tl: 'tsia̍h', converted: 'chia̍h' });
     expect(text).toContain('食 chia̍h〔白讀〕｜飯 pn̄g〔白讀〕');
+  });
+
+  test('送來的是華語：標音照做，但先說那是照字唸，要改寫成台語再標', async () => {
+    const { data, text } = await annotate('我們昨天很晚才吃飯嗎');
+    expect(data.words.length).toBeGreaterThan(0);
+    expect(data.meta.notice).toMatch(/^「我們」「昨天」.*是華語的寫法，辭典的台語例句從來不這樣寫/);
+    expect(data.meta.notice).toContain('先用 taigi_search 查');
+    expect(text).toContain('是華語的寫法');
   });
 
   test('沒有漢字、沒有開啟時', async () => {

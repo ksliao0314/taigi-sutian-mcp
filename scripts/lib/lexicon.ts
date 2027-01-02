@@ -715,9 +715,18 @@ function sharedWords(
   };
   const isClear = (term: string) =>
     [...term].length > 1 && !written.includes(term) && sentences(term).length >= CLEAR_SENTENCES;
+  // 「們」「很」「嗎」：台語的詞目和例句都沒有這個字
+  const used = new Set([...headwords, ...moe.examples.map((e) => e.han)].map(mandarinText).join(''));
+  const counts = new Map<string, number>();
+  for (const { mandarin } of moe.examples) {
+    for (const char of new Set(mandarinText(mandarin))) counts.set(char, (counts.get(char) ?? 0) + 1);
+  }
+  const chars = [...counts].flatMap(([char, n]) =>
+    n >= CLEAR_SENTENCES && !used.has(char) && /\p{Script=Han}/u.test(char) ? [char] : [],
+  );
   return {
     words: [...shared].filter((term) => doubled.has(term) || isKept(term)).sort(),
-    clear: [...terms].filter((term) => !headwords.has(term) && isClear(term)).sort(),
+    clear: [...[...terms].filter((term) => !headwords.has(term) && isClear(term)), ...chars].sort(),
   };
 }
 

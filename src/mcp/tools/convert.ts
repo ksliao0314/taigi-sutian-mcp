@@ -133,6 +133,20 @@ function sandhiNotes({ fifth, longest, judged }: Actual, text: string): string {
   );
 }
 
+/** 標音一次最多舉幾個華語的寫法 */
+const MANDARIN_SHOWN = 5;
+
+/** 送來的是華語句子：照字標出來的音不是台語的說法（「昨天」唸 tsa̍h-thinn，台語是「昨昏」） */
+function mandarinNote(words: readonly string[]): string {
+  if (words.length === 0) return '';
+  const shown = words.slice(0, MANDARIN_SHOWN).map((word) => `「${word}」`);
+  const more = words.length > shown.length ? '等' : '';
+  return (
+    `${shown.join('')}${more}是華語的寫法，辭典的台語例句從來不這樣寫。標音只是照字唸，不是台語的說法：` +
+    '請先用 taigi_search 查台語怎麼說，改寫成台語再標音。'
+  );
+}
+
 export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof output>> = {
   name: 'taigi_convert',
   title: '台語拼音轉寫',
@@ -162,8 +176,9 @@ export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof o
     const actual = sandhi ? speakAll(text, annotation, context.lexicon) : null;
     const spoken = actual && spell(actual.text);
     const sandhiNote = actual ? sandhiNotes(actual, text) : '';
-    const name = annotate_han ? properSpoken(context, text, spell) : '';
-    const notice = (annotate_han ? name + LYRICS_REMINDER : unannotated) + sandhiNote + NOTICE;
+    const mandarin = annotate_han ? mandarinNote(context.lexicon.onlyMandarin(text)) : '';
+    const name = annotate_han && !mandarin ? properSpoken(context, text, spell) : '';
+    const notice = (annotate_han ? mandarin + name + LYRICS_REMINDER : unannotated) + sandhiNote + NOTICE;
     const meta = { data_version: present.dataVersion, notice, truncated };
     const sections: string[] = [];
     // 只有漢字時，轉寫的結果就是原文，不必再印一次
@@ -220,6 +235,7 @@ export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof o
           })
           .join('｜'),
       );
+    if (mandarin) sections.push(mandarin);
     if (rows.length > 0) {
       sections.push(
         '漢字標音（本調，不含變調；一字多音時選辭典例句裡最常用的讀音，請依上下文確認。人名的名字通常唸文讀）：',

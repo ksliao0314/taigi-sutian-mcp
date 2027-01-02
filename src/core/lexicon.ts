@@ -75,7 +75,7 @@ export interface LexiconFile {
   variants: RawVariant[];
   /** 對應華語裡，台語例句也這樣寫的詞（「我的」「日本」）：正字檢查不當成華語詞 */
   shared: string[];
-  /** 很常見、台語例句一次都沒有這樣寫的華語詞：後面的字接得成別的詞也不影響（那個人） */
+  /** 很常見、台語例句一次都沒有這樣寫的華語詞與字：後面的字接得成別的詞也不影響（那個人、們） */
   clear: string[];
   /**
    * 漢字標音用：辭典例句裡最常用的讀音不是第一個讀音的詞目，如「人」最常唸 lâng 而不是 jîn。
@@ -510,6 +510,23 @@ export class Lexicon {
   /** 很常見、台語例句從來不這樣寫的華語詞（LexiconFile.clear）。key 必須先經過 mandarinKey */
   isOnlyMandarin(key: string): boolean {
     return this.#clear().has(key);
+  }
+
+  /** 文字裡只有華語才這樣寫的詞與字（昨天、我們、很），依出現的順序，不重複 */
+  onlyMandarin(text: string): string[] {
+    const clear = this.#clear();
+    const longest = Math.max(...[...clear].map((term) => [...term].length));
+    const chars = [...text];
+    const keys = [...mandarinText(text)];
+    const found = new Set<string>();
+    for (let from = 0; from < keys.length; from++) {
+      for (let to = Math.min(from + longest, keys.length); to > from; to--) {
+        if (!clear.has(keys.slice(from, to).join(''))) continue;
+        found.add(chars.slice(from, to).join(''));
+        from = to - 1;
+      }
+    }
+    return [...found];
   }
 
   /** 句子裡遇到這幾個字，多半不是這個詞目（LexiconFile.apart） */
