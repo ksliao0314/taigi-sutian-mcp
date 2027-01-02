@@ -95,7 +95,9 @@ function readMixed(lexicon: Lexicon, query: string, text: string): SoundInput {
   let borrowed = false;
   for (const piece of pieces) {
     if (/[A-Za-z]/.test(piece) || /[\p{Script=Bopomofo}ˊˇˋ˙˪˫]/u.test(piece)) {
-      const read = /[A-Za-z]/.test(piece) ? readInline(piece) : readBopomofo(piece);
+      const read = /[A-Za-z]/.test(piece)
+        ? readInline(piece)
+        : readBopomofo(piece, (pinyin, tone) => lexicon.hanzi.readPinyin(pinyin, tone));
       if (!read) return { type: 'unreadable' };
       options.push(...read);
     } else {

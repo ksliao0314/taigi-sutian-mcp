@@ -3,6 +3,7 @@ import { checkText } from '../../core/check.ts';
 import type { ExtEntry } from '../../core/extended.ts';
 import type { Variant } from '../../core/lexicon.ts';
 import { isDefinedAs, isPlainer } from '../../core/mandarin.ts';
+import { type Plain, plainWord, sameReading } from '../../core/query.ts';
 import { bareText, type Confidence, officialMatches } from '../../core/sound.ts';
 import { parseText } from '../../core/subtitle.ts';
 import {
@@ -39,6 +40,7 @@ import {
   queryString,
   type ToolContext,
   type ToolDefinition,
+  type ToolResult,
 } from '../tool.ts';
 
 const MAX_LIMIT = 20;
@@ -463,6 +465,23 @@ function explainKin({ han, listedUnder = [] }: Entry): string {
   return roles.length > 0 ? `「${stripHanMarks(han)}」沒有釋義，辭典把它列為${roles.join('、')}。` : '';
 }
 
+type Answer = ToolResult<z.infer<typeof output>>;
+
+/** 送來的是「毋通（m̄-thang）」「毋通怎麼唸」，只查「毋通」。附了拼音的，說和辭典的一不一樣 */
+function withNote({ structured, text }: Answer, { han, syllables, written }: Plain): Answer {
+  const known = structured.results.flatMap(({ readings }) => readings.map(({ tl }) => tl));
+  const same = syllables ? known.filter((tl) => sameReading(syllables, tl, hasToneInfo(written))) : [];
+  const compared =
+    !syllables || known.length === 0 || structured.results.some((r) => r.matched_variant)
+      ? ''
+      : same.length > 0
+        ? `附的拼音 ${written} 和這裡的讀音 ${[...new Set(same)].join('、')} 相同。`
+        : `附的拼音 ${written} 不在這裡列的讀音裡：可能寫錯，也可能是別的腔。`;
+  const note = `只查了裡面的「${han}」。${compared}`;
+  const meta = { ...structured.meta, notice: note + structured.meta.notice };
+  return { structured: { ...structured, meta }, text: `${note}\n\n${text}` };
+}
+
 const SUGGESTION_TITLE: Record<Suggestion['reason'], string> = {
   part: '拆開來的詞：',
   negation: '辭典收的是這幾個：',
@@ -519,6 +538,8 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       : han
         ? await byHan(context, query, limit)
         : await byReading(context, query, limit);
+    const plain = han && official.length + extended.length === 0 ? plainWord(query) : null;
+    if (plain) return withNote(await lookupTool.run({ query: plain.han, detail, limit }, context), plain);
     // 來源資料在上面第一次查詢時已經一起讀進來
     const present = await presenter(context);
 

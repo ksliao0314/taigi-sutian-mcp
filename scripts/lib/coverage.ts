@@ -13,6 +13,7 @@ import { searchTool } from '../../src/mcp/tools/search.ts';
 import { soundMatchTool } from '../../src/mcp/tools/sound-match.ts';
 import type { EntryRow, MoeData } from '../adapters/types.ts';
 import { spokenWords } from './official.ts';
+import { zhuyinOf } from './zhuyin.ts';
 
 /** 用法 → 各項指標的 [對幾次, 共幾次] */
 export type Scores = Record<string, Record<string, [right: number, total: number]>>;
@@ -86,6 +87,10 @@ export async function lookupEntries(context: ToolContext, { entries }: MoeData, 
     tally.one('查詞：詞目', '回傳裡有', await has(han, entry), han);
     const [reading] = entry.readings;
     if (!reading) continue;
+    for (const query of [`${han}（${reading.tl}）`, `${reading.tl} ${han}`, `${han}怎麼唸？`]) {
+      if (!/^\p{Script=Han}+$/u.test(han)) break;
+      tally.one('查詞：附上拼音，或寫成問句', '回傳裡有', await has(query, entry), query);
+    }
     for (const [name, write] of SPELLINGS) {
       const query = write(reading.tl);
       tally.one('查詞：拼音', name, await has(query, entry), `${query}（${han}）`);
@@ -181,6 +186,30 @@ export async function soundMatches(
       const shown = candidates.slice(0, 3).map((c) => c.han);
       tally.one(usage, '前五名', rank >= 0 && rank < 5, `${variant} → ${shown.join('、')}（${han}）`);
     }
+  }
+  // 同一批借音字打成注音。讀華語第一個讀音，有一個字沒有讀音的不算
+  for (const { variant, targets } of single) {
+    const [[id, han] = [0, '']] = targets;
+    const written = [...variant].map((char) => zhuyinOf(blank.lexicon.hanzi.firstOf(char) ?? ''));
+    if (written.includes(null)) continue;
+    const query = written.join('');
+    const usage = '以音找字：借音字打成注音';
+    const { candidates } = await ask(blank, query, '').catch(() => ({ candidates: [] }));
+    const rank = candidates.findIndex((c) => c.id === id);
+    tally.one(usage, '第一名', rank === 0);
+    tally.one(usage, '前五名', rank >= 0 && rank < 5, `${variant} ${query}（${han}）`);
+  }
+  // 一次送兩個：分開比的結果要和一個一個查相同
+  for (let i = 0; i + 1 < single.length; i += 2) {
+    const pair = single.slice(i, i + 2);
+    const query = pair.map(({ variant }) => variant).join('、');
+    const { segmentation: parts = [] } = await ask(blank, query, '');
+    const alone = await Promise.all(pair.map(({ variant }) => ask(blank, variant, '')));
+    const same = alone.every(({ candidates }, k) => {
+      const [first] = parts[k]?.candidates ?? [];
+      return parts.length === 2 && first?.id === candidates[0]?.id;
+    });
+    tally.one('以音找字：一次送兩個借音字', '和分開查相同', same, query);
   }
   const unseen = without(new Set(several.map((row) => row.variant)));
   for (const { variant, targets } of several) {

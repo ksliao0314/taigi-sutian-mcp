@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { unwrapQuestion } from '../../core/query.ts';
 import { asTyped, hasBigram, hasHan, stripHanMarks, trimPunctuation } from '../../core/text.ts';
 import type { SurveyedWord } from '../../store/types.ts';
 import { formatBrief, formatFooter } from '../format.ts';
@@ -102,7 +103,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
   input,
   output,
   async run({ query: typed, scope, limit, offset, include_extended }, context) {
-    const query = trimPunctuation(typed);
+    const query = unwrapQuestion(trimPunctuation(typed));
     if (scope !== 'headword' && scope !== 'mandarin' && !hasBigram(query)) {
       throw new InputError(
         `「${query}」太短，搜尋釋義與例句至少要連續兩個字。只查一個字時，請把 scope 設為 headword（詞目）或 mandarin（華語）。`,
