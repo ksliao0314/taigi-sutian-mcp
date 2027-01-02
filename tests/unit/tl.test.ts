@@ -3,6 +3,7 @@ import {
   hasToneInfo,
   keyTonal,
   keyToneless,
+  parseRunTogether,
   parseSyllable,
   parseWord,
   toTl,
@@ -63,6 +64,24 @@ describe('詞與片語', () => {
   test('任何一個音節失敗就整個失敗', () => {
     expect(parseWord('m̄ hello', lenient)).toBeNull();
     expect(parseWord('。', lenient)).toBeNull();
+  });
+
+  test('音節之間沒有隔開的，音節少的切法在前', () => {
+    const ways = (text: string) => parseRunTogether(text, lenient).map(keyTonal);
+    expect(ways('tńgkhì')[0]).toBe('tng2-khi3');
+    expect(ways('m7thang1')[0]).toBe('m7-thang1');
+    expect(ways('guá behkhì')[0]).toBe('gua2-beh4-khi3');
+    expect(ways('take')).toEqual(['tak4-e1', 'ta1-ke1']);
+    expect(ways('m̄-thang')).toEqual(['m7-thang1']);
+    for (const text of ['hello', 'tngkhi hello', '。', '']) expect(ways(text), text).toEqual([]);
+  });
+
+  test('亂打的一長串字母不會拖住程式', () => {
+    const start = performance.now();
+    for (const letter of ['a', 'i', 'ng', 'ai', 'ma']) {
+      expect(parseRunTogether(letter.repeat(200), lenient).length, letter).toBeLessThanOrEqual(8);
+    }
+    expect(performance.now() - start).toBeLessThan(500);
   });
 
   test('官方例句的彎引號與全形標點不影響解析', () => {

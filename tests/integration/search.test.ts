@@ -337,6 +337,16 @@ describe('用華語找台語', () => {
     });
   });
 
+  test('只有釋義、例句裡提到這個詞：說明結果不一定是它的台語說法', async () => {
+    const said = '對應華語沒有「有些」這個詞。下面是釋義、例句裡提到它的，不一定是這個意思';
+    const { data, text } = await search('有些', { scope: 'mandarin' });
+    expect(data.meta.notice).toContain(said);
+    expect(text).toContain(said);
+    for (const query of ['知道', '很快', '歡喜', '一個人']) {
+      expect((await search(query, { scope: 'mandarin' })).data.meta.notice, query).not.toContain('提到它的');
+    }
+  });
+
   test('單字可以搜尋', async () => {
     const { data } = await search('你', { scope: 'mandarin' });
     expect(data.results[0]).toMatchObject({ han: '你', snippet: '你' });

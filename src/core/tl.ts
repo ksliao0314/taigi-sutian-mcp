@@ -149,6 +149,63 @@ export function parseWord(text: string, options: ParseOptions): Syllable[] | nul
   return syllables.length > 0 ? syllables : null;
 }
 
+/** 一個音節最長的寫法：chhiaunnh 加上數字調 */
+const LONGEST_SYLLABLE = 10;
+/** 連著寫的拼音最多試幾種切法。整本辭典連著寫來查，正確的切法 99% 排在前六種 */
+const MAX_CUTS = 8;
+/** 連著寫的拼音最多切成幾個音節 */
+const MAX_CUT_SYLLABLES = 12;
+
+/** 一段連著寫的拼音 → 各種切法，音節少的在前 */
+function cutRun(run: string, options: ParseOptions): Syllable[][] {
+  const letters = run.normalize('NFC').match(/.\p{M}*/gu) ?? [];
+  const piecesAt = letters.map((_, from) => {
+    const pieces: { end: number; syllable: Syllable }[] = [];
+    let tones = 0;
+    for (let end = from + 1; end <= Math.min(letters.length, from + LONGEST_SYLLABLE); end++) {
+      // 一個音節只有一個聲調：「tńgkhì」不會是一個音節
+      if (hasToneInfo(letters[end - 1] ?? '') && ++tones > 1) break;
+      const syllable = parseSyllable(letters.slice(from, end).join(''), options);
+      if (syllable) pieces.unshift({ end, syllable });
+    }
+    return pieces;
+  });
+  // 從這個位置到結尾剛好可以是幾個音節。只走走得完的路，亂打的一長串字母才不會拖住程式
+  const counts: Set<number>[] = [...letters.map(() => new Set<number>()), new Set([0])];
+  for (let from = letters.length - 1; from >= 0; from--) {
+    for (const { end } of piecesAt[from] ?? []) {
+      for (const n of counts[end] ?? []) if (n < MAX_CUT_SYLLABLES) counts[from]?.add(n + 1);
+    }
+  }
+  const ways: Syllable[][] = [];
+  const walk = (from: number, left: number, done: Syllable[]) => {
+    if (left === 0) return void ways.push(done);
+    for (const { end, syllable } of piecesAt[from] ?? []) {
+      if (ways.length >= MAX_CUTS) return;
+      if (counts[end]?.has(left - 1)) walk(end, left - 1, [...done, syllable]);
+    }
+  };
+  for (const n of [...(counts[0] ?? [])].sort((a, b) => a - b)) walk(0, n, []);
+  return ways;
+}
+
+/** 音節之間沒有隔開的拼音（tngkhi、tńgkhì、m7thang1）→ 各種切法，音節少的在前。有一段切不出來就是空的 */
+export function parseRunTogether(text: string, options: ParseOptions): Syllable[][] {
+  const runs = text
+    .normalize('NFC')
+    .replace(PUNCTUATION, ' ')
+    .split(/[-\s]+/)
+    .filter(Boolean);
+  let ways: Syllable[][] = runs.length > 0 ? [[]] : [];
+  for (const run of runs) {
+    const whole = parseSyllable(run, options);
+    const cuts = whole ? [[whole]] : cutRun(run, options);
+    ways = ways.flatMap((way) => cuts.map((cut) => [...way, ...cut]));
+    ways = ways.sort((a, b) => a.length - b.length).slice(0, MAX_CUTS);
+  }
+  return ways;
+}
+
 /** 輸入裡有沒有寫出聲調（調符或數字）。 */
 export function hasToneInfo(text: string): boolean {
   if (/[1-9]/.test(text)) return true;

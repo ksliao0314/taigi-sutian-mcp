@@ -334,6 +334,16 @@ describe('查無結果不是錯誤', () => {
     expect(data.suggestions.map((s: { han: string }) => s.han)).toEqual(['我', '欲', '去']);
   });
 
+  test('連著寫的拼音：切成音節再查', async () => {
+    for (const query of ['tngkhi', 'tńgkhì', 'tng2khi3']) {
+      const { data } = await lookup(query);
+      expect(data.results[0]?.han, query).toBe('轉去');
+      expect(data.results[0]?.match, query).toBe(query === 'tngkhi' ? 'toneless' : 'exact');
+    }
+    const { data } = await lookup('guábehkhì');
+    expect(data.suggestions.map((s: { han: string }) => s.han)).toEqual(['我', '欲', '去']);
+  });
+
   test('釋義裡只是提到的，不說是對應的台語詞', async () => {
     for (const place of ['澎湖', '金門', '福建']) {
       expect((await lookup(place)).data.meta.notice, place).not.toContain('對應的台語詞是');

@@ -145,6 +145,8 @@ export interface SearchResult {
   relaxed: string[];
   /** 用 relaxed 找的排在哪裡：查詢本身也在釋義之類的地方找得到時，排在那些的前面或後面；都找不到就只有它們 */
   placed: 'only' | 'before' | 'after';
+  /** 排第一的也只是釋義、例句裡提到查詢的華語詞（「有些」），沒有一個是它的台語說法 */
+  onlyMentioned: boolean;
 }
 
 /** 一句例句，和它所在的詞條 */
@@ -184,7 +186,7 @@ export interface DictStore {
    */
   findByHan(key: string, limit: number): Promise<{ same: Entry[]; variants: Entry[] }>;
   /** 任一讀音的鍵完全相同的詞條，至多 limit 個，一次往返。讀取列數：同上，詞條數改為讀音數。 */
-  findByReading(by: 'tonal' | 'toneless', key: string, limit: number): Promise<Entry[]>;
+  findByReading(by: 'tonal' | 'toneless', keys: readonly string[], limit: number): Promise<Entry[]>;
   /** 學科術語與擴充詞庫裡查詢鍵完全相同的詞，學科術語在前。讀取列數：至多 61。 */
   findExtended(by: ExtendedKey, key: string): Promise<ExtendedHit[]>;
   /** 華語詞（對應華語或釋義裡的短語）完全相同的詞條；沒有時改用去掉「很」「了」的說法。讀取列數：至多 limit × 7，加 1。 */

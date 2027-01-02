@@ -78,7 +78,7 @@ describe('取詞條', () => {
 
 describe('以詞目與讀音找詞條', () => {
   test('依固定排序（類型、常用度、編號）', async () => {
-    const ids = (await store.findByReading('toneless', 'kau', 50)).map((e) => e.id);
+    const ids = (await store.findByReading('toneless', ['kau'], 50)).map((e) => e.id);
     const expected = all(
       'SELECT DISTINCT e.id, e.ord FROM reading r JOIN entry e ON e.id = r.entry_id WHERE key_toneless = ? ORDER BY e.ord LIMIT 50',
       'kau',
@@ -108,7 +108,7 @@ describe('以詞目與讀音找詞條', () => {
     expect(same.map((e) => [e.han, e.mandarin])).toEqual([['毋通', ['不可', '不要']]]);
     expect((await cold.meta()).dataVersion).toMatch(/^moe@/);
     expect(runner.roundTrips).toBe(1);
-    await cold.findByReading('tonal', 'm7-thang1', 6);
+    await cold.findByReading('tonal', ['m7-thang1'], 6);
     expect(runner.roundTrips).toBe(2);
   });
 });
@@ -269,7 +269,7 @@ describe('讀取列數上限', () => {
 
   test('以詞目、異用字、讀音查詢', async () => {
     const [worst] = all('SELECT key_toneless AS k FROM reading GROUP BY 1 ORDER BY count(*) DESC LIMIT 1');
-    await store.findByReading('toneless', String(worst?.k), 21);
+    await store.findByReading('toneless', [String(worst?.k)], 21);
     // 查詞的預算是 200 列（docs/06-architecture.md 第 6 節）
     expect(runner.rows).toBeLessThanOrEqual(150);
     let most = 0;

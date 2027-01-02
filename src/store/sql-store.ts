@@ -146,10 +146,13 @@ const PICK_HAN_VARIANT = `SELECT entry_id AS id, ord FROM han_variant
   WHERE han_key = ?1 AND entry_id NOT IN (SELECT id FROM entry WHERE han_key = ?1)
   GROUP BY ord ORDER BY ord LIMIT ?2`;
 /** 同一個詞條可能有兩個讀音去調後相同，用 GROUP BY 併成一筆 */
+/** 好幾個讀音時照給的順序（連著寫的拼音，最可能的切法在前），同一個讀音照辭典的順序 */
+const pickReading = (column: string) =>
+  `SELECT r.entry_id AS id, min(j.key * 1000000 + r.ord) AS ord FROM json_each(?1) j
+   CROSS JOIN reading r ON r.${column} = j.value GROUP BY r.entry_id ORDER BY 2 LIMIT ?2`;
 const PICK_READING = {
-  tonal: 'SELECT entry_id AS id, ord FROM reading WHERE key_tonal = ?1 GROUP BY ord ORDER BY ord LIMIT ?2',
-  toneless:
-    'SELECT entry_id AS id, ord FROM reading WHERE key_toneless = ?1 GROUP BY ord ORDER BY ord LIMIT ?2',
+  tonal: pickReading('key_tonal'),
+  toneless: pickReading('key_toneless'),
 };
 /** 一個挑出詞條的查詢 → 讀內容的兩個查詢 */
 const contentStatements = ({ sql, params }: Picking): Statement[] => [
@@ -315,8 +318,9 @@ export class SqlDictStore implements DictStore {
     return { same, variants };
   }
 
-  async findByReading(by: 'tonal' | 'toneless', key: string, limit: number): Promise<Entry[]> {
-    const [entries = []] = await this.#entries({ sql: PICK_READING[by], params: [key, limit] });
+  async findByReading(by: 'tonal' | 'toneless', keys: readonly string[], limit: number): Promise<Entry[]> {
+    const params = [JSON.stringify(keys), limit];
+    const [entries = []] = await this.#entries({ sql: PICK_READING[by], params });
     return entries;
   }
 
@@ -470,6 +474,8 @@ export class SqlDictStore implements DictStore {
     const cut = after < 0 ? ranked.length : after;
     const listed = [...ranked.slice(0, cut), ...translations, ...ranked.slice(cut)];
     const page = listed.slice(offset, offset + limit);
+    const [first] = listed;
+    const onlyMentioned = byMandarin && Array.isArray(first) && first[1].tier >= CONTAINS_TIER.def;
     const found = await this.#withSnippets(
       page.filter((item) => Array.isArray(item)),
       trimmed,
@@ -490,6 +496,7 @@ export class SqlDictStore implements DictStore {
       ),
       relaxed,
       placed,
+      onlyMentioned,
     };
   }
 

@@ -82,6 +82,9 @@ export async function lookupEntries(context: ToolContext, { entries }: MoeData, 
     for (const [name, write] of SPELLINGS) {
       const query = write(reading.tl);
       tally.one('查詞：拼音', name, await has(query, entry), `${query}（${han}）`);
+      const joined = query.replace(/[-\s]+/g, '');
+      if (joined === query || name === '數字調') continue;
+      tally.one('查詞：拼音連著寫', name, await has(joined, entry), `${joined}（${han}）`);
     }
   }
   const spelled = all.flatMap((entry) => entry.hanVariants.map((han) => ({ entry, han })));

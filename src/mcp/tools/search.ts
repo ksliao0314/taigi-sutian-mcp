@@ -132,9 +132,12 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       before: `對應華語沒有「${query}」這個詞。先列用${words}找的，後面是釋義、例句裡提到它的，不一定是這個意思。`,
       after: `對應華語沒有「${query}」這個詞，另外用${words}找的排在後面。`,
     }[placed];
-    const instead = words && `${how}請確認意思，需要時自己組合。`;
-    const spread = offset === 0 ? dialectSpread(surveyed) + exampleWording(query, phrase) : '';
     const similar = similarSentences(query, sentences, context.entryUrlTemplate);
+    const mentioned = found.onlyMentioned
+      ? `對應華語沒有「${query}」這個詞。下面是釋義、例句裡提到它的，不一定是這個意思，不要直接當成它的台語說法。${similar && '台語怎麼說，請先看最後附的例句。'}`
+      : '';
+    const instead = (words && `${how}請確認意思，需要時自己組合。`) || mentioned;
+    const spread = offset === 0 ? dialectSpread(surveyed) + exampleWording(query, phrase) : '';
     const next: string[] = [];
     if (results.length === 0) {
       if (!total && !spread && offset === 0) next.push(...notFound(query, context));

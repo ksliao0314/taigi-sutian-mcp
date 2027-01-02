@@ -14,7 +14,15 @@ import {
   searchKey,
   stripHanMarks,
 } from '../../core/text.ts';
-import { hasToneInfo, keyTonal, keyToneless, parseWord } from '../../core/tl.ts';
+import {
+  hasToneInfo,
+  keyTonal,
+  keyToneless,
+  numbered,
+  parseRunTogether,
+  parseWord,
+  toneless,
+} from '../../core/tl.ts';
 import type { Entry, ExamplePhrase, ExtendedKey, MandarinHit } from '../../store/types.ts';
 import { formatBrief, formatEntry, formatFooter } from '../format.ts';
 import { linkedEntries } from '../linked.ts';
@@ -166,26 +174,33 @@ async function byHan(context: ToolContext, query: string, limit: number): Promis
   return (await beyond(context, 'han', key, limit, query)) ?? found({}, 'extended', limit);
 }
 
+/** 連著寫的拼音，辭典沒有的才查擴充詞庫，只試最可能的幾種切法 */
+const EXTENDED_CUTS = 3;
+
 /** 教育部詞條（聲調相同 → 不計聲調）→ 學科術語與擴充詞庫（同樣的順序） */
 async function byReading(context: ToolContext, query: string, limit: number): Promise<Found> {
   const { store } = context;
-  const syllables = parseWord(query, { acceptPoj: true });
-  if (!syllables) {
+  const apart = parseWord(query, { acceptPoj: true });
+  const ways = apart ? [apart] : parseRunTogether(query, { acceptPoj: true });
+  if (ways.length === 0) {
     throw new InputError(
-      `「${query}」不是漢字、詞目編號，也不是可辨識的台語拼音。請輸入漢字（毋通）、臺羅或白話字（m̄-thang、m7-thang1），音節之間用連字號或空格分開。`,
+      `「${query}」不是漢字、詞目編號，也不是可辨識的台語拼音。請輸入漢字（毋通）、臺羅或白話字（m̄-thang、m7-thang1），音節之間用連字號或空格分開。照英文或華語拼音的習慣隨手拼的，請用 taigi_sound_match 查。`,
     );
   }
+  const unique = (keys: string[]) => [...new Set(keys)];
   const keys = [
-    ...(hasToneInfo(query) ? [['tonal', keyTonal(syllables)] as const] : []),
-    ['toneless', keyToneless(syllables)] as const,
+    ...(hasToneInfo(query) ? [['tonal', unique(ways.map(keyTonal))] as const] : []),
+    ['toneless', unique(ways.map(keyToneless))] as const,
   ];
-  for (const [by, key] of keys) {
-    const official = await store.findByReading(by, key, limit + 1);
+  for (const [by, readings] of keys) {
+    const official = await store.findByReading(by, readings, limit + 1);
     if (official.length > 0) return found({ official }, by === 'tonal' ? 'exact' : 'toneless', limit);
   }
-  for (const [by, key] of keys) {
-    const words = await beyond(context, by, key, limit);
-    if (words) return words;
+  for (const [by, readings] of keys) {
+    for (const key of readings.slice(0, EXTENDED_CUTS)) {
+      const words = await beyond(context, by, key, limit);
+      if (words) return words;
+    }
   }
   return found({}, 'exact', limit);
 }
@@ -385,8 +400,11 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
 
 /** 查不到拼音時：好幾個詞連在一起，每一段都有聲音相同的詞；不然列整串發音接近的 */
 async function suggestBySound(context: ToolContext, query: string): Promise<Suggested> {
-  const parts = soundParts(context, query).map(({ id }) => id);
-  const sounds = parts.length > 0 ? [] : soundsLike(context, query).map(({ id }) => id);
+  // 連著寫的（guábehkhì）先隔開：沒有隔開的拼音，比對時只當作隨手拼的，聲調會不見
+  const [way = []] = parseRunTogether(query, { acceptPoj: true });
+  const typed = way.map(hasToneInfo(query) ? numbered : toneless).join(' ') || query;
+  const parts = soundParts(context, typed).map(({ id }) => id);
+  const sounds = parts.length > 0 ? [] : soundsLike(context, typed).map(({ id }) => id);
   return { suggested: await listed(context, ['spoken', parts], ['sound', sounds]) };
 }
 
