@@ -3,7 +3,7 @@ import type { Env } from '../env.ts';
 import type { Accounts } from './accounts.ts';
 import { GoogleError, googleSignInUrl, keyedHash, randomToken } from './google.ts';
 import { accountCode } from './login.ts';
-import { accountPage, deletedPage, page, signInPage } from './pages.ts';
+import { accountPage, deletedPage, type Language, languageOf, reopenPage, signInPage } from './pages.ts';
 
 /** 和 AI 工具的登入共用同一個回呼網址，用開頭分辨 */
 const STATE_PREFIX = 'account.';
@@ -18,21 +18,26 @@ export function isAccountLogin(url: URL): boolean {
 
 export async function account(request: Request, env: Env, accounts: Accounts): Promise<Response> {
   const code = await signedIn(request, env);
-  if (request.method !== 'POST') return code ? accountPage(await accounts.get(code)) : signInPage();
+  const language = languageOf(request);
+  if (request.method !== 'POST') {
+    return code ? accountPage(await accounts.get(code), language) : signInPage(language);
+  }
   // 只接受這個頁面自己送出的要求
-  if (request.headers.get('Origin') !== env.PUBLIC_ORIGIN)
-    return page('無法處理', '<p>請重新開啟帳號頁。</p>', 403);
+  if (request.headers.get('Origin') !== env.PUBLIC_ORIGIN) return reopenPage(403, language);
 
   const form = await request.formData().catch(() => null);
-  if (!form) return page('無法處理', '<p>請重新開啟帳號頁。</p>', 400);
+  if (!form) return reopenPage(400, language);
   const action = form.get('action');
-  if (action === 'sign-in') return beginLogin(env);
+  if (action === 'sign-in') return beginLogin(env, language);
   if (action === 'sign-out') return redirect('/account', cookie(SESSION_COOKIE, '', 0));
   if (action !== 'delete' || !code) return redirect('/account');
-  // 先登出所有 AI 工具，之後才不會又產生新的用量
-  await signOutTools(env, code);
-  await accounts.delete(code);
-  return deletedPage(new Headers({ 'Set-Cookie': cookie(SESSION_COOKIE, '', 0) }));
+  // 已經刪除過、或從來沒有連過工具的，就沒有東西要刪。列出憑證要付 KV 的費用，不能讓人一直重送
+  if (await accounts.exists(code)) {
+    // 先登出所有 AI 工具，之後才不會又產生新的用量
+    await signOutTools(env, code);
+    await accounts.delete(code);
+  }
+  return deletedPage(new Headers({ 'Set-Cookie': cookie(SESSION_COOKIE, '', 0) }), language);
 }
 
 async function signOutTools({ OAUTH_PROVIDER: oauth }: Env, code: string): Promise<void> {
@@ -44,22 +49,25 @@ async function signOutTools({ OAUTH_PROVIDER: oauth }: Env, code: string): Promi
   } while (cursor);
 }
 
-async function beginLogin(env: Env): Promise<Response> {
+async function beginLogin(env: Env, language: Language): Promise<Response> {
   const state = STATE_PREFIX + randomToken();
   const verifier = randomToken();
-  const location = await googleSignInUrl(env, state, verifier);
+  const location = await googleSignInUrl(env, state, verifier, language);
   return redirect(location, cookie(LOGIN_COOKIE, `${state}.${verifier}`, LOGIN_SECONDS));
 }
 
 /** 從 Google 回來 */
-export async function finishAccountLogin(request: Request, env: Env): Promise<Response> {
+export async function finishAccountLogin(request: Request, env: Env, accounts: Accounts): Promise<Response> {
+  const language = languageOf(request);
   const query = new URL(request.url).searchParams;
   const [prefix, random, verifier] = (readCookie(request, LOGIN_COOKIE) ?? '').split('.');
   // 只認同一個瀏覽器剛才開始的登入
   if (!verifier || query.get('state') !== `${prefix}.${random}`) {
-    return signInPage('登入已經過期，請再登入一次。');
+    return signInPage(language, 'expired');
   }
   if (query.has('error')) return redirect('/account', cookie(LOGIN_COOKIE, '', 0));
+  // 這個 Cookie 沒有簽章，誰都能自己做一個來讓本服務連到 Google，所以也算進整個服務的登入次數
+  if (!(await accounts.take('login'))) return signInPage(language, 'busy');
   try {
     const code = await accountCode(env, request, verifier);
     const expires = Math.floor(Date.now() / 1000) + SESSION_SECONDS;
@@ -67,7 +75,7 @@ export async function finishAccountLogin(request: Request, env: Env): Promise<Re
     const value = `${session}.${await signature(env, session)}`;
     return redirect('/account', cookie(LOGIN_COOKIE, '', 0), cookie(SESSION_COOKIE, value, SESSION_SECONDS));
   } catch (error) {
-    if (error instanceof GoogleError) return signInPage('Google 沒有確認你的身分，請再登入一次。');
+    if (error instanceof GoogleError) return signInPage(language, 'google');
     throw error;
   }
 }

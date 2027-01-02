@@ -27,6 +27,8 @@ export const USAGE_DAYS = 90;
 const ACCOUNT_DAYS = 365;
 /** 擋下之後，這段時間內不再查資料庫；解除停用或調高上限後，最慢這麼久生效 */
 const REFUSAL_TTL = 60_000;
+/** 記憶體裡最多記幾個被擋下的帳號，滿了就整份重來 */
+const MAX_REMEMBERED = 1_000;
 /** 資料庫超過這個時間沒有回應，就當成不能用 */
 const TIMEOUT = 3_000;
 const MINUTE = 60_000;
@@ -44,10 +46,15 @@ export interface Usage {
   calls: number;
   points: number;
   refused: number;
+  /** 登入與換發憑證的次數 */
+  logins: number;
 }
 
 export interface Account {
   code: string;
+  /** 第一次登入、最近一次使用的日期 */
+  created: string;
+  lastDay: string;
   limit: number;
   /** 整個服務用量特別大，上限暫時調低 */
   busy: boolean;
@@ -95,7 +102,8 @@ export class Accounts {
     const today = taiwanDay();
     const [rows] = await this.#run([
       `INSERT INTO account (code, created, last_day) VALUES (?1, ?2, ?2)
-       ON CONFLICT DO UPDATE SET last_day = excluded.last_day, deleting = 0 RETURNING disabled`,
+       ON CONFLICT DO UPDATE SET last_day = excluded.last_day, deleting = 0,
+         created = iif(deleting = 1, excluded.created, created) RETURNING disabled`,
       [code, today],
     ]);
     return rows?.[0]?.disabled === 0 ? 'ok' : 'disabled';
@@ -114,7 +122,7 @@ export class Accounts {
       [code, today],
     ]);
     if (Number(rows?.[0]?.logins) <= DAILY_LOGINS) return true;
-    if (this.#fullLogins.size >= 1_000) this.#fullLogins.clear();
+    if (this.#fullLogins.size >= MAX_REMEMBERED) this.#fullLogins.clear();
     this.#fullLogins.set(code, { day: today, until: Date.now() + REFUSAL_TTL });
     return false;
   }
@@ -188,6 +196,7 @@ export class Accounts {
         message: `這個帳號今天的用量已經到上限（${format(limit)} 點），台灣時間午夜重新計算。需要更高的上限，請到 ${origin}/account 查看帳號代碼並來信。`,
       };
     }
+    if (this.#refusals.size >= MAX_REMEMBERED) this.#refusals.clear();
     this.#refusals.set(code, { until: Date.now() + REFUSAL_TTL, refusal });
     return refusal;
   }
@@ -195,19 +204,19 @@ export class Accounts {
   async get(code: string): Promise<Account | null> {
     const [accounts, usage] = await this.#run(
       [
-        `SELECT ${LIMIT} AS "limit", daily_limit IS NULL AS usual, disabled FROM account WHERE code = ?1`,
+        `SELECT ${LIMIT} AS "limit", daily_limit IS NULL AS usual, disabled, created, last_day
+           FROM account WHERE code = ?1`,
         [code, taiwanDay()],
       ],
-      [
-        'SELECT day, calls, points, refused FROM usage WHERE account = ? AND calls > 0 ORDER BY day DESC',
-        [code],
-      ],
+      ['SELECT day, calls, points, refused, logins FROM usage WHERE account = ? ORDER BY day DESC', [code]],
     );
     const account = accounts?.[0];
     if (!account) return null;
     const limit = Number(account.limit);
     return {
       code,
+      created: String(account.created),
+      lastDay: String(account.last_day),
       limit,
       busy: account.usual === 1 && limit !== DAILY_LIMIT,
       disabled: account.disabled === 1,

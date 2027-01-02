@@ -93,10 +93,9 @@ test('說明頁、隱私權說明與登入頁寫的內容和程式一致', () =>
   );
   expect(english).toContain(`every ${CHARS_PER_POINT.toLocaleString('en-US')} characters`);
   expect(privacyEnglish).toContain(`Kept for ${USAGE_DAYS} days.`);
-  // 登入頁只有中文，英文版說明按鈕是什麼意思，所以要和登入頁寫的一樣
-  for (const button of ['用 Google 登入', '取消']) {
-    expect(signIn).toContain(`>${button}</button>`);
-    expect(english).toContain(`「${button}」`);
+  // 說明頁沒有列出來的資料，和帳號頁實際顯示的一致
+  for (const shown of ['account.code', 'account.created', 'account.lastDay', 'account.limit', 'logins']) {
+    expect(signIn, shown).toContain(shown);
   }
 });
 

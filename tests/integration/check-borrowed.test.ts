@@ -219,3 +219,12 @@ describe.each([0, 1])('沒看過的正字例句，第 %i 半', (half) => {
     expect(found / total).toBeGreaterThanOrEqual(0.92);
   });
 });
+
+test('一長串沒有斷開的借音字：每一處都找得到，花的時間和字數成正比', () => {
+  check('保佛'.repeat(500));
+  const began = performance.now();
+  const [finding] = check('保佛'.repeat(75_000));
+  expect(finding).toMatchObject({ found: '保佛', count: 75_000 });
+  // 逐一互相比對時，同樣的文字要 8 秒以上
+  expect(performance.now() - began).toBeLessThan(4_000);
+});

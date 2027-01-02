@@ -79,6 +79,8 @@ const SOUND_MAX_DISTANCE = 0.35;
 const SOUND_MEDIUM = 0.15;
 /** 聲音比對較花時間，一次最多比對幾個不同的片段 */
 const MAX_SOUND_FRAGMENTS = 50;
+/** 連在一起的單字最多幾個一起看。正常的句子差得遠；整份三十萬字都不斷開的，一起看會用光記憶體 */
+const MAX_RUN = 1_000;
 const IS_HEADWORD = '這個寫法本身也是辭典詞目，請看那句的意思';
 const BORROWED_CHAR = '看前後的字，可能是下面這個字的借音或借義，請看那句的意思';
 const MANDARIN_WORD = '這是華語詞，建議是意思相當的台語詞';
@@ -225,6 +227,7 @@ class Checker {
       run = { from: 0, known: [] };
     };
     const extend = (at: number, known: boolean) => {
+      if (run.known.length === MAX_RUN) flush();
       if (run.known.length === 0) run.from = at;
       run.known.push(known);
     };

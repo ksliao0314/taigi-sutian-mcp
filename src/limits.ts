@@ -51,7 +51,7 @@ export async function readForm(request: Request): Promise<{ request: Request; te
   const text = await readText(request, MAX_FORM_BYTES);
   if (text === null) return null;
   const { url, method, headers } = request;
-  const isForm = headers.get('Content-Type')?.includes('form') ?? false;
+  const isForm = /form/i.test(headers.get('Content-Type') ?? '');
   if (isForm && text.split('&').length > MAX_FORM_FIELDS) return null;
   return { request: new Request(url, { method, headers, body: text, redirect: 'manual' }), text };
 }
@@ -70,6 +70,15 @@ export function sourceOf(request: Request): string {
   const source = network(request.headers.get('CF-Connecting-IP') ?? 'unknown');
   // Cloudflare 另外標明是哪個網域的 Worker，才不會一個人搗亂、所有架在 Worker 上的工具都不能用
   return source === WORKERS ? `${source} ${request.headers.get('CF-Worker') ?? ''}` : source;
+}
+
+/**
+ * 開始登入、登記工具時，請求從哪裡來。IPv6 看得比 sourceOf 粗：有些業者一次給一個客戶 65,536 段（/48），
+ * 一段一段換，一個人就能用完整個服務每分鐘的登入次數，別人都不能登入
+ */
+export function siteOf(request: Request): string {
+  const source = sourceOf(request);
+  return source.startsWith(WORKERS) ? source : source.split(':').slice(0, 3).join(':');
 }
 
 /** 一個人通常拿到整段 IPv6（/64），換個位址就能重新計數，所以只看前半段 */
@@ -102,8 +111,9 @@ export class FailingSources {
     return false;
   }
 
-  async add(limiter: RateLimiter, source: string): Promise<void> {
-    if (await within(limiter, source)) return;
+  /** cost 是這一次失敗算幾次 */
+  async add(limiter: RateLimiter, source: string, cost = 1): Promise<void> {
+    if (await within(limiter, source, cost)) return;
     // 來源很多時，整份重來，記憶體才不會一直長
     if (this.#until.size >= 1_000) this.#until.clear();
     this.#until.set(source, Date.now() + MINUTE);

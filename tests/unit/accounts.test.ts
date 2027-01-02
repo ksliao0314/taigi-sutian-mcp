@@ -2,9 +2,15 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { account } from '../../src/account/account-page.ts';
 import { Accounts, DAILY_LIMIT, DAILY_LOGINS, PER_MINUTE, taiwanDay } from '../../src/account/accounts.ts';
+import { keyedHash } from '../../src/account/google.ts';
+import type { Env } from '../../src/env.ts';
 import type { D1Database } from '../../src/store/d1.ts';
 import { d1 } from '../support/d1.ts';
+
+// 登入程式庫只能在 Workers 裡載入；這裡只用到帳號頁
+vi.mock('@cloudflare/workers-oauth-provider', () => ({}));
 
 let sqlite: DatabaseSync;
 let accounts: Accounts;
@@ -164,4 +170,43 @@ test('整個服務的合計：只算有回答的，換日重新計算', async ()
   vi.advanceTimersByTime(60_000);
   await use('b', 3);
   expect(total().at(-1)).toEqual({ day: '2027-01-02', calls: 1, points: 3 });
+});
+
+test('刪除後再登入算新的開始，不留原來的第一次登入日期；上限與停用的註記照留', async () => {
+  await accounts.signIn('a');
+  sqlite.exec("UPDATE account SET created = '2026-12-01', daily_limit = 10");
+  await accounts.signIn('a');
+  expect(await accounts.get('a')).toMatchObject({ created: '2026-12-01', limit: 10 });
+  await accounts.delete('a');
+  await accounts.signIn('a');
+  expect(await accounts.get('a')).toMatchObject({ created: '2027-01-01', limit: 10 });
+});
+
+test('重複送出刪除：沒有東西可以刪時，不再列出憑證（每一次都要付 KV 的費用）', async () => {
+  const listUserGrants = vi.fn(async () => ({ items: [{ id: 'g' }] }));
+  const revokeGrant = vi.fn(async () => {});
+  const env = {
+    PUBLIC_ORIGIN: 'https://example.com',
+    ACCOUNT_KEY: 'key',
+    OAUTH_PROVIDER: { listUserGrants, revokeGrant },
+  } as unknown as Env;
+  const session = `a.${Math.floor(Date.now() / 1000) + 60}`;
+  const cookie = `__Host-taigi-account=${session}.${await keyedHash('key', `session:${session}`)}`;
+  const remove = () =>
+    account(
+      new Request('https://example.com/account', {
+        method: 'POST',
+        headers: { Origin: 'https://example.com', Cookie: cookie },
+        body: new URLSearchParams({ action: 'delete' }),
+      }),
+      env,
+      accounts,
+    );
+  // 從來沒有連過工具的
+  expect((await remove()).status).toBe(200);
+  expect(listUserGrants).not.toHaveBeenCalled();
+  await accounts.signIn('a');
+  for (let i = 0; i < 3; i++) expect((await remove()).status).toBe(200);
+  expect(listUserGrants).toHaveBeenCalledTimes(1);
+  expect(revokeGrant).toHaveBeenCalledWith('g', 'a');
 });

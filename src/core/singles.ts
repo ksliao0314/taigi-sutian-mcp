@@ -231,8 +231,12 @@ export class SingleRuns {
     }
     found.sort((a, b) => b.score - a.score || a.from - b.from);
     const kept: SoundAlike[] = [];
+    // 記下哪些字已經有人用。逐一和留下的比，一長串的時間會和字數的平方成正比
+    const taken = new Uint8Array(chars.length);
     for (const alike of found) {
-      if (kept.every((k) => alike.to <= k.from || alike.from >= k.to)) kept.push(alike);
+      if (taken.subarray(alike.from, alike.to).includes(1)) continue;
+      taken.fill(1, alike.from, alike.to);
+      kept.push(alike);
     }
     return kept;
   }
