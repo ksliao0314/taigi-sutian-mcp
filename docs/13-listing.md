@@ -7,7 +7,7 @@
 | 平台 | 誰動手 | 現況 |
 |---|---|---|
 | MCP 官方登錄處（MCP Registry） | 自動，發版時由 GitHub 登錄 | 已登錄（2027-01-01），之後每次發版自動更新 |
-| Claude 連接器目錄 | 維護者用自己的 Claude 帳號送件 | 內容備妥（第 3 節），英文頁已上線，等維護者送件 |
+| Claude 連接器目錄 | 維護者用自己的 Claude 帳號送件 | 已送出，審核中（2027-01-02）。核准後維護者要自己按發布（第 3 節） |
 | ChatGPT 的目錄 | 還沒決定 | 先看前兩個的用量。缺什麼見第 5 節 |
 
 ## 2. MCP 官方登錄處
@@ -48,23 +48,23 @@ mcp-publisher status --status deleted --all-versions --message "No longer listed
 
 - Claude 付費方案（Pro、Max、Ultra、Team、Enterprise）。免費帳號不能送。Team 與 Enterprise 由 Owner 送。
 - `/en`、`/privacy-en`、`/icon.png` 都已經上線。
-- 用要送件的帳號接上這個服務，把第 8 步的五個問題各問一次。
+- 用要送件的帳號接上這個服務，把第 4 步的五個問題各問一次。
+- 草稿只留在開著的分頁裡，**送出前不要關掉**。測試工具時另開分頁。
 
-到 [claude.ai/directory/manage](https://claude.ai/directory/manage)，選 Submit new，再選 MCP connector。下面照表單的十步排列，英文可以直接貼上。
+到 [claude.ai/directory/manage](https://claude.ai/directory/manage)，選 Submit new，再選 MCP connector。下面是 2027-01-02 送出時實際看到的七步（官方文件寫的是十步），英文可以直接貼上。
 
-### 第 1 步 Connection
+### 第 1、2 步 連線、驗證與工具
 
 ```
 https://taigi.taiwandreamer.com.tw/mcp
 ```
 
-不要選「Users connect to different URLs」。
+- URL 設定：所有人都使用相同的 URL。
+- 驗證要求：一律需要。OAuth 用戶端：用戶端 ID 中繼資料文件（CIMD）。這兩項系統會自動偵測，不用改。服務也支援自動登記（DCR）。Client ID、Client Secret 有出現的話留空。
+- 自動連接：要上架並取得「已驗證」之後才能設定，跳過。管理員設定指南：留空。
+- 工具自動讀取，不用填。應該看到五個工具，全部歸在唯讀，沒有缺標題或標註的警告。
 
-### 第 2 步 Tools
-
-自動讀取，不用填。應該看到五個工具，全部歸在唯讀，沒有缺標題或標註的警告。
-
-### 第 3 步 Listing
+### 第 3 步 上架資訊
 
 Server name（上限 100 字）：
 
@@ -101,7 +101,9 @@ Free to use. Sign in with a Google account, which is only used to count usage. W
 This is an independent, open-source project. It is not affiliated with or endorsed by the Ministry of Education. Dictionary content is copyright of the Ministry of Education and used under CC BY-ND 3.0 TW.
 ```
 
-Categories（1 到 5 個，文件沒有列出選項）：照這個順序，選最接近的：教育、參考資料或研究、寫作。
+作者：姓名或名稱，加一個網址，由維護者決定。它列在上架資訊裡，很可能公開顯示。
+
+類別（1 到 5 個）：送出時選的是 Education。
 
 | 欄位 | 填 |
 |---|---|
@@ -111,51 +113,23 @@ Categories（1 到 5 個，文件沒有列出選項）：照這個順序，選�
 | Icon | `site/icon.png`（512×512）；要填網址就用 `https://taigi.taiwandreamer.com.tw/icon.png` |
 | URL slug | `taigi-dictionary`。**發布後不能改** |
 
-### 第 4 步 Use cases
+### 第 4 步 測試與啟動
 
-Primary use cases：
+使用案例最多三項，每項分成「使用案例」和「範例提示詞」兩格。只給審核者看，不公開。
 
-```
-1. Writing in Taiwanese: find the standard characters and romanization for a word instead of guessing. Example: "How do you say 不好意思 in Taiwanese?"
-2. Correcting sound-alike spellings: turn what people type by ear into the standard characters. Example: "What are the standard characters for 母湯?"
-3. Proofreading subtitles and articles: list the words that may need correcting, with the source of each suggestion, for the user to approve. Example: "Check the Taiwanese in these subtitles. List the problems first and don't change anything yet."
-4. Learning: see how a word is pronounced and used, with literary and colloquial readings marked. Example: "How do you pronounce 毋通, and what does it mean?"
-5. Romanization: convert between Tâi-lô and Pe̍h-ōe-jī, or add romanization to characters. Example: "Add romanization to 我欲去臺北食飯."
-```
+| 使用案例 | 範例提示詞 |
+|---|---|
+| `Find the standard Taiwanese characters and romanization for a word` | `How do you say 不好意思 in Taiwanese?` |
+| `Turn sound-alike spellings into the standard characters` | `What are the standard Taiwanese characters for 母湯?` |
+| `Proofread Taiwanese in articles or subtitles` | `Check the Taiwanese characters in this line and list the problems first: 母湯啦，真拍謝` |
 
-What users need before they can connect：
+先決條件：
 
 ```
 A Google account to sign in. The service is free. No paid plan, API key or other setup is needed. The sign-in page is shown in English unless the browser's language list includes Chinese.
 ```
 
-Reads or writes：只讀取（reads data）。
-
-### 第 5 步 Company
-
-發布者的名稱、網站與主要聯絡人，**由維護者決定**，這裡只列文件有寫的規定：
-
-- 以個人的 Pro、Max、Ultra 帳號送件，不需要公司身分；表單仍然有公司名稱與網站這兩欄。
-- 審查標準要求伺服器的網域和服務相符。用 `TaiwanDreamer` 與 `https://www.taiwandreamer.com.tw` 的話，和服務是同一個網域。
-- 主要聯絡人會收到審查的通知。文件沒有說會不會公開顯示，送出前在預覽裡看一下。
-
-### 第 6 步 Authentication
-
-- 需要登入（required）。
-- 方法選 OAuth。服務支援用網址識別的客戶端（CIMD），也支援自動登記（DCR）。
-- OAuth client ID 與 secret **留空**。
-
-### 第 7 步 Data handling
-
-- API 是自己的（own API）。要補充說明時：
-
-```
-The server answers from its own database, built in advance from openly licensed dictionary data. It does not call any third-party API when a tool runs.
-```
-
-- 健康資料：沒有。贊助或廣告內容（sponsored content）：沒有。中文說明頁有贊助連結，工具的回傳內容沒有。
-
-### 第 8 步 Test & launch
+讀取/寫入功能：唯讀。
 
 表單要確認每個工具都跑過。接上服務後，各問一次：
 
@@ -169,7 +143,23 @@ The server answers from its own database, built in advance from openly licensed 
 
 不要在表單裡填任何帳號密碼。列為 Community 不需要測試帳號。
 
-### 第 9 步 Compliance
+### 第 5 步 資料處理
+
+| 題目 | 選 | 理由 |
+|---|---|---|
+| API 擁有權 | 我們擁有此 API | 資料在自己的資料庫，查詢時不對外連線 |
+| 個人健康資料 | 否 | 不特別處理，送來的文字也不保存 |
+| 贊助或推廣內容 | 否 | 工具的回傳內容沒有。中文說明頁有贊助連結，不會出現在 Claude 裡 |
+
+### 第 6 步 合規
+
+公司名稱、網站與主要聯絡人**由維護者決定**。官方文件寫明，個人的 Pro、Max、Ultra 帳號不需要公司身分，公司名稱可以填個人姓名。全名與信箱會從 Claude 帳號帶入，記得檢查。聯絡信箱和 Claude 帳號的網域不同時會有一則提醒，不影響送件。
+
+其他資訊：
+
+```
+The server answers from its own database, built in advance from openly licensed dictionary data. It does not call any third-party API when a tool runs. Dictionary content is copyright of Taiwan's Ministry of Education and used under CC BY-ND 3.0 TW. This is an independent project, not affiliated with or endorsed by the Ministry.
+```
 
 七項聲明都要勾，由維護者看過原文再決定。和每一項有關的事實：
 
@@ -183,16 +173,18 @@ The server answers from its own database, built in advance from openly licensed 
 | 收集對話資料 | 只收到工具參數裡的文字，用完就丟，不讀對話紀錄 |
 | 公開文件 | `/en` |
 
-### 第 10 步 Review and submit
+### 第 7 步 檢查並提交
 
-看完警告再送出。通過自動掃描後是 Approved，**還要自己按 Publish 才會上架**。狀態有 In review、Changes requested、Not approved、Approved、Published；沒有公布要多久。
+看完再送出。送出後先自動掃描，有些還會由人審核，畫面上寫可能要數週，且不保證通過。狀態有 In review、Changes requested、Not approved、Approved、Published。**Approved 還沒有上架，要自己再按 Publish**。
+
+審核期間不要增減工具、改工具名稱或說明，免得審核的內容和線上的不一樣。
 
 ### 上架之後
 
 - 工具有增減或改名：部署之後，到目錄改工具清單，要再審一次。只改查詢結果或速度不用。
 - 改顯示名稱要重新審查。
 - 有問題或要下架：寄信到 `mcp-review@anthropic.com`。
-- 「Verified」不能申請，由對方挑選後測試。屆時會來信要測試帳號，用另外開的 Google 帳號，不要給自己的。
+- 「Verified」（已驗證）由對方決定，不是上架的必要條件。官方文件說不能申請，送件畫面則寫可以寄信到 `directory@anthropic.com` 申請審查，需要時再問。審查時可能來信要測試帳號，用另外開的 Google 帳號，不要給自己的。
 
 ## 4. 依據的官方文件
 
