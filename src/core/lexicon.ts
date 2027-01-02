@@ -141,10 +141,14 @@ function* wordsOf(entries: readonly RawEntry[]): Generator<Word> {
   }
 }
 
-function without(words: ReadonlyMap<string, unknown>, excluded: readonly string[]): Map<string, unknown> {
-  const rest = new Map(words);
-  for (const word of excluded) rest.delete(word);
-  return rest;
+/** 幾份索引合起來、再去掉 excluded 的詞。直接查原本的索引，不複製：華語詞有兩萬多個，複製一份要多佔 1 MB 以上 */
+function wordsIn(indexes: readonly ReadonlyMap<string, unknown>[], excluded: ReadonlySet<string>) {
+  return {
+    *keys(): Generator<string> {
+      for (const index of indexes) for (const word of index.keys()) if (!excluded.has(word)) yield word;
+    },
+    has: (word: string): boolean => !excluded.has(word) && indexes.some((index) => index.has(word)),
+  };
 }
 
 type ScanTarget = 'headword' | 'hanVariant' | 'mandarin' | 'variant' | 'spelled';
@@ -208,7 +212,6 @@ export class Lexicon {
         ]),
       ),
   );
-  readonly #indexOfId = lazy(() => new Map(this.#file.entries.map(([id], owner) => [id, owner])));
   /** 詞目的查詢鍵 → 詞條位置，類型與常用度優先的在前 */
   readonly #headwords = lazy(() => this.#ordered(this.#index(([, han]) => [han], searchKey)));
   readonly #hanVariants = lazy(() => this.#ordered(this.#index((e) => e[8], searchKey)));
@@ -233,15 +236,8 @@ export class Lexicon {
   readonly #apart = lazy((): ReadonlySet<string> => new Set(this.#file.apart));
   /** 順序照例句調整過的華語詞 → 詞條位置 */
   readonly #usage = lazy(() => {
-    const position = this.#indexOfId();
     return new Map(
-      this.#file.usage.map(([term, ids]) => [
-        term,
-        ids.flatMap((id) => {
-          const owner = position.get(id);
-          return owner === undefined ? [] : [owner];
-        }),
-      ]),
+      this.#file.usage.map(([term, ids]) => [term, ids.flatMap((id) => this.indexOf(id) ?? [])]),
     );
   });
   /** 對應華語 → 詞條編號 → 幾個腔調這樣說 */
@@ -259,7 +255,7 @@ export class Lexicon {
     const headword = lazy(() => new LongestMatch(this.#headwords()));
     const hanVariant = lazy(() => new LongestMatch(this.#hanVariants()));
     const mandarin = lazy(
-      () => new LongestMatch(without(new Map([...this.#glosses(), ...this.#usage()]), file.shared)),
+      () => new LongestMatch(wordsIn([this.#glosses(), this.#usage()], new Set(file.shared))),
     );
     const variant = lazy(() => new LongestMatch(this.variants));
     const spelled = lazy(() => new LongestMatch(this.spelled));
@@ -323,7 +319,8 @@ export class Lexicon {
         const key = keyOf(text);
         const list = index.get(key);
         if (!list) index.set(key, [owner]);
-        else if (!list.includes(owner)) list.push(owner);
+        // 不用 push：第一次 push 會先配十幾格，多半只用得到兩三格
+        else if (!list.includes(owner)) index.set(key, list.concat(owner));
       }
     });
     return index;
@@ -367,9 +364,17 @@ export class Lexicon {
     return this.#file.entries.length;
   }
 
-  /** 詞條在詞表裡的位置 */
+  /** 詞條在詞表裡的位置。詞表照編號由小到大排，直接在裡面找，不另外建索引 */
   indexOf(id: number): number | undefined {
-    return this.#indexOfId().get(id);
+    const { entries } = this.#file;
+    let low = 0;
+    let high = entries.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((entries[middle]?.[0] ?? 0) < id) low = middle + 1;
+      else high = middle;
+    }
+    return entries[low]?.[0] === id ? low : undefined;
   }
 
   /** 詞條在例句裡出現幾次 */

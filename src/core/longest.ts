@@ -1,7 +1,7 @@
 /** 同一個字開頭的詞 */
 interface Opening {
   /** 有哪些長度，由長到短 */
-  lengths: number[];
+  lengths: readonly number[];
   /** 兩個字以上的詞第二個字有哪些，接成一個字串 */
   seconds: string;
   /** 對應 seconds 的每一格：以這兩個字開頭的詞有哪些長度，一個長度一個位元（見 bitOf） */
@@ -23,6 +23,8 @@ export class LongestMatch {
   constructor(words: { keys(): Iterable<string>; has(word: string): boolean }) {
     this.#words = words;
     const masks = new Map<Opening, number[]>();
+    /** 長度的組合只有幾十種，相同的共用一份 */
+    const combinations = new Map<string, readonly number[]>();
     for (const word of words.keys()) {
       const first = firstChar(word);
       if (first === undefined) continue;
@@ -33,7 +35,12 @@ export class LongestMatch {
         masks.set(known, []);
       }
       const length = charCount(word);
-      if (!known.lengths.includes(length)) known.lengths.push(length);
+      if (!known.lengths.includes(length)) {
+        const lengths = known.lengths.concat(length).sort((a, b) => b - a);
+        const key = lengths.join();
+        known.lengths = combinations.get(key) ?? lengths;
+        combinations.set(key, known.lengths);
+      }
       const second = firstChar(word, first.length);
       if (second === undefined) continue;
       let at = known.seconds.indexOf(second);
@@ -47,7 +54,6 @@ export class LongestMatch {
       if (second.length > 1) mask[at + 1] = 0;
     }
     for (const [known, mask] of masks) {
-      known.lengths.sort((a, b) => b - a);
       known.masks = String.fromCharCode(...mask);
     }
   }

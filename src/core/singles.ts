@@ -5,8 +5,7 @@
 import { type BorrowedTarget, neighbour } from './borrowed.ts';
 import type { QuerySyllable } from './distance.ts';
 import type { HanziReader } from './hanzi.ts';
-import { lazy } from './lazy.ts';
-import type { Matcher, Near } from './match.ts';
+import type { Matcher } from './match.ts';
 
 /** 從教育部例句統計出來的數字，由 scripts/lib/lexicon.ts 產生 */
 export interface SinglesFile {
@@ -83,7 +82,7 @@ export class Singles {
   readonly #chars: number;
   /** 最常用的詞有多常用；分數不可能比它高 */
   readonly topWord: number;
-  readonly #around: () => ReadonlyMap<string, string>;
+  readonly #around: string;
 
   constructor({ chars, alone, seen, mandarin, around }: SinglesFile, maxFrequency: number) {
     this.seen = new Set(seen);
@@ -92,9 +91,7 @@ export class Singles {
     this.#total = alone.reduce((sum, [, count]) => sum + count, 1);
     this.#chars = chars + 1;
     this.topWord = this.word(maxFrequency);
-    this.#around = lazy(
-      () => new Map(around.split('\n').map((line) => [line.slice(0, line.indexOf('\t')), line])),
-    );
+    this.#around = around;
   }
 
   /** 這個字在例句裡常不常單獨成詞：「袂」五百多次，「作」十次 */
@@ -112,12 +109,25 @@ export class Singles {
     return Math.log((frequency + 0.5) / this.#chars);
   }
 
-  /** 這個詞在例句裡前後各接過哪些字；沒出現過是 null */
+  /** 這個詞在例句裡前後各接過哪些字；沒出現過是 null。每一行照詞的順序排，直接在字串裡找，不另外建索引 */
   around(word: string): Around | null {
-    const line = this.#around().get(word);
-    if (line === undefined) return null;
-    const [, times = '', before = '', after = ''] = line.split('\t');
-    return { times: Number(times), before, after };
+    const text = this.#around;
+    let low = 0;
+    let high = text.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      const start = middle === 0 ? 0 : text.lastIndexOf('\n', middle - 1) + 1;
+      const end = text.indexOf('\n', middle);
+      const stop = end < 0 ? text.length : end;
+      const found = text.slice(start, text.indexOf('\t', start));
+      if (found === word) {
+        const [, times = '', before = '', after = ''] = text.slice(start, stop).split('\t');
+        return { times: Number(times), before, after };
+      }
+      if (found < word) low = stop + 1;
+      else high = start;
+    }
+    return null;
   }
 }
 
@@ -137,11 +147,17 @@ export interface SoundAlike {
   /** 「是這個詞」比「剛好是幾個單字」合理多少倍（對數） */
   score: number;
   /** 最像的在前 */
-  hits: Near[];
+  hits: Hit[];
 }
 
-interface Scored {
-  hit: Near;
+/** 聲音像的詞：詞條的位置、第幾個讀音 */
+interface Hit {
+  owner: number;
+  reading: number;
+}
+
+/** 一次檢查最多記兩萬個片段，只記用得到的；不留 Near，它帶著一份音節的檢視，每個多佔一百多位元組 */
+interface Scored extends Hit {
   score: number;
 }
 
@@ -247,7 +263,7 @@ export class SingleRuns {
     folded: readonly string[],
     known: boolean,
     around: readonly [before: string, after: string],
-  ): { score: number; hits: Near[] } | null {
+  ): { score: number; hits: Hit[] } | null {
     const { singles } = this.#context;
     const key = folded.join('');
     if (singles.seen.has(key) || singles.mandarin.has(key)) return null;
@@ -268,16 +284,16 @@ export class SingleRuns {
     if (scored.length === 0) return null;
     const alone = this.#beside(folded[0] ?? '', folded.at(-1) ?? '', around) * APART_CONTEXT;
     const ranked = scored
-      .map(({ hit, score }) => {
-        const word = this.#context.written(hit.owner);
+      .map(({ owner, reading, score }) => {
+        const word = this.#context.written(owner);
         const context = this.#beside(word, word, around) * WORD_CONTEXT - alone;
         const total = score + Math.max(0, Math.min(MAX_CONTEXT, context));
-        return { hit, score: total, enough: score > least || total > least + CONTEXT_MARGIN };
+        return { owner, reading, score: total, enough: score > least || total > least + CONTEXT_MARGIN };
       })
       .filter(({ enough }) => enough)
-      .sort((a, b) => b.score - a.score || a.hit.owner - b.hit.owner);
+      .sort((a, b) => b.score - a.score || a.owner - b.owner);
     const [top] = ranked;
-    return top ? { score: top.score, hits: ranked.slice(0, MAX_HITS).map(({ hit }) => hit) } : null;
+    return top ? { score: top.score, hits: ranked.slice(0, MAX_HITS) } : null;
   }
 
   /** 前一個字接 first、後一個字接在 last 後面，比照巧合多幾倍（對數） */
@@ -315,10 +331,10 @@ export class SingleRuns {
     // 疊字要對到疊字：「熊熊」是「雄雄」，「曲曲」不是「出去」
     const first = chars.map((char) => chars.indexOf(char));
     const best = new Map<number, Scored>();
-    for (const hit of matcher.near(tables, limit + 1e-9)) {
-      if (first.some((at, i) => hit.syllables[at] !== hit.syllables[i])) continue;
-      const score = singles.word(this.#context.frequency(hit.owner)) - DISTANCE_WEIGHT * hit.distance - apart;
-      if (score > (best.get(hit.owner)?.score ?? least)) best.set(hit.owner, { score, hit });
+    for (const { owner, reading, distance, syllables } of matcher.near(tables, limit + 1e-9)) {
+      if (first.some((at, i) => syllables[at] !== syllables[i])) continue;
+      const score = singles.word(this.#context.frequency(owner)) - DISTANCE_WEIGHT * distance - apart;
+      if (score > (best.get(owner)?.score ?? least)) best.set(owner, { owner, reading, score });
     }
     return [...best.values()];
   }

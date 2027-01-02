@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, inject, test } from 'vitest';
+import type { LexiconFile } from '../../src/core/lexicon.ts';
 import { halfWidth, hanKey, searchKey, searchText } from '../../src/core/text.ts';
 import { keyTonal } from '../../src/core/tl.ts';
 import type { EntryDoc } from '../../src/store/types.ts';
@@ -122,4 +123,25 @@ test('查詢鍵：只有一般漢字的走捷徑，結果和完整的步驟相�
   const fold = (text: string) => halfWidth(text).replaceAll('台', '臺');
   expect(texts.filter((t) => searchKey(t) !== hanKey(fold(t)))).toEqual([]);
   expect(texts.filter((t) => searchText(t) !== fold(t.normalize('NFC')).toLowerCase())).toEqual([]);
+});
+
+test('詞條照編號由小到大排，每個編號都找得到自己的位置；沒有的編號找不到', () => {
+  const ids = Array.from({ length: lexicon.size }, (_, owner) => lexicon.entry(owner).id);
+  expect(ids.every((id, i) => i === 0 || id > (ids[i - 1] ?? 0))).toBe(true);
+  expect(ids.every((id, owner) => lexicon.indexOf(id) === owner)).toBe(true);
+  const known = new Set(ids);
+  const missing = [0, -1, (ids.at(-1) ?? 0) + 1, ...ids.map((id) => id + 1).filter((id) => !known.has(id))];
+  expect(missing.every((id) => lexicon.indexOf(id) === undefined)).toBe(true);
+});
+
+test('前後字的每一行都查得到；沒有的詞是 null', () => {
+  const lines = readBuilt<LexiconFile>('lexicon.json').singles.around.split('\n');
+  expect(lines.length).toBeGreaterThan(10_000);
+  const wrong = lines.filter((line) => {
+    const [word = '', times, before, after] = line.split('\t');
+    const found = lexicon.singles.around(word);
+    return !found || found.times !== Number(times) || found.before !== before || found.after !== after;
+  });
+  expect(wrong).toEqual([]);
+  for (const word of ['', '\u0000', '沒有這個詞', '\uffff']) expect(lexicon.singles.around(word)).toBeNull();
 });

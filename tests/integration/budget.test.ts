@@ -5,7 +5,7 @@ import { expect, inject, test } from 'vitest';
 import type { Report } from '../../scripts/measure.ts';
 
 /**
- * 平台給每個執行個體 128 MB。這裡訂得更低，超過就跑不完；目前 90 MB 就夠。
+ * 平台給每個執行個體 128 MB。這裡訂得更低，超過就跑不完；目前 87 MB 就夠。離上限不到 10 MB 時，在忙碌的機器上會時好時壞（P98）。
  * 這個上限只管 JavaScript 的堆積，管不到放在堆積外面的型別陣列（距離表）；那一部分由下面留住的記憶體兩項把關。
  */
 const LIMIT_MB = 105;
