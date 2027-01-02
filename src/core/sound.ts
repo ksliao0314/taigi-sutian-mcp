@@ -205,7 +205,7 @@ export interface ExtendedCandidate extends Omit<SoundCandidate, 'owner'> {
 }
 
 /**
- * 擴充詞庫（非教育部用字）的候選。教育部詞表已經有把握時不列，免得把別的寫法混進來。
+ * 教育部辭典以外的詞（學科術語與其他辭典）的候選。教育部詞表已經有把握時不列，免得把別的寫法混進來。
  * 有提示時，只列意思相符的；沒有提示時，只列聲音幾乎相同的。
  */
 export function extendedMatch(
@@ -242,7 +242,7 @@ export function extendedMatch(
       via: 'sound',
       reading,
       distance,
-      // 不在辭典的詞表裡（擴充詞庫不是教育部用字，學科術語不是辭典詞目），再像也不給「高」
+      // 不在辭典的詞表裡（沒有教育部的詞條可以核對），再像也不給「高」
       confidence: distance <= CLOSE ? 'medium' : 'low',
     }));
 }

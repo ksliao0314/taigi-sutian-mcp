@@ -34,11 +34,18 @@ import { findCandidates } from './lib/candidates.ts';
 import { writeCsv } from './lib/csv.ts';
 import { buildEntryDocs } from './lib/docs.ts';
 import { buildGramIndex, COMMON_GRAM } from './lib/grams.ts';
-import { buildExtended, buildLexicon } from './lib/lexicon.ts';
+import {
+  buildExtended,
+  buildLexicon,
+  flaggedElsewhere,
+  otherSpellings,
+  wordsElsewhere,
+} from './lib/lexicon.ts';
 import { officialReadings } from './lib/official.ts';
 import { examplePhrases } from './lib/phrases.ts';
 import { buildPinyinTable } from './lib/pinyin.ts';
 import { writeSite } from './lib/site.ts';
+import { withOfficialSpelling } from './lib/spelling.ts';
 import { buildMandarinTerms, type MandarinTerm, usageExamples } from './lib/terms.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -281,7 +288,7 @@ function writeDatabase(
       target(i + 1, seq + 1, t.entryId, t.han, t.tl);
     });
   });
-  const extra = inserter('ext_entry', 14);
+  const extra = inserter('ext_entry', 16);
   const official = officialReadings(
     moe,
     extended.map(([, data]) => data),
@@ -289,7 +296,8 @@ function writeDatabase(
   let extraId = 0;
   for (const e of extended.flatMap(([, data]) => data.entries)) {
     const all = JSON.stringify(e.readings.map((r) => r.tl));
-    const spoken = EXTENDED_SOURCES[e.sourceId].isMoe ? undefined : official.get(searchKey(e.han));
+    const proper = e.spelling?.han ?? null;
+    const spoken = EXTENDED_SOURCES[e.sourceId].isMoe ? undefined : official.get(searchKey(proper ?? e.han));
     for (const r of e.readings) {
       extra(
         ++extraId,
@@ -306,6 +314,8 @@ function writeDatabase(
         e.gloss ?? null,
         e.moeEntryId,
         spoken ? JSON.stringify(spoken) : null,
+        e.spelling ? JSON.stringify(e.spelling) : null,
+        proper && searchKey(proper),
       );
     }
   }
@@ -389,7 +399,7 @@ export function build({
       ]
     : [];
   // 順序和 EXTENDED_SOURCES 相同：同一個寫法，教育部的學科術語排在擴充詞庫前面
-  const extended: [ExtendedSource, ExtendedData][] = [
+  const sources: [ExtendedSource, ExtendedData][] = [
     ['moe-terms', loadTerms(termsBytes, moe.entries)],
     ...modern,
     ...others,
@@ -398,6 +408,14 @@ export function build({
   mkdirSync(options.outDir, { recursive: true });
   const database = join(options.outDir, 'taigi.sqlite');
   const terms = buildMandarinTerms(moe, gloss);
+  // 其他辭典的詞改用教育部的正字；俗寫候選（findCandidates）要看原書怎麼寫，所以用改之前的
+  const proper = withOfficialSpelling(
+    moe,
+    terms,
+    sources.map(([, data]) => data),
+    ({ sourceId }) => (EXTENDED_SOURCES[sourceId].isMoe ? 'moe' : sourceId === 'places' ? 'place' : 'word'),
+  );
+  const extended = sources.map(([id, data], i): [ExtendedSource, ExtendedData] => [id, proper[i] ?? data]);
   const tables = writeDatabase(`${database}.tmp`, moe, gloss, terms, variants, extended, {
     moe: snapshot,
     terms: termsSnapshot.version,
@@ -421,6 +439,21 @@ export function build({
     pinyin,
     spoken('moe-terms'),
     spoken('places'),
+  );
+  lexicon.proper = otherSpellings(
+    moe,
+    extended.flatMap(([id, { entries }]) => (EXTENDED_SOURCES[id].isMoe ? [] : entries)),
+  );
+  lexicon.elsewhere = flaggedElsewhere(
+    lexicon,
+    pinyin,
+    wordsElsewhere(moe, extended),
+    new Set(
+      wordsElsewhere(
+        moe,
+        extended.filter(([id]) => id === 'pts-taigi' || id === 'places'),
+      ),
+    ),
   );
   const lexiconText = JSON.stringify(lexicon);
   writeFileSync(join(options.outDir, 'lexicon.json'), lexiconText);

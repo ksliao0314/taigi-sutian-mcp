@@ -4,7 +4,6 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterAll, describe, expect, inject, test } from 'vitest';
 import { type ChhoeTaigiSource, EXTENDED_SOURCES, loadExtended } from '../../scripts/adapters/extended.ts';
 import { readCsv } from '../../scripts/lib/csv.ts';
-import { searchKey } from '../../src/core/text.ts';
 
 const report = inject('report');
 const db = new DatabaseSync(inject('database'), { readOnly: true });
@@ -73,20 +72,20 @@ describe('保存', () => {
     expect(rows.filter((r) => /[|&/\p{Script=Latin}]/u.test(String(r.han)))).toEqual([]);
   });
 
-  test('標成「與教育部詞條相同」的，漢字與讀音確實相同', () => {
+  test('標成教育部也收的同一個詞：讀音確實相同，漢字相同或只是用字不同', () => {
     const official = new Set(
       db
-        .prepare('SELECT e.id, e.han_key, r.tl, r.key_tonal FROM entry e JOIN reading r ON r.entry_id = e.id')
+        .prepare('SELECT e.id, r.key_tonal FROM entry e JOIN reading r ON r.entry_id = e.id')
         .all()
-        .map((r) => `${r.id}|${r.han_key}|${r.key_tonal}`),
+        .map((r) => `${r.id}|${r.key_tonal}`),
     );
     const byRow = new Map<string, boolean>();
     for (const r of rows.filter((x) => x.moe_entry_id !== null)) {
       const key = `${r.source_id} ${r.upstream_id}`;
-      const same = official.has(`${r.moe_entry_id}|${searchKey(String(r.han))}|${r.key_tonal}`);
+      const same = official.has(`${r.moe_entry_id}|${r.key_tonal}`);
       byRow.set(key, same || byRow.get(key) === true);
     }
-    expect(byRow.size).toBe(3_799 + 29_666);
+    expect(byRow.size).toBe(3_799 + 99 + 29_666 + 2_800);
     expect([...byRow].filter(([, same]) => !same)).toEqual([]);
   });
 

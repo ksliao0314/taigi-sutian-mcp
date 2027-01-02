@@ -8,12 +8,28 @@ import { type EntryBrief, type EntryMeta, NOTICE, type SenseOutput, type SourceR
 import type { ToolContext } from './tool.ts';
 
 export const GLOSS_LIMIT = 60;
-const EXTENDED_TYPE = '擴充詞庫，非教育部用字';
+const EXTENDED_TYPE = '其他辭典收的詞';
 /** 地名的讀音常和當一般的詞時不同（三千 Sam-tshian、九份 Káu-hūn），要看得出是地名 */
-const PLACE_TYPE = '地名，擴充詞庫，非教育部用字';
+const PLACE_TYPE = '地名';
 const PLACES = 'places';
 /** 教育部自己的對譯，但不在《常用詞辭典》裡：沒有詞目編號、例句與文白註記 */
 const TERMS_TYPE = '教育部學科術語對譯，不是辭典詞目';
+
+/** 其他辭典的詞，用字怎麼來的：已經換成教育部的正字；哪些字沒有教育部的寫法可以核對 */
+function spelledAs({ original, unlisted }: ExtEntry): string {
+  const notes = unlisted.map(([char, tl]) =>
+    tl ? `「${char}」教育部辭典沒有 ${tl} 這個音` : `教育部辭典沒有「${char}」這個字`,
+  );
+  return [...(original ? [`用字照教育部（原書寫「${original}」）`] : []), ...new Set(notes)].join('，');
+}
+
+/** 教育部辭典沒有、其他辭典有的詞，該怎麼用 */
+export function elsewhereNote(query: string, words: readonly ExtEntry[], sources: readonly string[]): string {
+  const where = `教育部辭典沒有收「${query}」，其他台語辭典有：${[...new Set(sources)].join('、')}。`;
+  const proper = [...new Set(words.flatMap(({ han, original }) => (original === query ? [han] : [])))];
+  const spelling = proper.length > 0 ? `正字是${proper.map((han) => `「${han}」`).join('')}。` : '';
+  return `${where}${spelling}直接用就好，寫明出自哪本辭典；不必換成別的說法，也不要用教育部的字另外拼一個詞。`;
+}
 
 export function clip(text: string, limit: number): string {
   const chars = [...text];
@@ -40,7 +56,7 @@ export async function presenter({ store, entryUrlTemplate }: ToolContext) {
     },
     /** 這個來源是不是教育部的 */
     isMoe: (id: string): boolean => sourceOf(id).isMoe,
-    /** 辭典以外的詞，沒有詞目編號。擴充詞庫的明確標示不是教育部用字；學科術語標示不是辭典詞目 */
+    /** 教育部辭典以外的詞，沒有詞目編號。其他辭典的用字已經照教育部；學科術語標示不是辭典詞目 */
     extended(entry: ExtEntry): EntryBrief {
       const { name, license, upstream, isMoe } = sourceOf(entry.sourceId);
       return {
@@ -49,7 +65,11 @@ export async function presenter({ store, entryUrlTemplate }: ToolContext) {
         is_substitute: false,
         tl: entry.readings[0]?.tl ?? '',
         readings: entry.readings,
-        type: isMoe ? TERMS_TYPE : entry.sourceId === PLACES ? PLACE_TYPE : EXTENDED_TYPE,
+        type: isMoe
+          ? TERMS_TYPE
+          : [entry.sourceId === PLACES ? PLACE_TYPE : EXTENDED_TYPE, spelledAs(entry)]
+              .filter(Boolean)
+              .join('，'),
         categories: [],
         gloss: entry.gloss ? clip(entry.gloss, GLOSS_LIMIT) : null,
         mandarin: entry.mandarin,

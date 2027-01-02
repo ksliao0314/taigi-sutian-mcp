@@ -168,6 +168,16 @@ export function pieces(query: string): string[] {
  */
 export function split(query: string, known: ReadonlySet<string>, isWritten = false): string[] {
   const chars = units(query);
+  const { out, skipped } = fewest(chars, known);
+  const unknown = skipped - chars.filter((char) => FILLER.test(char)).length;
+  const isSentence = chars.length > 2 && unknown === 0 && chars.some((char) => PLAIN_WORD.test(char));
+  const isWord = isWritten && unknown === 0;
+  const parts = out.filter((part) => known.has(part));
+  return isWord || isSentence || parts.some((part) => [...part].length > 1) ? [...new Set(parts)] : [];
+}
+
+/** 段數最少的拆法。查不到的字自己一段，skipped 是有幾個這種字 */
+function fewest(chars: readonly string[], known: ReadonlySet<string>): { out: string[]; skipped: number } {
   /** 每個起點：略過的字數、段數、這一段多長（0 是略過這個字） */
   const best: { skipped: number; parts: number; length: number }[] = [];
   best[chars.length] = { skipped: 0, parts: 0, length: 0 };
@@ -185,12 +195,9 @@ export function split(query: string, known: ReadonlySet<string>, isWritten = fal
   }
   const out: string[] = [];
   for (let i = 0; i < chars.length; ) {
-    const { length } = best[i] as { length: number };
-    if (length > 0) out.push(chars.slice(i, i + length).join(''));
-    i += Math.max(1, length);
+    const length = Math.max(1, (best[i] as { length: number }).length);
+    out.push(chars.slice(i, i + length).join(''));
+    i += length;
   }
-  const unknown = (best[0]?.skipped ?? 0) - chars.filter((char) => FILLER.test(char)).length;
-  const isSentence = chars.length > 2 && unknown === 0 && chars.some((char) => PLAIN_WORD.test(char));
-  const isWord = isWritten && unknown === 0;
-  return isWord || isSentence || out.some((part) => [...part].length > 1) ? [...new Set(out)] : [];
+  return { out, skipped: best[0]?.skipped ?? 0 };
 }

@@ -1,5 +1,5 @@
 /**
- * 台灣地名的台語讀音（data/sources/places/）：Supaplextw 整理自 Wikidata，不是教育部用字。
+ * 台灣地名的台語讀音（data/sources/places/）：Supaplextw 整理自 Wikidata，不是教育部的資料。
  * 只補教育部辭典沒有的地名。讀音要和教育部記錄的每個字的讀音相近才收，打錯的不收、不修補。規則見 docs/02-data.md 第 9 節。
  */
 import { convert } from '../../src/core/convert.ts';

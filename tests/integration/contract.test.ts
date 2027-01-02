@@ -16,7 +16,7 @@ const firstPublic: Record<string, unknown> = JSON.parse(
 );
 
 /** 教育部以外的來源 */
-const WORDS = '擴充詞庫，非教育部用字';
+const WORDS = '其他辭典收的詞';
 const EXTENDED = {
   '公視台語台「台語新詞辭庫」（Kemdict 整理）': {
     license: 'CC BY 4.0',
@@ -26,7 +26,7 @@ const EXTENDED = {
   '台灣地名台語讀音（Supaplextw 整理自 Wikidata）': {
     license: 'CC0 1.0',
     url: 'https://github.com/moztw/cc0-sentences',
-    type: '地名，擴充詞庫，非教育部用字',
+    type: '地名',
   },
   'iTaigi 華台對照典（ChhoeTaigi 整理）': { license: 'CC0 1.0', url: 'https://itaigi.tw/', type: WORDS },
   '台華線頂對照典（鄭良偉、楊允言，ChhoeTaigi 整理）': {
@@ -283,9 +283,10 @@ describe.each(CALLS)('%s %j', (name, args) => {
           url: `https://sutian.moe.edu.tw/zh-hant/su/${entry.id}/`,
         });
       } else {
-        expect(EXTENDED).toHaveProperty([source], { license, url, type: entry.type });
+        // 後面可能接著說用字怎麼來的
+        expect(EXTENDED).toHaveProperty([source], { license, url, type: entry.type.split('，')[0] });
         expect(entry.id).toBeNull();
-        expect(text).toContain('擴充詞庫的內容不屬於教育部');
+        expect(text).toContain('其他辭典的內容請依各筆標示的授權使用');
       }
       expect(entry.han).not.toContain('【');
       expect(text).toContain(`出處：${source}（${license}）${url}`);

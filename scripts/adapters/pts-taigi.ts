@@ -1,5 +1,5 @@
 /**
- * 公視台語台「台語新詞辭庫」（data/sources/pts-taigi/）：新聞與節目用的現代詞，不是教育部用字。
+ * 公視台語台「台語新詞辭庫」（data/sources/pts-taigi/）：新聞與節目用的現代詞，照教育部的用字原則寫。
  * 文字一律保留原文，不合格的整列不收，不做修補。規則見 docs/02-data.md 第 8 節。
  */
 import { keyTonal, keyToneless, parseWord } from '../../src/core/tl.ts';

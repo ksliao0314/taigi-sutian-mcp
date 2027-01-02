@@ -53,7 +53,7 @@ describe('來源檔讀進來', () => {
     expect(new Set(rows.map((r) => r.upstream_id)).size).toBe(1_980);
   });
 
-  test('標示為非教育部用字', () => {
+  test('標示為教育部以外的來源', () => {
     expect(db.prepare("SELECT * FROM source WHERE id = 'pts-taigi'").get()).toMatchObject({
       name: '公視台語台「台語新詞辭庫」（Kemdict 整理）',
       license: 'CC BY 4.0',

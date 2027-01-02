@@ -85,6 +85,7 @@ const IS_HEADWORD = '這個寫法本身也是辭典詞目，請看那句的意�
 const BORROWED_CHAR = '看前後的字，可能是下面這個字的借音或借義，請看那句的意思';
 const MANDARIN_WORD = '這是華語詞，建議是意思相當的台語詞';
 const BORROWED_WORD = '換掉借音或借義的字就是下面的詞，請看那句的意思';
+const OTHER_SPELLING = '別的辭典的寫法，同一個詞教育部的正字是下面這個';
 const OFFICIAL_VARIANT = '教育部收錄的異用字';
 const CROSSES_WORDS =
   '這幾個字可能分屬前後兩個詞，只是剛好連在一起（如「西安｜怎麼」裡的「安怎」），請讀整句';
@@ -281,6 +282,42 @@ class Checker {
         // 「不是講」的「是講」也是詞目，但「不」單獨用不成話，所以仍然是「毋是＋講」
         return end - i > Math.max(1, length) && allowed(i)(end) && (first || !this.#crossed(folded, i, end));
       });
+      // 其他辭典的寫法，教育部用別的字寫同一個詞：直接給正字
+      const proper = this.#lexicon.scan.proper.at(
+        folded,
+        i,
+        (end) =>
+          end - i > length &&
+          end - i >= Math.max(mandarin, word?.length ?? 0) &&
+          allowed(i)(end) &&
+          !this.#crossed(folded, i, end),
+      );
+      // 教育部沒有、其他辭典有的詞，用字也沒有不同：是正當的台語詞，不是錯字
+      const elsewhere = this.#lexicon.scan.elsewhere.at(
+        folded,
+        i,
+        (end) =>
+          end - i > Math.max(length, mandarin, word?.length ?? 0, proper) &&
+          allowed(i)(end) &&
+          !this.#crossed(folded, i, end),
+      );
+      if (elsewhere > 0) {
+        flush();
+        i += elsewhere;
+        continue;
+      }
+      if (proper > 0) {
+        flush();
+        this.#report(line, i, proper, {
+          category: 'variant',
+          confidence: 'medium',
+          alsoMandarin: false,
+          suggestions: this.#suggest(this.#lexicon.byOtherSpelling(chars.slice(i, i + proper).join(''))),
+          note: OTHER_SPELLING,
+        });
+        i += proper;
+        continue;
+      }
       if (word && word.length >= mandarin) {
         flush();
         const spelled = this.#suggest(this.#lexicon.byHan(word.han));

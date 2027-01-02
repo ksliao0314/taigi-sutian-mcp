@@ -71,7 +71,7 @@ const SAME_CHAR =
 /** 在一個詞裡常混用，單獨一個字時意思不同：「計畫」「計劃」相同，「畫」「劃」不同。一個字的查詢不互通 */
 const SAME_IN_WORD =
   '煙菸 占佔 念唸 鋪舖 週周 布佈 注註 托託 升昇 炮砲 回迴 遊游 畫劃 分份 欲慾 酸痠 致緻 愈癒 夥伙 沉沈 沙砂 拼拚 並併 讚贊 ' +
-  '團糰 搧扇 餵喂 姊姐 什甚 果菓 帳賬 凶兇 溜蹓 哄閧 鍊鏈 ' +
+  '團糰 搧扇 餵喂 姊姐 什甚 果菓 帳賬 凶兇 溜蹓 哄閧 鍊鏈 剎煞 ' +
   // 簡體字併成同一個字的：查「头发」「以后」「干净」也要找得到「頭髮」「以後」「乾淨」
   '後后 裡里 乾干幹 只隻祇 面麵 鬥斗 穀谷 雲云 餘余 徵征 誌志 製制 闆板 鬆松 範范 捨舍 係系繫 表錶 採采 才纔 醜丑 ' +
   '捲卷 睏困 家傢 向嚮 準准 克剋 出齣 千韆 鹹咸 折摺 樸朴 桿杆 症癥 鬍胡 像象 鬱郁 僱雇 於于 發髮 歷曆 鐘鍾 盡儘 ' +
@@ -91,9 +91,13 @@ export function mandarinText(text: string): string {
   return searchText(text).replace(ANY_SAME, (char) => SAME_MORE.get(char) ?? char);
 }
 
-/** 同上，給已經是 searchText 的單一個字，用在台語句子裡找華語詞。「个」「里」是台語的寫法，不當成簡體字：「一个人」不是華語的「一個人」，「這里的里長」不是「這裡」 */
+/**
+ * 同上，給已經是 searchText 的單一個字，用在台語句子裡找華語詞。「个」「里」「煞」是台語的寫法，不換：
+ * 「一个人」不是華語的「一個人」，「這里的里長」不是「這裡」，「煞那會按呢」不是「剎那」
+ */
+const TAIWANESE = new Set('个里煞');
 export const mandarinChar = (char: string): string =>
-  char === '个' || char === '里' ? char : (SAME_MORE.get(char) ?? char);
+  TAIWANESE.has(char) ? char : (SAME_MORE.get(char) ?? char);
 
 /** 一個華語詞的查詢鍵：和 mandarinText 相同，但只有一個字的，意思不同的字不互通 */
 export function mandarinKey(word: string): string {

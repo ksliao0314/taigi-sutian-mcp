@@ -31,7 +31,7 @@ const input = inputObject({
     .boolean({ error: 'include_extended 必須是 true 或 false。' })
     .default(true)
     .describe(
-      '是否包含擴充詞庫（公視新詞、台灣地名、iTaigi、台華線頂，非教育部用字）。只比對華語或漢字完全相同的；教育部有這個詞時排在最後',
+      '是否包含其他台語辭典收的詞（公視新詞、台灣地名、iTaigi、台華線頂）。只比對華語或漢字完全相同的；教育部有這個詞時排在後面',
     ),
 });
 
@@ -46,14 +46,16 @@ const output = z.object({
     }),
   ),
   total: z.number().int().nullable().describe('命中總數；筆數太多、沒有全部核對時為 null'),
-  extended_total: z
-    .number()
-    .int()
-    .describe('其中有幾筆是擴充詞庫的詞（非教育部用字）；教育部有這個詞時都排在最後'),
+  extended_total: z.number().int().describe('其中有幾筆是其他台語辭典收的詞；教育部有這個詞時都排在後面'),
   meta: entryMetaSchema,
 });
 
 const MATCHED_IN_LABEL = { mandarin: '華語', headword: '詞目', definition: '釋義', example: '例句' } as const;
+
+/** 別的辭典有現成的詞時，不要再用教育部的字拼一個代替 */
+const USE_WORD = '有現成的詞就用現成的，不要另外拼一個代替。';
+const DO_NOT_COIN =
+  '要翻的是整句話，就照例句的說法把這些詞接起來；要的是一個詞，就先換個常見的華語說法再搜尋，還是沒有就照實說沒有，不要自己拼一個新詞。';
 
 /** 「詞彙比較」的說法，一個華語詞最多列幾種 */
 const MAX_SURVEYED = 6;
@@ -97,7 +99,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
   title: '搜尋台語辭典',
   description:
     '在教育部《臺灣台語常用詞辭典》裡搜尋。最常用的是「用華語找台語」：scope 設為 mandarin，輸入華語詞（如「不好意思」），找出對應的台語詞。' +
-    '要把整句華語翻成台語時也可以輸入整句：會拆開來找，並附上辭典裡最像的例句，照那些例句的寫法組合。' +
+    '要把整句華語翻成台語時也可以輸入整句：會拆開來找，並附上辭典裡最像的例句，照那些例句的說法接起來。' +
     '也可以找詞目裡含某些字的詞，或搜尋釋義與例句。已經知道台語寫法或讀音時請用 taigi_lookup。' +
     '引用釋義與例句時請照錄原文，並附上回傳的出處連結。',
   input,
@@ -118,7 +120,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       includeExtended: include_extended,
     });
     const { hits, surveyed, phrase, sentences, total, relaxed, placed } = found;
-    const { extendedTotal, extendedFrom, extendedEarly } = found;
+    const { extendedTotal, extendedFrom, extendedEarly, extendedWhole } = found;
     // 來源資料在搜尋的第一次往返時已經一起讀進來
     const present = await presenter(context);
     const entries = new Map(
@@ -134,8 +136,8 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     const truncated = results.length > 0 && (total === null || offset + results.length < total);
     const words = relaxed.map((t) => `「${asTyped(query, t)}」`).join('、');
     const whole =
-      extendedEarly > 0
-        ? `對應華語沒有「${query}」這個詞，擴充詞庫有，提前列出 ${extendedEarly} 筆（不是教育部用字，引用時請說明）。`
+      extendedWhole > 0
+        ? `教育部辭典的對應華語沒有「${query}」，其他台語辭典有，列在前面（${extendedWhole} 筆）：直接用，寫明出自哪本辭典就好。`
         : '';
     const how = {
       only: whole ? `${whole}其他是用${words}找的教育部詞條。` : `沒有「${query}」這個詞，改用${words}找。`,
@@ -146,7 +148,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     const mentioned = found.onlyMentioned
       ? `${whole || `對應華語沒有「${query}」這個詞。`}${whole ? '其他的' : '下面'}是釋義、例句裡提到它的，不一定是這個意思，不要直接當成它的台語說法。${similar && '台語怎麼說，請先看最後附的例句。'}`
       : '';
-    const instead = (words && `${how}請確認意思，需要時自己組合。`) || mentioned;
+    const instead = (words && `${how}請確認意思。${whole ? USE_WORD : DO_NOT_COIN}`) || mentioned;
     const spread = offset === 0 ? dialectSpread(surveyed) + exampleWording(query, phrase) : '';
     const next: string[] = [];
     if (results.length === 0) {
@@ -156,7 +158,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         const reached = extendedFrom < offset + results.length;
         const last = reached ? '排在最後' : `排在最後，把 offset 設為 ${extendedFrom} 可看`;
         const where = extendedEarly > 0 ? `提前列出的 ${extendedEarly} 筆以外都${last}` : last;
-        next.push(`其中 ${extendedTotal} 筆出自擴充詞庫，不是教育部用字，${where}。`);
+        next.push(`其中 ${extendedTotal} 筆是其他台語辭典收的詞，一樣可以用，${where}。`);
       }
       if (truncated) next.push(`還有更多結果，把 offset 設為 ${offset + results.length} 可看下一頁。`);
     }

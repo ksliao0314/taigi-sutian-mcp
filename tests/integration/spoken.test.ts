@@ -19,7 +19,7 @@ describe('擴充詞庫的詞，教育部自己的文字裡怎麼唸', () => {
     const { data, text } = await call(tool, { query: '斷層' });
     for (const shown of [data.meta.notice, text]) {
       expect(shown).toContain('「斷層」的讀音請照教育部的：tuān-tsân（教育部學科術語「斷層海岸」');
-      expect(shown).toContain('tn̄g-tsân、tn̄g-tsàn 不是教育部的讀音');
+      expect(shown).toContain('tn̄g-tsân、tn̄g-tsàn 和教育部的讀音不同');
     }
   });
 
@@ -73,7 +73,7 @@ describe('整個詞的唸法和逐段標的不同的詞', () => {
   test('地名不是教育部的資料，只當成地名時才那樣唸', async () => {
     const { data } = await annotate('萬和街');
     expect(data.meta.notice).toContain(
-      '如果是地名，照地名的唸法（台灣地名，擴充詞庫，不是教育部的資料）：「萬和街」Bān-hô-ke。',
+      '如果是地名，照地名的唸法（出自台灣地名的讀音資料，不是教育部的）：「萬和街」Bān-hô-ke。',
     );
     expect(data.meta.notice).not.toContain('請改成教育部');
   });

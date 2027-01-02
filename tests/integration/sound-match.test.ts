@@ -257,7 +257,9 @@ describe('寫法有別的依據', () => {
   test('擴充詞庫對到的教育部詞條，聲音也像的排第一，並寫明不是教育部整理的', async () => {
     const { data, text } = await match({ query: '剉冰' });
     expect(data.candidates[0]).toMatchObject({ id: 12991, han: '礤冰', is_moe: true, confidence: 'low' });
-    expect(data.meta.notice).toContain('擴充詞庫把「剉冰」對到教育部詞條「礤冰」，這個對應不是教育部整理的');
+    expect(data.meta.notice).toContain(
+      '其他台語辭典把「剉冰」對到教育部詞條「礤冰」，這個對應不是教育部整理的',
+    );
     expect(data.meta.notice).toContain('iTaigi');
     expect(text).toContain('這個對應不是教育部整理的');
   });
@@ -266,7 +268,7 @@ describe('寫法有別的依據', () => {
     const { data } = await match({ query: '土虱' });
     expect(data.candidates[0].han).toBe('塗虱');
     expect(data.meta.notice).toContain('「土虱」是教育部收錄的異用字，推薦用字是「塗虱」。');
-    expect(data.meta.notice).not.toContain('擴充詞庫把');
+    expect(data.meta.notice).not.toContain('其他台語辭典把');
   });
 
   test('對照表有的、本來就是詞目的，照原本的順序，不加說明', async () => {
@@ -276,12 +278,12 @@ describe('寫法有別的依據', () => {
     ]) {
       const { data } = await match({ query });
       expect(data.candidates[0].han, query).toBe(han);
-      expect(data.meta.notice, query).not.toContain('擴充詞庫把');
+      expect(data.meta.notice, query).not.toContain('其他台語辭典把');
     }
   });
 
   test('聲音不像的不提：那是在翻譯華語詞', async () => {
     const { data } = await match({ query: '屁股長' });
-    expect(data.meta.notice).not.toContain('擴充詞庫把');
+    expect(data.meta.notice).not.toContain('其他台語辭典把');
   });
 });

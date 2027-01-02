@@ -35,7 +35,7 @@ import type { Entry, ExamplePhrase, ExtendedKey, MandarinHit } from '../../store
 import { formatBrief, formatEntry, formatFooter } from '../format.ts';
 import { linkedEntries } from '../linked.ts';
 import { type Attested, attest, exampleWording, similarSentences } from '../phrase.ts';
-import { presenter, related, sense } from '../present.ts';
+import { elsewhereNote, presenter, related, sense } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, relatedListSchema, senseSchema } from '../schemas.ts';
 import { isLikely, SUGGESTIONS, soundParts, soundsLike } from '../sounds-like.ts';
 import { officialSpoken, properSpoken, unlistedSpoken } from '../spoken.ts';
@@ -72,7 +72,7 @@ const output = z.object({
       match: z
         .enum(['exact', 'toneless', 'han_variant', 'colloquial_spelling', 'extended'])
         .describe(
-          'exact 完全相符；toneless 不計聲調相符；han_variant 經由異用字或異體寫法找到；colloquial_spelling 查的是俗寫（如「母湯」），回傳的是正字；extended 教育部辭典沒有收，來自擴充詞庫，非教育部用字',
+          'exact 完全相符；toneless 不計聲調相符；han_variant 經由異用字或異體寫法找到；colloquial_spelling 查的是俗寫（如「母湯」）或別的辭典的寫法（如「莊腳」），回傳的是正字；extended 教育部辭典沒有收，其他台語辭典有收',
         ),
       matched_variant: z.string().nullable().describe('經由異用字或俗寫找到時，是使用者查的那個寫法'),
       senses: z.array(senseSchema).optional(),
@@ -84,15 +84,16 @@ const output = z.object({
   suggestions: z
     .array(entryBriefSchema)
     .describe(
-      '教育部辭典查無結果時，最接近的幾個教育部詞條；結果出自擴充詞庫時，是讀音相同或音近義同的教育部詞條，確認意思相同的話請改用它的寫法。為什麼建議，寫在 meta.notice',
+      '教育部辭典查無結果時，最接近的幾個教育部詞條，或其他辭典對這個華語詞的說法；結果出自其他辭典時，是讀音相同或音近義同的教育部詞條，確認是同一個詞的話，用字照它的。為什麼建議，寫在 meta.notice',
     ),
   meta: entryMetaSchema,
 });
 
 /** 為什麼建議這個詞條 */
 interface Suggestion {
-  entry: Entry;
+  entry: Entry | ExtEntry;
   reason:
+    | 'elsewhere'
     | 'mandarin'
     | 'spelled'
     | 'written'
@@ -112,7 +113,7 @@ interface Suggestion {
 
 type Match = z.infer<typeof output>['results'][number]['match'];
 
-/** 找到的詞：教育部詞條；沒有時是教育部學科術語的對譯，再沒有才是擴充詞庫的詞（非教育部用字） */
+/** 找到的詞：教育部詞條；沒有時是教育部學科術語的對譯，再沒有才是其他辭典的詞 */
 interface Found {
   official: Entry[];
   extended: ExtEntry[];
@@ -155,6 +156,9 @@ async function beyond(
 ): Promise<Found | undefined> {
   const words = await store.findExtended(by, key);
   if (words.length === 0) return undefined;
+  // 教育部也收，只是用別的字寫的（莊腳 → 庄跤）：直接給教育部的詞條
+  const ids = [...new Set(words.flatMap(({ moeEntryId }) => moeEntryId ?? []))];
+  if (ids.length > 0) return found({ official: await store.getEntries(ids) }, 'colloquial_spelling', limit);
   const { sources } = await store.meta();
   const terms = words.filter((word) => sources.get(word.sourceId)?.isMoe);
   if (terms.length === 0) return found({ extended: words }, 'extended', limit);
@@ -353,7 +357,7 @@ async function byPieces({ store, entryUrlTemplate }: ToolContext, query: string)
     // 一個字一個字拆的，可能只是長一點的詞的一部分（博物館的「物館」）
     isLoose: relaxed.every((term) => [...term].length === 1),
     isSaid,
-    evidence: `辭典的華語文字裡有「${query}」，但沒有單一詞條可以對應，所以拆成${words}找。是華語的話請照意思組合，不要逐字直譯。${similar}`,
+    evidence: `辭典的華語文字裡有「${query}」，但沒有單一詞條可以對應，所以拆成${words}找。是華語的話照意思翻，不要逐字直譯，也不要自己拼一個新詞。${similar}`,
   };
 }
 
@@ -420,31 +424,41 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
     found ? null : linkedEntries(context, query),
     found || wording ? null : byPieces(context, query),
   ]);
-  const listable = found || link !== null || wording !== null;
+  const isLinked = (link?.ids ?? []).length > 0;
+  // 只有其他辭典才有的華語詞：那些說法和拆開來的教育部詞條都列。教育部的例句多半就這樣寫的，例句是更好的依據
+  const words = (wording ? [] : (link?.words ?? [])).map(
+    (entry): Suggestion => ({ entry, reason: 'elsewhere' }),
+  );
+  const listable = found || isLinked || wording !== null;
   const known = listable || mentioned.length > 0;
   const split = listable ? null : pieced;
-  const sounds = known || split?.isSaid ? [] : soundsLike(context, query, isLikely).map(({ id }) => id);
+  const sounds =
+    known || words.length > 0 || split?.isSaid
+      ? []
+      : soundsLike(context, query, isLikely).map(({ id }) => id);
   const longer = part.hits.flatMap((h) => h.id ?? []);
   const pieces = (split?.ids ?? []).slice(0, sounds.length > 0 ? MAX_PIECES : undefined);
   // 正確的短語和借音字分不出來時，拆開來的詞和聲音像的詞都列
   const apart = known || split || simpler.length > 0 ? null : unsure;
+  const entries = await listed(
+    context,
+    // 例句多半這樣寫的（吃飯 → 食飯），列裡面的每一個詞
+    ['written', wording?.parts ?? []],
+    ['mandarin', same],
+    ['linked', link?.ids ?? []],
+    ['simpler', isLinked ? [] : simpler],
+    ['headword', split?.isLoose ? longer : []],
+    ['pieces', pieces],
+    ['spelled', borrowed?.ids ?? []],
+    ['mentioned', mentioned],
+    ['part', (apart?.parts ?? []).slice(0, MAX_PIECES)],
+    ['headword', longer],
+    ['sound', sounds],
+  );
   return {
-    suggested: await listed(
-      context,
-      // 例句多半這樣寫的（吃飯 → 食飯），列裡面的每一個詞
-      ['written', wording?.parts ?? []],
-      ['mandarin', same],
-      ['linked', link?.ids ?? []],
-      ['simpler', link ? [] : simpler],
-      ['headword', split?.isLoose ? longer : []],
-      ['pieces', pieces],
-      ['spelled', borrowed?.ids ?? []],
-      ['mentioned', mentioned],
-      ['part', (apart?.parts ?? []).slice(0, MAX_PIECES)],
-      ['headword', longer],
-      ['sound', sounds],
-    ),
-    phrase: apart,
+    suggested: [...words, ...entries],
+    // 有現成的說法時，不必再說明拆開來像不像借音字
+    phrase: words.length > 0 ? null : apart,
     term,
     evidence:
       exampleWording(query, wording) +
@@ -547,6 +561,7 @@ function withNote(answer: Answer, plain: Plain): Answer {
 }
 
 const SUGGESTION_TITLE: Record<Suggestion['reason'], string> = {
+  elsewhere: '其他台語辭典對這個詞的說法（直接用就好，寫明出自哪本辭典，不必另外拼一個詞）：',
   part: '拆開來的詞：',
   negation: '辭典收的是這幾個：',
   spoken: '可能是好幾個詞連在一起。依序拆開，讀音相同的詞（同音的不只一個，請依意思確認）：',
@@ -556,12 +571,12 @@ const SUGGESTION_TITLE: Record<Suggestion['reason'], string> = {
   pieces: '拆開來，每一段的台語是：',
   simpler: '',
   mentioned: '釋義裡提到這個詞的（不一定是同一個意思，請看釋義）：',
-  linked: '擴充詞庫對到的教育部詞條（意思相符的話，用這裡的寫法）：',
+  linked: '其他台語辭典對到的教育部詞條（意思相符的話，用這裡的寫法）：',
   headword: '詞目裡包含這幾個字的：',
   sound: '發音接近的：',
   kin: '意思請看這幾個詞條：',
   variant: '辭典也把這個寫法列為下面這幾個詞的異用字。要寫的是這裡的意思的話，推薦用字是：',
-  meaning: '教育部辭典裡讀音相同，或音近義同的詞條。確認意思相同的話，請用這裡的寫法：',
+  meaning: '教育部辭典裡讀音相同，或音近義同的詞條。確認是同一個詞的話，用字照這裡的：',
 };
 
 const BORROWED_FOUND =
@@ -584,7 +599,7 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
   description:
     '用漢字、拼音或詞目編號查教育部《臺灣台語常用詞辭典》的完整詞條：讀音（標明文讀、白讀）、詞性、釋義、例句、異用字、近反義詞、對應華語。' +
     '知道確切寫法或讀音時用這個；只知道大概的音請用 taigi_sound_match，只知道華語意思請用 taigi_search。拼音可用臺羅、白話字或數字調，不標調也能查。' +
-    '教育部辭典沒有收的詞，先查教育部學科術語的對譯，再查擴充詞庫，並標明「不是辭典詞目」「非教育部用字」。引用釋義與例句時請照錄原文，並附上回傳的出處連結。',
+    '教育部辭典沒有收的詞，接著查教育部學科術語的對譯與其他台語辭典，並標明出自哪裡；其他辭典有收的詞一樣可以用，用字照教育部的正字。引用釋義與例句時請照錄原文，並附上回傳的出處連結。',
   input,
   output,
   async run({ query, detail, limit }, context) {
@@ -650,7 +665,9 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       advised = { suggested: await listed(context, ['variant', alsoFor]) };
     }
     const { suggested, phrase, evidence = '', term = '' } = advised;
-    const suggestions = suggested.map(({ entry }) => present.brief(entry));
+    const suggestions = suggested.map(({ entry }) =>
+      entry.id === null ? present.extended(entry) : present.brief(entry),
+    );
     const groups = Object.entries(SUGGESTION_TITLE).flatMap(([reason, title]) => {
       const list = suggestions.filter((_, i) => suggested[i]?.reason === reason);
       const shown =
@@ -667,6 +684,7 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     });
     // 下一步該怎麼做。有些 AI 工具只看結構化資料，所以每一句都同時放進 meta.notice
     const bySound = suggested.some(({ reason }) => reason === 'sound');
+    const isElsewhere = suggested.some(({ reason }) => reason === 'elsewhere');
     const advice = [
       ...(match === 'toneless' && results.length > 0
         ? [`這些是依不計聲調的拼音「${query}」找到的，請依釋義確認是哪一個詞。`]
@@ -677,15 +695,28 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       ...(bySound ? [han ? (phrase?.kind === 'apart' ? UNSURE_FOUND : BORROWED_FOUND) : READING_FOUND] : []),
       ...(phrase?.kind === 'plain' ? [PLAIN_FOUND] : []),
       ...(phrase?.kind === 'apart' && !bySound ? [UNSURE_ALONE] : []),
-      ...(results.length === 0 && han && !bySound && !phrase && !evidence ? [NOTHING_FOUND] : []),
+      ...(results.length === 0 && han && !bySound && !phrase && !evidence && !isElsewhere
+        ? [NOTHING_FOUND]
+        : []),
     ];
     const reasons = why.length > 0 ? `suggestions 的理由：${why.join('')}` : '';
     const spelled = phrase ? phrase.evidence + (extended.length > 0 ? '' : phrase.split) : '';
     // 辭典沒有收的詞怎麼唸：先看教育部別的地方、地名，沒有的才提供人名、專有名詞的唸法
-    const elsewhere = terms ? '' : officialSpoken(extended, context.entryUrlTemplate);
-    const whole = elsewhere || (phrase ? unlistedSpoken(context, query) : '');
+    const taught = terms ? '' : officialSpoken(extended, context.entryUrlTemplate);
+    const whole = taught || (phrase ? unlistedSpoken(context, query) : '');
     const spoken = whole || (phrase?.kind === 'apart' ? properSpoken(context, query) : '');
-    const meta = present.meta(more, kin + spelled + evidence + spoken + reasons + advice.join(''));
+    const elsewhere =
+      extended.length > 0 && !terms
+        ? elsewhereNote(
+            query,
+            extended,
+            extended.map((e) => present.source(e.sourceId).name),
+          )
+        : '';
+    const meta = present.meta(
+      more,
+      elsewhere + kin + spelled + evidence + spoken + reasons + advice.join(''),
+    );
 
     const sections: string[] = [];
     if (results.length === 0) {
@@ -694,6 +725,10 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       if (match === 'han_variant') {
         const words = [...new Set(results.map((e) => e.han))].join('、');
         sections.push(`「${query}」是另一種寫法，教育部推薦用字是「${words}」。`);
+      }
+      if (match === 'colloquial_spelling' && !variant) {
+        const words = [...new Set(results.map((e) => e.han))].join('」「');
+        sections.push(`「${query}」的正字是「${words}」。`);
       }
       if (variant) {
         const word = variant.targets.map((t) => t.han).join('');
@@ -706,7 +741,7 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
           `教育部辭典沒有收「${query}」。以下出自教育部學科術語的對譯，不是辭典的詞目，沒有例句；引用時請寫明出處。`,
         );
       } else if (extended.length > 0) {
-        sections.push(`教育部辭典沒有收「${query}」。以下出自擴充詞庫，不是教育部用字，引用時請說明。`);
+        sections.push(elsewhere);
         if (spelled || evidence || spoken) sections.push(spelled + evidence + spoken);
       }
       sections.push(...results.map((e) => (detail === 'full' ? formatEntry(e) : formatBrief(e))));

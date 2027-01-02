@@ -1,5 +1,11 @@
 /** DictStore 的 SQL 實作。SQLite 檔與 D1 共用，差別只在 SqlRunner。 */
-import { type ExtEntry, extendedReadings, type OfficialReading } from '../core/extended.ts';
+import {
+  type ExtEntry,
+  extendedReadings,
+  type OfficialReading,
+  type Spelling,
+  spelled,
+} from '../core/extended.ts';
 import { isPlainer, pieces, simpler, split } from '../core/mandarin.ts';
 import { gramWeights, pickSimilar } from '../core/similar.ts';
 import {
@@ -56,11 +62,12 @@ const VERIFY_ENTRIES = 150;
 /** 擴充詞庫一次最多讀幾列。目前最多的是去調讀音 ki，41 列 */
 export const EXTENDED_ROWS = 60;
 
-const EXTENDED_COLUMN: Record<ExtendedKey, string> = {
-  han: 'han_key',
-  tonal: 'key_tonal',
-  toneless: 'key_toneless',
-  mandarin: 'mandarin_key',
+const EXTENDED_MATCH: Record<ExtendedKey, string> = {
+  /** 原書的寫法與正字都找得到 */
+  han: '(han_key = ?1 OR proper_key = ?1)',
+  tonal: 'key_tonal = ?1',
+  toneless: 'key_toneless = ?1',
+  mandarin: 'mandarin_key = ?1',
 };
 
 const FIELDS_OF_SCOPE: Record<SearchScope, readonly Field[]> = {
@@ -105,6 +112,16 @@ const CONTAINS_TIER: Record<Field, number> = { han: 7, gloss: 7, survey: 7, def:
 const TERM_ROWS = 200;
 /** 拆開來找時，每一段最多列幾個詞條 */
 const PIECE_ROWS = 5;
+/** 拆開來找的結果 */
+interface Pieces {
+  terms: string[];
+  rows: TermRow[];
+  /** 教育部的詞拆不開的地方，其他辭典與學科術語的詞；leads 是該先列的幾個 */
+  words: SearchHit[];
+  leads: SearchHit[];
+  /** 其他辭典的那個詞，漢字與讀音和教育部詞條相同的 */
+  shared: { ord: number; hit: SearchHit }[];
+}
 
 /** 教育部沒有這個華語詞時，列幾筆拆開來找的，就穿插幾筆擴充詞庫整個詞相同的 */
 const EARLY_EXTENDED = 2;
@@ -406,7 +423,8 @@ export class SqlDictStore implements DictStore {
     });
     const official = ({ extended: word }: SearchHit) => this.#isMoe(word?.sourceId);
     const translations = words.filter(official);
-    const others = words.filter((hit) => !official(hit));
+    let others = words.filter((hit) => !official(hit));
+    const whole = new Set(others);
 
     // 查詢本身就是詞的，看詞條就好；不是的（整句話、「好喝」），附上最像的例句
     const isWord =
@@ -460,15 +478,22 @@ export class SqlDictStore implements DictStore {
 
     // 對應華語沒有這個詞：拆開來找（「吃飯」→ 吃、飯），排在只是釋義、例句剛好提到它的詞條（食菜）前面
     const isMentioned = best.size > 0;
+    /** 拆開來找的，其他辭典的詞裡該先列的 */
+    let leads: SearchHit[] = [];
     // 只有擴充詞庫對到的（吃飯 → 扒飯）也拆，接在它後面
     const isWeak = ![...best.values()].some(({ tier }) => tier <= SIMPLER_TIER && tier !== EXACT_TIER.shared);
     if (byMandarin && isWeak && relaxed.length === 0 && translations.length === 0) {
-      const parts = await this.#byPieces(trimmed, isMentioned);
+      const parts = await this.#byPieces(trimmed, isMentioned, includeExtended);
       relaxed = parts.terms;
+      others = [...others, ...parts.words];
+      leads = parts.leads;
       if (isMentioned && relaxed.length > 0) placed = 'before';
       parts.rows.forEach(({ id, kind, term, said }, ord) => {
         offer(id, { ord, tier: SIMPLER_TIER, field: FIELD_OF_KIND[kind], term, said });
       });
+      for (const { ord, hit } of parts.shared) {
+        offer(Number(hit.id), { ord, tier: SIMPLER_TIER, field: 'gloss', shared: hit });
+      }
     }
 
     const ranked = [...best].sort(([, a], [, b]) => a.tier - b.tier || a.ord - b.ord);
@@ -490,7 +515,9 @@ export class SqlDictStore implements DictStore {
       leading[1].tier >= CONTAINS_TIER.def &&
       translations.length === 0;
     const between = onlyMentioned ? 0 : EARLY_EXTENDED;
-    const front = mixes ? sameSpelling.slice(0, 1) : [];
+    // 整個詞相同的排在片段前面：「霧茫茫」先列「茫霧」，再列「茫茫」
+    const fits = leads.length > 0 ? others.filter((hit) => whole.has(hit)).slice(0, EARLY_EXTENDED) : [];
+    const front = mixes ? [...new Set([...sameSpelling.slice(0, 1), ...fits, ...leads])] : [];
     const rest = others.filter((hit) => !front.includes(hit));
     const early = mixes ? rest.slice(0, EARLY_EXTENDED) : [];
     const listed = [
@@ -516,9 +543,10 @@ export class SqlDictStore implements DictStore {
       phrase,
       sentences: pickSimilar(sentences, weights, sentenceCount(trimmed)),
       total: complete ? listed.length : null,
-      extendedTotal: others.length,
+      extendedTotal: others.filter((hit) => !official(hit)).length,
       extendedFrom: listed.length - rest.length + early.length,
-      extendedEarly: front.length + early.length,
+      extendedEarly: [...front, ...early].filter((hit) => !official(hit)).length,
+      extendedWhole: [...front, ...early].filter((hit) => whole.has(hit)).length,
       sameSpelling: sameSpelling.flatMap(({ extended: word }) => word ?? []),
       relaxed,
       placed,
@@ -577,18 +605,45 @@ export class SqlDictStore implements DictStore {
   }
 
   /** 對應華語沒有整串時，拆成幾個查得到的華語詞。isWritten 是辭典的文字裡有整串 */
-  async #byPieces(query: string, isWritten: boolean): Promise<{ terms: string[]; rows: TermRow[] }> {
+  async #byPieces(query: string, isWritten: boolean, includeExtended: boolean): Promise<Pieces> {
     const candidates = pieces(query);
-    if (candidates.length === 0) return { terms: [], rows: [] };
-    const [found = []] = await this.#batch([termStatement(candidates, PIECE_ROWS)]);
+    if (candidates.length === 0) return { terms: [], rows: [], words: [], leads: [], shared: [] };
+    // 兩個字以上的每一段，也看其他辭典怎麼說：教育部拆不開的（吃漢堡 → 漢堡、買隨身碟 → 隨身碟）才有得列
+    const long = includeExtended ? candidates.filter((piece) => [...piece].length > 1) : [];
+    const [found = [], extra = []] = await this.#batch([
+      termStatement(candidates, PIECE_ROWS),
+      ...(long.length > 0 ? [extendedPieces(long)] : []),
+    ]);
     const rows = found.map(isTermRow);
-    const terms = split(query, new Set(rows.map((r) => r.term)), isWritten);
+    const known = new Set(rows.map((r) => r.term));
+    const others = new Map(
+      [...Map.groupBy(extra, (row) => String(row.mandarin_key))].flatMap(([term, list]) => {
+        const hits = groupExtended(list);
+        return hits.length > 0
+          ? [[term, extendedHits([{ by: 'mandarin', hits }], term, (id) => this.#isMoe(id))]]
+          : [];
+      }),
+    );
+    const terms = split(query, new Set([...known, ...others.keys()]), isWritten);
     // 長的先列：「量子電腦」最有用的是「電腦」。每一段輪流列，第一頁才看得到每一段怎麼說
     const lists = [...terms]
       .sort((a, b) => [...b].length - [...a].length)
       .map((term) => rows.filter((r) => r.term === term).sort((a, b) => a.ord - b.ord));
     const turns = Array.from({ length: PIECE_ROWS }, (_, turn) => lists.flatMap((list) => list[turn] ?? []));
-    return { terms, rows: turns.flat() };
+    const elsewhere = terms.flatMap((term) => others.get(term) ?? []);
+    const longest = Math.max(0, ...terms.map((term) => (others.has(term) ? 0 : [...term].length)));
+    return {
+      terms,
+      rows: turns.flat(),
+      words: elsewhere.flatMap(({ words }) => words),
+      // 最長的一段只有其他辭典有的，先列它；不是最長的，照樣排在教育部的幾個後面
+      leads: terms.flatMap((term) =>
+        !known.has(term) && [...term].length >= longest
+          ? (others.get(term)?.words.slice(0, EARLY_EXTENDED) ?? [])
+          : [],
+      ),
+      shared: elsewhere.flatMap(({ shared }) => shared.map((hit, ord) => ({ ord, hit }))),
+    };
   }
 
   /**
@@ -763,9 +818,16 @@ const isTermRow = (row: SqlRow): TermRow => ({
   ...(row.said && { said: String(row.said) }),
 });
 
+/** 其他辭典裡，對應華語是這幾個片段的詞 */
+const extendedPieces = (terms: readonly string[]): Statement => ({
+  sql: `SELECT e.source_id, e.han, e.readings, e.mandarin, e.mandarin_key, e.gloss, e.moe_entry_id, e.official, e.spelling
+        FROM json_each(?1) j CROSS JOIN ext_entry e ON e.mandarin_key = j.value LIMIT ?2`,
+  params: [JSON.stringify(terms), EXTENDED_ROWS],
+});
+
 function extendedStatement(by: ExtendedKey, key: string): Statement {
   return {
-    sql: `SELECT source_id, han, readings, mandarin, gloss, moe_entry_id, official FROM ext_entry WHERE ${EXTENDED_COLUMN[by]} = ? LIMIT ?`,
+    sql: `SELECT source_id, han, readings, mandarin, gloss, moe_entry_id, official, spelling FROM ext_entry WHERE ${EXTENDED_MATCH[by]} LIMIT ?2`,
     params: [key, EXTENDED_ROWS],
   };
 }
@@ -781,7 +843,7 @@ function extendedHits(
 ) {
   const official = new Map<number, SearchHit>();
   const others = new Map<string, SearchHit>();
-  /** 學科術語已經有的寫法與讀音：擴充詞庫同一個寫法、同一個讀音的不再列，免得教育部的寫法又被標成不是教育部用字 */
+  /** 學科術語已經有的寫法與讀音：擴充詞庫同一個寫法、同一個讀音的不再列一次 */
   const spoken = ({ han, readings }: ExtEntry) => readings.map((r) => `${searchKey(han)} ${r.tl}`);
   const translated = new Set(
     found.flatMap(({ hits }) => hits.filter((hit) => isMoe(hit.sourceId)).flatMap(spoken)),
@@ -802,21 +864,29 @@ function extendedHits(
       }
     }
   }
-  return { shared: [...official.values()], words: [...others.values()] };
+  // 有字沒辦法用教育部的寫法核對的排後面；寫法和華語相同的（漢堡）最常用
+  const own = searchKey(query);
+  const rank = ({ extended: word }: SearchHit) =>
+    word && isMoe(word.sourceId) ? 0 : word?.unlisted.length ? 3 : searchKey(word?.han ?? '') === own ? 1 : 2;
+  const words = [...others.values()].sort((a, b) => rank(a) - rank(b));
+  return { shared: [...official.values()], words };
 }
 
 /** 漢字與讀音都相同的併成一筆；兩個來源都有的，只留先出現的那個來源 */
 function groupExtended(rows: readonly SqlRow[]): ExtendedHit[] {
   const hits = new Map<string, ExtendedHit>();
   for (const row of rows) {
-    const han = String(row.han);
-    const word = `${searchKey(han)} ${row.readings}`;
+    const written = spelled(
+      String(row.han),
+      row.spelling ? (JSON.parse(String(row.spelling)) as Spelling) : null,
+    );
+    const key = `${searchKey(written.han)} ${row.readings}`;
     const sourceId = String(row.source_id);
-    let hit = hits.get(word);
+    let hit = hits.get(key);
     if (!hit) {
       hit = {
         id: null,
-        han,
+        ...written,
         readings: extendedReadings(JSON.parse(String(row.readings))),
         mandarin: [],
         gloss: row.gloss === null || row.gloss === undefined ? null : String(row.gloss),
@@ -824,7 +894,7 @@ function groupExtended(rows: readonly SqlRow[]): ExtendedHit[] {
         sourceId,
         moeEntryId: row.moe_entry_id === null ? null : Number(row.moe_entry_id),
       };
-      hits.set(word, hit);
+      hits.set(key, hit);
     }
     const mandarin = row.mandarin === null ? null : String(row.mandarin);
     if (hit.sourceId === sourceId && mandarin !== null && !hit.mandarin.includes(mandarin)) {

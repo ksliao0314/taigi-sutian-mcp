@@ -141,8 +141,10 @@ export interface SearchResult {
   extendedTotal: number;
   /** 排在最後的擴充詞庫的詞從第幾筆開始（從 0 起算），翻頁用 */
   extendedFrom: number;
-  /** 教育部沒有這個華語詞時，擴充詞庫整個詞相同的有幾筆提前列 */
+  /** 教育部沒有這個華語詞時，其他辭典的詞有幾筆提前列 */
   extendedEarly: number;
+  /** 提前列的裡面，對應的就是查詢整串的有幾筆；其餘是拆開來找的（踩煞車 → 煞車） */
+  extendedWhole: number;
   /** 擴充詞庫裡寫法和查詢相同的詞；與翻到第幾頁無關，用來說明它怎麼唸 */
   sameSpelling: ExtEntry[];
   /** 查詢本身找不到、改用別的華語詞才找到時，是那些詞；否則是空的 */

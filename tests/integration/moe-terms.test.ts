@@ -50,7 +50,7 @@ describe('taigi_search', () => {
     expect(off.data.extended_total).toBe(0);
     expect(off.data.results).toEqual(on.data.results.filter((r: Any) => r.is_moe));
     expect(off.data.results[0]).toMatchObject({ id: null, type: TYPE });
-    expect(off.text).not.toContain('擴充詞庫');
+    expect(off.text).not.toContain('其他台語辭典');
   });
 
   test('排序：對應華語相同的辭典詞條 → 學科術語的對譯 → 只是釋義或例句提到的', async () => {
@@ -144,8 +144,8 @@ describe('taigi_lookup', () => {
     expect(text).toContain(
       '教育部辭典沒有收「光合作用」。以下出自教育部學科術語的對譯，不是辭典的詞目，沒有例句；引用時請寫明出處。',
     );
-    expect(text).not.toContain('擴充詞庫');
-    expect(text).not.toContain('不是教育部用字');
+    expect(text).not.toContain('其他台語辭典');
+    expect(text).not.toContain('其他辭典');
   });
 
   test('寫法不同字：「台灣」找到「臺灣」，說明教育部的寫法', async () => {

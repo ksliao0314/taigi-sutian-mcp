@@ -114,6 +114,16 @@ export interface LexiconFile {
    * 一般華語文字會出現的已經去掉；sure 是 0 的只給低信心
    */
   spelled: [written: string, type: VariantType | null, sure: 0 | 1, entryIds: number[]][];
+  /**
+   * 正字檢查用：其他辭典收的詞，用字和教育部相同，但這裡的比對會把它當成錯字的（監視器、吉林）。
+   * 教育部沒有這個詞不代表寫錯，所以認得就好，不提建議
+   */
+  elsewhere: string[];
+  /**
+   * 整段檢查用：其他辭典的寫法（查詢鍵）→ 教育部收的同一個詞的編號（莊腳 → 庄跤）。
+   * 教育部的文字裡也這樣寫的、華語也這樣寫的不收
+   */
+  proper: [han: string, entryId: number][];
   /** 以音找字用：對照表裡華語的音實際對到台語的哪些音 */
   sounds: SoundsFile;
   /** 正字檢查用：例句裡單字詞的統計 */
@@ -183,7 +193,7 @@ function wordsIn(indexes: readonly ReadonlyMap<string, unknown>[], excluded: Rea
   };
 }
 
-type ScanTarget = 'headword' | 'hanVariant' | 'mandarin' | 'variant' | 'spelled';
+type ScanTarget = 'headword' | 'hanVariant' | 'mandarin' | 'variant' | 'spelled' | 'elsewhere' | 'proper';
 
 export class Lexicon {
   readonly #file: LexiconFile;
@@ -194,6 +204,8 @@ export class Lexicon {
   readonly #ranked = new Set<string>();
   /** 可以拿來比對意思提示的文字：對應華語與釋義 */
   readonly #meanings = new Map<number, string>();
+
+  readonly #proper = lazy(() => new Map(this.#file.proper));
 
   readonly #syllables = lazy(() =>
     this.#file.syllables.map((text): Syllable => {
@@ -297,6 +309,8 @@ export class Lexicon {
     );
     const variant = lazy(() => new LongestMatch(this.variants));
     const spelled = lazy(() => new LongestMatch(this.spelled));
+    const elsewhere = lazy(() => new LongestMatch(new Set(file.elsewhere)));
+    const proper = lazy(() => new LongestMatch(this.#proper()));
     this.scan = {
       get headword() {
         return headword();
@@ -312,6 +326,12 @@ export class Lexicon {
       },
       get spelled() {
         return spelled();
+      },
+      get elsewhere() {
+        return elsewhere();
+      },
+      get proper() {
+        return proper();
       },
     };
   }
@@ -582,6 +602,12 @@ export class Lexicon {
   /** 句子裡遇到這幾個字，多半不是這個詞目（LexiconFile.apart） */
   isApart(key: string): boolean {
     return this.#apart().has(key);
+  }
+
+  /** 其他辭典這樣寫的詞，教育部收在哪個詞條 */
+  byOtherSpelling(han: string): readonly number[] {
+    const owner = this.indexOf(this.#proper().get(searchKey(han)) ?? -1);
+    return owner === undefined ? [] : [owner];
   }
 
   /** 教育部收錄的異用字相同的詞條位置 */

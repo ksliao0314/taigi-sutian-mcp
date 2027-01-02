@@ -22,7 +22,12 @@ import { parseText } from '../../src/core/subtitle.ts';
 import { hasHan, mandarinKey, mandarinText, searchKey, searchText } from '../../src/core/text.ts';
 import { keyTonal, parseWord } from '../../src/core/tl.ts';
 import type { GlossData } from '../adapters/chhoetaigi-moe.ts';
-import { EXTENDED_SOURCES, type ExtendedData, type ExtendedSource } from '../adapters/extended.ts';
+import {
+  EXTENDED_SOURCES,
+  type ExtendedData,
+  type ExtendedRow,
+  type ExtendedSource,
+} from '../adapters/extended.ts';
 import type { ExampleRow, MoeData } from '../adapters/types.ts';
 import { TYPE_RANK } from '../adapters/types.ts';
 import type { SingleRow, VariantRow } from '../adapters/variants.ts';
@@ -106,6 +111,8 @@ export function buildLexicon(
     ]),
     sounds: soundCounts(variants, pinyin),
     spelled: spelledOtherwise(moe, gloss, variants, singles),
+    elsewhere: [],
+    proper: [],
     singles: {
       chars: moe.examples.reduce((sum, { han }) => sum + [...han].length, 0),
       alone: [],
@@ -310,6 +317,84 @@ export function singleWords(
     }
   }
   return { ...singles, seen: [...seen].sort() };
+}
+
+const ONLY_HAN = /^[\p{Script=Han}\p{Co}]{2,}$/u;
+
+/**
+ * 整段檢查直接認得的詞：教育部沒有收、其他辭典有的。公視照教育部的用字原則寫，全部算；
+ * 其餘的要每個字教育部都有，而且沒有和教育部的詞目同音：「拍喙古」分不出是別的詞還是「拍喙鼓」的別的寫法
+ */
+export function wordsElsewhere(moe: MoeData, extended: readonly [ExtendedSource, ExtendedData][]): string[] {
+  const sounds = new Set([...moe.entries.values()].flatMap((e) => e.readings.map((r) => r.keyTonal)));
+  return extended.flatMap(([id, { entries }]) => {
+    if (EXTENDED_SOURCES[id].isMoe) return [];
+    return entries.flatMap(({ han, moeEntryId, readings, spelling }) => {
+      const isSure =
+        id === 'pts-taigi' ||
+        (!spelling?.chars.length && (id === 'places' || !readings.some((r) => sounds.has(r.keyTonal))));
+      return moeEntryId === null && isSure ? [spelling?.han ?? han] : [];
+    });
+  });
+}
+
+/**
+ * 其他辭典的寫法 → 教育部收的同一個詞（莊腳 → 庄跤）。教育部的詞目、異用字、例句裡也這樣寫的不算別的寫法；
+ * 華語文字裡也這樣寫的（連續、推倒）照華語詞處理，只出現一次的不算（「外場」的釋義說「稱莊腳為外場」）
+ */
+export function otherSpellings(moe: MoeData, rows: readonly ExtendedRow[]): LexiconFile['proper'] {
+  const words = new Map<string, number | null>();
+  for (const { han, moeEntryId } of rows) {
+    if (moeEntryId === null || !ONLY_HAN.test(han)) continue;
+    const key = searchKey(han);
+    // 同一個寫法對到兩個詞的，不知道是哪一個
+    words.set(key, words.has(key) && words.get(key) !== moeEntryId ? null : moeEntryId);
+  }
+  for (const { hanKey, hanVariants } of moe.entries.values()) {
+    for (const key of [hanKey, ...hanVariants.map(searchKey)]) words.delete(key);
+  }
+  const official = moe.examples.map(({ han }) => searchKey(han)).join('\n');
+  const mandarin = [
+    ...moe.examples.map((x) => searchText(x.mandarin ?? '')),
+    ...moe.senses.map((s) => searchText(s.definition)),
+  ].join('\n');
+  return [...words].flatMap(([key, id]): LexiconFile['proper'] =>
+    id === null || official.includes(key) || mandarin.indexOf(key) !== mandarin.lastIndexOf(key)
+      ? []
+      : [[key, id]],
+  );
+}
+
+/**
+ * 其他辭典收的詞（用字和教育部相同），整段檢查卻會提醒的：監視器被猜成電眼、吉林被猜成責任。
+ * 只收會被提醒的，其餘本來就認得，不必佔記憶體
+ */
+export function flaggedElsewhere(
+  file: LexiconFile,
+  pinyin: PinyinFile,
+  words: Iterable<string>,
+  sure: ReadonlySet<string>,
+): string[] {
+  const lexicon = new Lexicon(file, pinyin);
+  const all = [...new Set([...words].filter((word) => ONLY_HAN.test(word)))];
+  const found = new Set<string>();
+  for (let at = 0; at < all.length; at += MANDARIN_BATCH) {
+    const batch = all.slice(at, at + MANDARIN_BATCH);
+    const { findings, soundSkipped } = checkText(lexicon, parseText(batch.join('\n'), 'plain'), {
+      mode: 'taigi',
+      minConfidence: 'low',
+      customTerms: [],
+    });
+    if (soundSkipped) throw new Error('lexicon: MANDARIN_BATCH is too large');
+    for (const { found: part, category, occurrences } of findings) {
+      for (const { line } of occurrences) {
+        const word = batch[line - 1] ?? '';
+        // 整個詞就是華語詞、異用字的，或聲音像別的詞的，本來就該提醒；只有公視與地名的不算聲音
+        if (part !== word || (category === 'sound_guess' && sure.has(word))) found.add(searchKey(word));
+      }
+    }
+  }
+  return [...found].sort();
 }
 
 /** 擋掉一批之後，同一句的其他片段可能又像別的詞，所以再看一次 */
@@ -641,20 +726,22 @@ export function nearbyReadings(
 export function buildExtended(extended: readonly [ExtendedSource, ExtendedData][]): ExtendedFile {
   const { syllables, indexOf } = syllableTable();
   const entries = new Map<string, RawExtended>();
-  /** 學科術語已經有的寫法與讀音：擴充詞庫同一個寫法、同一個讀音的不放，免得教育部的寫法又被標成不是教育部用字 */
+  /** 學科術語已經有的寫法與讀音：擴充詞庫同一個寫法、同一個讀音的不再放一次 */
   const translated = new Set<string>();
   const spoken = (han: string, readings: readonly { keyTonal: string }[]) =>
     readings.map((r) => `${searchKey(han)}|${r.keyTonal}`);
   extended.forEach(([id, data], source) => {
-    for (const { han, readings, mandarin, moeEntryId } of data.entries) {
+    for (const row of data.entries) {
+      const { han: original, readings, mandarin, moeEntryId, spelling = null } = row;
       if (moeEntryId !== null) continue;
+      const han = spelling?.han ?? original;
       if (EXTENDED_SOURCES[id].isMoe) for (const word of spoken(han, readings)) translated.add(word);
       else if (spoken(han, readings).some((word) => translated.has(word))) continue;
       const key = `${searchKey(han)}|${readings.map((r) => r.keyTonal).join('/')}`;
       let entry = entries.get(key);
       if (!entry) {
         const list = readings.map((r): [string, number[]] => [r.tl, r.keyTonal.split('-').map(indexOf)]);
-        entry = [source, han, list, []];
+        entry = [source, original, list, [], spelling];
         entries.set(key, entry);
       }
       if (entry[0] === source && mandarin !== null && !entry[3].includes(mandarin)) entry[3].push(mandarin);

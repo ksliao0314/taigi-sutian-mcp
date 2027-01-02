@@ -161,7 +161,7 @@ CREATE TABLE dialect_word (
 ) WITHOUT ROWID;
 
 -- 辭典以外的詞，每列一個讀音；readings 是同一筆資料的全部讀音（JSON 字串陣列）。
--- 來源是教育部學科術語（moe-terms，教育部的對譯，但不是辭典詞目）與擴充詞庫（iTaigi、台華線頂，非教育部用字），
+-- 來源是教育部學科術語（moe-terms，教育部的對譯，但不是辭典詞目）與擴充詞庫（公視、地名、iTaigi、台華線頂），
 -- 用 source_id 分開。只收 docs/02-data.md 第 5、6 節的條件都符合的。gloss 是來源附的華語解釋，只有學科術語有。
 CREATE TABLE ext_entry (
   id            INTEGER PRIMARY KEY,
@@ -178,9 +178,14 @@ CREATE TABLE ext_entry (
   gloss         TEXT,
   moe_entry_id  INTEGER REFERENCES entry(id),
   -- 擴充詞庫的詞，教育部自己的文字（別的詞目、學科術語、例句）裡怎麼唸：OfficialReading 的 JSON 陣列
-  official      TEXT
+  official      TEXT,
+  -- 其他辭典的詞，用字和教育部不同的地方：Spelling 的 JSON；相同的是空值。han 照原書，不改
+  spelling      TEXT,
+  -- 用正字寫的查詢鍵；原書寫的就是正字時是空值
+  proper_key    TEXT
 );
 CREATE INDEX ext_han ON ext_entry(han_key);
+CREATE INDEX ext_proper ON ext_entry(proper_key) WHERE proper_key IS NOT NULL;
 CREATE INDEX ext_tonal ON ext_entry(key_tonal);
 CREATE INDEX ext_toneless ON ext_entry(key_toneless);
 CREATE INDEX ext_mandarin ON ext_entry(mandarin_key);

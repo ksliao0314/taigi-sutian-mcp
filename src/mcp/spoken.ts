@@ -30,7 +30,7 @@ export function officialSpoken(words: readonly ExtEntry[], entryUrlTemplate: str
     const others = new Set(same.flatMap(({ readings }) => readings.map(({ tl }) => tl)));
     const spoken = new Set(official.map(([tl]) => soundKey(tl)));
     const wrong = [...others].filter((tl) => !spoken.has(soundKey(tl)));
-    const unsure = wrong.length > 0 ? `擴充詞庫的 ${wrong.join('、')} 不是教育部的讀音。` : '';
+    const unsure = wrong.length > 0 ? `其他辭典標的 ${wrong.join('、')} 和教育部的讀音不同。` : '';
     return [`「${word.han}」的讀音請照教育部的：${official.map(cite).join('、')}。${unsure}`];
   });
   return notes.slice(0, WORDS).join('');
@@ -61,7 +61,7 @@ export function wholeSpoken(
     words.length > shown.length ? `還有 ${words.length - shown.length} 個詞沒有列，請分段送。` : '';
   return (
     (official && `這些詞要照整個詞唸，和逐字標的不同，請改成教育部的文字裡的唸法：${official}。`) +
-    (places && `如果是地名，照地名的唸法（台灣地名，擴充詞庫，不是教育部的資料）：${places}。`) +
+    (places && `如果是地名，照地名的唸法（出自台灣地名的讀音資料，不是教育部的）：${places}。`) +
     rest
   );
 }

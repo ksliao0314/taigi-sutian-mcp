@@ -92,7 +92,7 @@ What it does:
 
 Good to know:
 - Dictionary text comes back in Chinese, exactly as published, with a link to the source entry.
-- Words the Ministry's dictionary does not have may come from other openly licensed dictionaries. They are clearly marked as not the Ministry's recommended characters.
+- Words the Ministry's dictionary does not have may come from other openly licensed dictionaries. Each one names its source, and characters follow the Ministry's standard.
 - Matching by sound is approximate, so please review the suggestions. Results for song lyrics are for reference only.
 - It does not translate whole sentences or handle audio.
 

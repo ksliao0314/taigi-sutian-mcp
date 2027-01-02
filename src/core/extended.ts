@@ -1,6 +1,6 @@
 /**
- * 辭典以外的詞的記憶體詞表，只供以音找字使用：教育部學科術語的對譯，和擴充詞庫（公視新詞、台灣地名、iTaigi、台華線頂，
- * 不是教育部用字）。都不是辭典詞目，所以和教育部詞表分開存放、分開比對。內容由 scripts/lib/lexicon.ts 產生。
+ * 教育部辭典以外的詞的記憶體詞表，只供以音找字使用：教育部學科術語的對譯，和擴充詞庫（公視新詞、台灣地名、iTaigi、台華線頂）。
+ * 都不是辭典詞目，所以和教育部詞表分開存放、分開比對。內容由 scripts/lib/lexicon.ts 產生。
  */
 import { Matcher, type Word } from './match.ts';
 import type { Reading } from './reading.ts';
@@ -13,7 +13,16 @@ export type RawExtended = [
   han: string,
   readings: [tl: string, syllables: number[]][],
   mandarin: string[],
+  spelling: Spelling | null,
 ];
+
+/** 其他辭典的詞，用字和教育部不同的地方。每個字、每個音教育部都這樣寫的沒有這一項 */
+export interface Spelling {
+  /** 用教育部的正字怎麼寫（原書寫「金嘴」，正字是「金喙」）；原書寫的就是正字時是 null */
+  han: string | null;
+  /** 換成正字之後，教育部的文字裡還是沒有的：字、讀音。連這個字都沒有的，讀音是空字串 */
+  chars: [char: string, tl: string][];
+}
 
 export interface ExtendedFile {
   /** 音節總表，完整數字調 */
@@ -38,7 +47,12 @@ export type OfficialReading = [
 /** 學科術語或擴充詞庫的一個詞。沒有教育部的詞目編號，也沒有文白註記 */
 export interface ExtEntry {
   id: null;
+  /** 用字照教育部的正字 */
   han: string;
+  /** 原書用別的字寫的，原書怎麼寫；相同的是 null */
+  original: string | null;
+  /** 教育部的文字裡沒有的字與讀音，見 Spelling 的 chars */
+  unlisted: Spelling['chars'];
   readings: Reading[];
   mandarin: string[];
   /** 來源附的華語解釋，原文；只有從資料庫讀的學科術語有 */
@@ -48,19 +62,29 @@ export interface ExtEntry {
   sourceId: string;
 }
 
+/** 原書的寫法與 Spelling → 顯示的漢字 */
+export const spelled = (
+  han: string,
+  spelling: Spelling | null,
+): Pick<ExtEntry, 'han' | 'original' | 'unlisted'> => ({
+  han: spelling?.han ?? han,
+  original: spelling?.han ? han : null,
+  unlisted: spelling?.chars ?? [],
+});
+
 export function extendedReadings(tls: readonly string[]): Reading[] {
   return tls.map((tl, i) => ({ tl, kind: i === 0 ? 'main' : 'alt', register: '', note: null }));
 }
 
 /**
  * build/extended.tsv 的格式。第一行是音節總表與來源代號（JSON），之後一行一個詞，欄位以 Tab 分開：
- * 各讀法的音節序號（音節以空白、讀法以 / 分開）、來源、漢字、查詢鍵（和漢字相同時留空）、
- * 拼音（以 / 分開）、對應華語（一欄一個）。
+ * 各讀法的音節序號（音節以空白、讀法以 / 分開）、來源、原書的漢字、正字的查詢鍵（和原書的漢字相同時留空）、
+ * 拼音（以 / 分開）、Spelling（JSON，用字相同時留空）、對應華語（一欄一個）。
  * 五萬多個詞解析成物件要 24 MB，所以載入時只記每一行的位置，要用到哪個詞才讀那一行。
  */
 export function packExtended({ syllables, sources, entries }: ExtendedFile): string {
-  const lines = entries.map(([source, han, readings, mandarin]) => {
-    const key = searchKey(han);
+  const lines = entries.map(([source, han, readings, mandarin, spelling]) => {
+    const key = searchKey(spelling?.han ?? han);
     const tls = readings.map(([tl]) => tl);
     const broken = [han, ...tls, ...mandarin].find((text) => /[\t\n]/.test(text));
     if (broken !== undefined || tls.some((tl) => tl.includes('/'))) {
@@ -72,6 +96,7 @@ export function packExtended({ syllables, sources, entries }: ExtendedFile): str
       han,
       key === han ? '' : key,
       tls.join('/'),
+      spelling ? JSON.stringify(spelling) : '',
       ...mandarin,
     ].join('\t');
   });
@@ -131,19 +156,23 @@ export class ExtendedLexicon {
     this.matcher = new Matcher(table, wordsOf(text, lines), new Float64Array(this.size));
   }
 
-  /** 詞目的查詢鍵相同的詞。偶爾才查一次，直接在全文裡找，不另外建表 */
+  /** 詞目（正字或原書的寫法）的查詢鍵相同的詞。偶爾才查一次，直接在全文裡找，不另外建表 */
   byHan(han: string): number[] {
     const key = searchKey(han);
-    const owners: number[] = [];
-    if (key === '') return owners;
-    const pattern = `${key}\t`;
-    for (let at = this.#text.indexOf(pattern); at >= 0; at = this.#text.indexOf(pattern, at + 1)) {
-      const owner = this.#ownerAt(at);
-      // 命中的也可能是對應華語，或較長的詞的後半
-      if (owner >= 0 && owners.at(-1) !== owner && searchKey(this.entry(owner).han) === key)
-        owners.push(owner);
+    const owners = new Set<number>();
+    if (key === '') return [];
+    // 存的是正字的查詢鍵與原書的原文，所以兩種都找
+    for (const pattern of new Set([`${key}\t`, `${han}\t`])) {
+      for (let at = this.#text.indexOf(pattern); at >= 0; at = this.#text.indexOf(pattern, at + 1)) {
+        const owner = this.#ownerAt(at);
+        // 命中的也可能是對應華語，或較長的詞的後半
+        if (owner < 0 || owners.has(owner)) continue;
+        const { han: proper, original } = this.entry(owner);
+        if (searchKey(proper) === key || (original !== null && searchKey(original) === key))
+          owners.add(owner);
+      }
     }
-    return owners;
+    return [...owners].sort((a, b) => a - b);
   }
 
   /** 全文的這個位置在第幾個詞那一行；第一行是 -1 */
@@ -170,10 +199,10 @@ export class ExtendedLexicon {
   }
 
   entry(owner: number): ExtEntry {
-    const [, source, han = '', , tls = '', ...mandarin] = this.#fields(owner);
+    const [, source, han = '', , tls = '', spelling, ...mandarin] = this.#fields(owner);
     return {
       id: null,
-      han,
+      ...spelled(han, spelling ? (JSON.parse(spelling) as Spelling) : null),
       readings: extendedReadings(tls.split('/')),
       mandarin,
       sourceId: this.#sources[Number(source)] ?? '',
@@ -183,7 +212,7 @@ export class ExtendedLexicon {
   /** 對應華語是否包含這串字。hint 必須先經過 mandarinText。 */
   means(owner: number, hint: string): boolean {
     return this.#fields(owner)
-      .slice(5)
+      .slice(6)
       .some((term) => mandarinText(term).includes(hint));
   }
 }

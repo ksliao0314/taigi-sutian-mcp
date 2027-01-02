@@ -237,18 +237,16 @@ describe('用華語找台語', () => {
 
   test('整句查不到時拆成詞來找，說明拆成哪幾個', async () => {
     const { data } = await search('廁所在哪裡', { scope: 'mandarin' });
-    expect(data.meta.notice).toContain('改用「廁所」、「在」、「哪裡」找');
+    expect(data.meta.notice).toContain('改用「廁所」、「在哪裡」找');
     const found = data.results.map((r: Result) => r.han);
-    expect(found).toContain('便所');
-    expect(found).toContain('佗位');
-    // 每一段輪流列，前三筆就看得到三段各怎麼說
-    expect(found.slice(0, 3)).toEqual(['便所', '佗位', '咧']);
+    // 每一段輪流列，前兩筆就看得到兩段各怎麼說；「在哪裡」只有其他辭典整個收
+    expect(found.slice(0, 2)).toEqual(['佇佗位', '便所']);
   });
 
   test.each([
     ['水太燙', ['水', '傷', '燙']],
     ['這個太貴了', ['這个', '傷', '貴']],
-    ['他最高', ['伊', '上', '懸']],
+    ['他最高', ['伊', '上懸']],
   ])('全是單字的短句也拆開來找：%s', async (query, expected) => {
     const { data } = await search(query, { scope: 'mandarin', limit: 20 });
     const found = data.results.map((r: Result) => r.han.replace(/【.】/, ''));
@@ -345,7 +343,7 @@ describe('用華語找台語', () => {
     // 擴充詞庫有整個詞相同的：排在這些前面，兩種都說清楚
     const both = (await search('有些', { scope: 'mandarin' })).data;
     expect(both.results[0]).toMatchObject({ han: '有寡', is_moe: false });
-    expect(both.meta.notice).toContain('擴充詞庫有，提前列出 2 筆（不是教育部用字，引用時請說明）');
+    expect(both.meta.notice).toContain('其他台語辭典有，列在前面（2 筆）：直接用，寫明出自哪本辭典就好');
     expect(both.meta.notice).toContain('其他的是釋義、例句裡提到它的，不一定是這個意思');
     for (const query of ['知道', '很快', '歡喜', '一個人']) {
       expect((await search(query, { scope: 'mandarin' })).data.meta.notice, query).not.toContain('提到它的');

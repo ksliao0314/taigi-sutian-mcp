@@ -1,9 +1,10 @@
 /**
  * 辭典以外的詞：教育部學科術語對譯（moe-terms.ts），與擴充詞庫：公視台語台「台語新詞辭庫」（pts-taigi.ts）、
- * 台灣地名（places.ts）、iTaigi 華台對照典、台華線頂對照典（ChhoeTaigi 整理）。擴充詞庫都不是教育部用字。
+ * 台灣地名（places.ts）、iTaigi 華台對照典、台華線頂對照典（ChhoeTaigi 整理）。擴充詞庫是其他辭典收的詞，用字照教育部的正字顯示（scripts/lib/spelling.ts）。
  * 這裡是各來源的資料，和讀 ChhoeTaigi 兩份詞庫的程式。過濾規則見 docs/02-data.md 第 5 節。文字一律保留原文，不合格的整列不收，不做修補。
  * iTaigi 的 DataProvidedBy 欄是貢獻者的名字，這裡不讀取，所以不會進資料庫。
  */
+import type { Spelling } from '../../src/core/extended.ts';
 import { hanKey, searchKey } from '../../src/core/text.ts';
 import { keyTonal, keyToneless, parseWord } from '../../src/core/tl.ts';
 import { readCsv } from '../lib/csv.ts';
@@ -67,8 +68,10 @@ export interface ExtendedRow {
   mandarinKey?: string;
   /** 來源附的華語解釋，原文。只有學科術語有 */
   gloss?: string | null;
-  /** 漢字與讀音都和這個教育部詞條相同 */
+  /** 教育部收的同一個詞：漢字與讀音相同，或教育部用別的字寫（scripts/lib/spelling.ts） */
   moeEntryId: number | null;
+  /** 教育部沒收的詞，用正字怎麼寫、哪些字教育部沒有；han 照原書，不改 */
+  spelling?: Spelling;
 }
 
 export interface ExtendedData {

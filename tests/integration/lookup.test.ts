@@ -257,7 +257,7 @@ describe('查無結果不是錯誤', () => {
   });
 
   test.each([
-    ['有點', ['有', '點']],
+    ['有點', ['有淡薄', '有', '點']],
     ['住在', ['蹛']],
     ['他的', ['伊', '的']],
   ])('很常見的華語說法「%s」：有建議，不說查不到', async (query, first) => {
@@ -444,13 +444,13 @@ describe('擴充詞庫對到的教育部詞條', () => {
     expect(data.results).toEqual([]);
     expect(data.suggestions.map((s: { han: string }) => s.han)).toEqual(['礤冰']);
     expect(data.meta.notice).toContain('這個對應不是教育部整理的，請確認意思相符再用。出自iTaigi');
-    expect(text).toContain('擴充詞庫對到的教育部詞條（意思相符的話，用這裡的寫法）：');
+    expect(text).toContain('其他台語辭典對到的教育部詞條（意思相符的話，用這裡的寫法）：');
     expect(text).not.toContain('可能是照聲音寫的借音字');
   });
 
   test('辭典的對應華語就有的，照辭典的，不提擴充詞庫', async () => {
     const { data } = await lookup('廁所');
     expect(data.suggestions[0].han).toBe('便所');
-    expect(data.meta.notice).not.toContain('擴充詞庫把');
+    expect(data.meta.notice).not.toContain('其他台語辭典把');
   });
 });

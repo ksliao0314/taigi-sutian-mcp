@@ -79,7 +79,7 @@ AI 會自己挑選，不必記：
 - 借音寫法收不完，沒被指出來不代表一定正確。
 - **台語歌詞的結果只能參考。** 歌詞表記方式雜亂，須以實際發音為準。
 - 不翻譯整句，不處理聲音，也不處理各地腔調。連讀變調會算，但哪裡停頓是照詞性判斷的，大約十個字錯一個。
-- 「正字」在這裡只指教育部辭典的用字。教育部辭典沒收的詞，先查教育部學科術語的台語對譯（標示「不是辭典詞目」），再查其他開放辭典（一律標示「非教育部用字」）。
+- 「正字」在這裡只指教育部辭典的用字。有沒有這個詞，不只看教育部：教育部辭典沒收的，接著查教育部學科術語的台語對譯（標示「不是辭典詞目」）與其他開放辭典，標明出自哪本，漢字照教育部的正字寫。
 - 教育部資料是某一天的版本，會不定期更新，不是即時同步。
 
 完整清單見 [docs/09-decisions.md](docs/09-decisions.md) 的「已知的限制」。
@@ -130,10 +130,10 @@ npm run data:build
 | 教育部《臺灣台語常用詞辭典》 | CC BY-ND 3.0 TW（創用 CC 姓名標示－禁止改作 3.0 臺灣） | 主資料，原文照錄 |
 | 教育部辭典舊版的「對應華語」（ChhoeTaigi 整理） | CC BY-ND 3.0 TW | 用華語找台語 |
 | 教育部學科術語臺灣台語對譯 | [教育部網站資料開放宣告](https://stti.moe.edu.tw/website-information-opening-announcement/?lang=sutgi)（可重製、改作，須註明出處） | 辭典沒收的學科術語怎麼說，標示「教育部學科術語對譯，不是辭典詞目」 |
-| [公視台語台「台語新詞辭庫」](https://taigiwords.taigitv.org.tw/zh_tw/dic)（[Kemdict](https://github.com/kemdict/kemdict-data-pts-taigitv) 整理） | CC BY 4.0 | 教育部沒收的新詞，標示「非教育部用字」 |
-| [台灣地名台語讀音](https://github.com/moztw/cc0-sentences)（Supaplextw 整理自 Wikidata） | CC0 1.0 | 教育部沒收的地名，標示「非教育部用字」 |
-| iTaigi 華台對照典 | CC0 1.0 | 教育部沒收的詞，標示「非教育部用字」 |
-| 台華線頂對照典 | CC BY-SA 4.0 | 教育部沒收的詞，標示「非教育部用字」 |
+| [公視台語台「台語新詞辭庫」](https://taigiwords.taigitv.org.tw/zh_tw/dic)（[Kemdict](https://github.com/kemdict/kemdict-data-pts-taigitv) 整理） | CC BY 4.0 | 教育部沒收的新詞 |
+| [台灣地名台語讀音](https://github.com/moztw/cc0-sentences)（Supaplextw 整理自 Wikidata） | CC0 1.0 | 教育部沒收的地名 |
+| iTaigi 華台對照典 | CC0 1.0 | 教育部沒收的詞，漢字照教育部的正字顯示 |
+| 台華線頂對照典 | CC BY-SA 4.0 | 教育部沒收的詞，漢字照教育部的正字顯示 |
 | 本專案的俗寫對照表（`data/variants/`） | CC BY-SA 4.0 | 找出借音字 |
 
 程式碼與文件採 [MIT 授權](LICENSE)，不適用於上表的資料。採「非商業性」授權的辭典（台日大辭典等）不納入。授權聲明見 [NOTICE](NOTICE)，完整說明見 [docs/02-data.md](docs/02-data.md)。

@@ -93,6 +93,6 @@ export function formatFooter(meta: EntryMeta, entries: readonly EntryBrief[]): s
   if (entries.some((e) => e.id === null && e.is_moe)) {
     lines.push('學科術語的對譯出自教育部，但不是辭典的詞目，引用時請寫明各筆標示的出處。');
   }
-  if (entries.some((e) => !e.is_moe)) lines.push('擴充詞庫的內容不屬於教育部，請依各筆標示的授權使用。');
+  if (entries.some((e) => !e.is_moe)) lines.push('其他辭典的內容請依各筆標示的授權使用。');
   return lines.join('\n');
 }

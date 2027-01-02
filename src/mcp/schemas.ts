@@ -29,16 +29,16 @@ const readingSchema = z.object({
 });
 
 export const entryBriefSchema = z.object({
-  id: z.number().int().nullable().describe('教育部官方的詞目編號；擴充詞庫的詞沒有編號，為 null'),
+  id: z.number().int().nullable().describe('教育部官方的詞目編號；其他辭典的詞沒有編號，為 null'),
   han: z.string().describe('詞目漢字'),
   is_substitute: z.boolean().describe('官方是否標為替代字'),
   tl: z.string().describe('第一個主音讀；官方沒有給讀音時為空字串'),
   readings: z.array(readingSchema),
-  type: z.string().describe('詞目類型；擴充詞庫的詞會寫明「非教育部用字」'),
+  type: z.string().describe('詞目類型；其他辭典收的詞，用字已經照教育部的正字，原書寫法不同的會註明'),
   categories: z.array(z.string()),
   gloss: z.string().nullable().describe('第一條釋義的原文，超過 60 字截斷'),
   mandarin: z.array(z.string()).describe('對應華語'),
-  is_moe: z.boolean().describe('是否為教育部用字。false 表示來自其他詞庫，不是推薦用字'),
+  is_moe: z.boolean().describe('是否出自教育部。false 是其他台語辭典收的詞，一樣可以用'),
   source: sourceSchema,
 });
 

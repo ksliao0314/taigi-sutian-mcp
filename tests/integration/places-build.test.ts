@@ -79,7 +79,7 @@ describe('來源檔讀進來', () => {
     });
   });
 
-  test('標示為非教育部用字', () => {
+  test('標示為教育部以外的來源', () => {
     expect(db.prepare("SELECT * FROM source WHERE id = 'places'").get()).toMatchObject({
       name: '台灣地名台語讀音（Supaplextw 整理自 Wikidata）',
       license: 'CC0 1.0',

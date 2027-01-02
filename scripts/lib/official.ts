@@ -81,7 +81,7 @@ export function officialReadings(
   const wanted = new Set(
     entries
       .filter((e) => !isMoe(e) && e.moeEntryId === null)
-      .map((e) => searchKey(e.han))
+      .map((e) => searchKey(e.spelling?.han ?? e.han))
       .filter((key) => [...key].length >= 2 && [...key].length <= MAX_SYLLABLES),
   );
   for (const { hanKey } of moe.entries.values()) wanted.delete(hanKey);
