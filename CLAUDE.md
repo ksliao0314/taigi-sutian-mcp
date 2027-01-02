@@ -38,7 +38,7 @@ python3 reference/eval.py           # 以音找字評測（約 1 到 2 分鐘）
 python3 reference/make_golden.py    # 對照表有異動時，重新產生以音找字題庫
 ```
 
-正式程式（Node 22.18 以上，直接執行 TypeScript，不需編譯）：
+正式程式（Node 22.19 以上，直接執行 TypeScript，不需編譯）：
 
 ```bash
 npm run data:build                  # 來源檔 → build/taigi.sqlite 與 build/report.json

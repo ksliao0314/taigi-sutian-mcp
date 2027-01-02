@@ -231,6 +231,17 @@ describe('用華語找台語', () => {
     expect(found.slice(0, 3)).toEqual(['便所', '佗位', '咧']);
   });
 
+  test.each([
+    ['水太燙', ['水', '傷', '燙']],
+    ['這個太貴了', ['這', '傷', '貴']],
+    ['他最高', ['伊', '上', '懸']],
+  ])('全是單字的短句也拆開來找：%s', async (query, expected) => {
+    const { data } = await search(query, { scope: 'mandarin', limit: 20 });
+    const found = data.results.map((r: Result) => r.han.replace(/【.】/, ''));
+    expect(found).toEqual(expect.arrayContaining(expected));
+    expect(data.meta.notice).toContain('改用');
+  });
+
   test('一整句長的也拆開來找', async () => {
     const { data } = await search('明天早上八點要去學校，記得帶便當', { scope: 'mandarin' });
     const found = data.results.map((r: Result) => r.han);

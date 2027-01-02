@@ -10,7 +10,7 @@
 | 契約測試 | 每個工具的回傳符合輸出結構、都有出處、都有 `meta` | `tests/integration/` | 每次提交 |
 | 整合測試 | 透過 MCP 協定實際呼叫工具。同一批測試跑兩次：記憶體內傳輸，以及本機的 Workers 執行環境加模擬的 D1（`npm run test:worker`） | `tests/integration/` | 每次提交 |
 | 雲端版測試 | HTTP 行為、登入流程（Google 是假的，其餘都是真的）、帳號用量與上限、各種濫用（灌登入頁、換位址、灌憑證、很多帳號）、刪除資料、紀錄裡沒有使用者內容、打包大小、匯入檔 | `tests/worker/` | 每次提交 |
-| AI 實測 | 沒看過這個專案的 AI 接上正式服務，回答 32 則固定的問題：會不會主動查辭典、最後寫的對不對 | `tests/ai/`、`scripts/grade-ai.ts`、`scripts/test-ai.ts` | 每次發版之後（第 6 節） |
+| AI 實測 | 沒看過這個專案的 AI 接上正式服務，回答 42 則固定的問題：會不會主動查辭典、最後寫的對不對 | `tests/ai/`、`scripts/grade-ai.ts`、`scripts/test-ai.ts` | 每次發版之後（第 6 節） |
 
 題庫測試必須用**真實的教育部資料**（版本庫內的官方檔快照），不要用手寫的假資料代替。持續整合要快取以 `fetch-sources.sh` 下載的其他來源檔。
 
@@ -31,7 +31,7 @@
 | `tests/golden/sound_match.hints.jsonl` | 138 | 人工編寫，每題一個華語意思，用來量測 `hint` 的效果 | `{ q, hint }` |
 | `tests/golden/check_text.jsonl` | 45 | 人工編寫 | `{ id, mode, format?, text, expect: [{ found, suggest, confidence?, count?, cue?, line? }], needs?, note? }` |
 
-- 前四個檔是產生出來的：對照表有異動時執行 `python3 reference/make_golden.py` 重新產生，並重新量 `more` 那一組的基線。對照表加新的列會讓題目變難或變簡單，混在一起就看不出比對本身有沒有退步，所以原題庫固定不動。
+- 前六個檔是產生出來的：對照表有異動時執行 `python3 reference/make_golden.py` 重新產生，並重新量 `more` 那一組的基線。對照表加新的列會讓題目變難或變簡單，混在一起就看不出比對本身有沒有退步，所以原題庫固定不動。
 - `check_text.jsonl` 的判定規則：回報的筆數必須等於 `expect` 的筆數（`min_confidence` 用該模式的預設值）；每筆的 `found`、建議寫法、以及有列出的 `confidence`、`count`、`cue`、`line` 都要相符。`expect` 為空陣列表示不得有任何回報。`needs` 是 `segment` 的 5 題要靠華語斷詞才會通過；參考實作沒有斷詞，`reference/check.py` 會跳過。
 
 ## 3. 合格門檻

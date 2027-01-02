@@ -30,7 +30,7 @@
 
 ## 修改程式
 
-先讀 [CLAUDE.md](CLAUDE.md) 的「不可違反的規則」，再看 [docs/](docs/) 的規格。環境設定見 [README](README.md#開發)。
+先讀 [CLAUDE.md](CLAUDE.md) 的「不可違反的規則」，再看 [docs/](docs/) 的規格。環境設定見 [README](README.md#在自己的電腦上使用)。
 
 送出之前：
 
@@ -44,6 +44,20 @@ npm run typecheck
 
 ```bash
 npm test
+```
+
+改了對照表（`seed.csv`、`singles.csv`）時，還要執行這三個，第二個產生的題庫檔一起送出：
+
+```bash
+python3 reference/validate_seed.py
+```
+
+```bash
+python3 reference/make_golden.py
+```
+
+```bash
+python3 reference/check.py
 ```
 
 - [docs/08-testing.md](docs/08-testing.md) 的門檻不能退步。不可以為了通過測試而降低門檻、刪題或改答案。

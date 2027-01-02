@@ -182,7 +182,9 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
     ]);
     if (table_match && segmentation) sections.push('這個寫法由多個詞組成，各段如下。', ...chunks);
     if (candidates.length > 0) {
-      const label = segmentation ? '把整串當成一個詞的候選（信心低，僅供參考）：' : '候選，越前面越可能：';
+      const label = segmentation
+        ? '把整串當成一個詞的候選（沒有拆開的可靠，僅供參考）：'
+        : '候選，越前面越可能：';
       sections.push(label, ...candidates.map(formatCandidate));
     } else if (!table_match) sections.push('找不到發音相近的詞。');
     if (several) sections.push(several, ...chunks);

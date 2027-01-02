@@ -12,7 +12,7 @@ export const SERVER_INFO = { name: 'taigi-sutian', title: '台語正字查詢', 
 
 export const DEFAULT_ENTRY_URL = 'https://sutian.moe.edu.tw/zh-hant/su/{id}/';
 
-const INSTRUCTIONS = `本伺服器提供教育部《臺灣台語常用詞辭典》的查詢、台語用字核對與拼音轉寫。非官方服務。
+export const INSTRUCTIONS = `本伺服器提供教育部《臺灣台語常用詞辭典》的查詢、台語用字核對與拼音轉寫。非官方服務。
 寫台語漢字之前，先用這裡的工具查證，不要憑印象。
 - 知道詞怎麼寫或怎麼唸：taigi_lookup。
 - 只知道華語意思：taigi_search（scope=mandarin）。

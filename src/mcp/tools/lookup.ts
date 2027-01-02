@@ -336,7 +336,7 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
   description:
     '用漢字、拼音或詞目編號查教育部《臺灣台語常用詞辭典》的完整詞條：讀音（標明文讀、白讀）、詞性、釋義、例句、異用字、近反義詞、對應華語。' +
     '知道確切寫法或讀音時用這個；只知道大概的音請用 taigi_sound_match，只知道華語意思請用 taigi_search。拼音可用臺羅、白話字或數字調，不標調也能查。' +
-    '教育部沒有收的詞會改查擴充詞庫，並標明「非教育部用字」。引用釋義與例句時請照錄原文，並附上回傳的出處連結。',
+    '教育部辭典沒有收的詞，先查教育部學科術語的對譯，再查擴充詞庫，並標明「不是辭典詞目」「非教育部用字」。引用釋義與例句時請照錄原文，並附上回傳的出處連結。',
   input,
   output,
   async run({ query, detail, limit }, context) {

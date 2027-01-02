@@ -41,7 +41,7 @@ npx wrangler login --device --scopes account:read user:read zone:read workers_sc
 
    到後台該資料庫的 Settings 開啟 **Read Replication**（不另外收費）。沒有開的話，服務一樣正常，但離亞洲遠的使用者會比較慢。
 
-3. 匯入資料（約 63 MB，寫入約 181 萬列；付費方案每月含 5,000 萬列）。匯入期間資料庫可能無法查詢。
+3. 匯入資料（約 65 MB，寫入約 189 萬列；付費方案每月含 5,000 萬列）。匯入期間資料庫可能無法查詢。
 
    ```bash
    npx wrangler d1 execute DB --remote --file build/d1.sql

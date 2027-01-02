@@ -18,6 +18,14 @@ test('去掉程度副詞：問句不拆，「好不好」不是「不好」', ()
   expect(simpler('真假')).not.toContain('假');
 });
 
+test('全是單字的不拆，除非有「這」「太」這種字、每個字都查得到，那是一句話', () => {
+  const known = new Set(['這', '個', '太', '貴', '水', '燙', '趴', '走', '我', '甲']);
+  expect(split('水太燙', known)).toEqual(['水', '太', '燙']);
+  expect(split('這個太貴了', known)).toEqual(['這', '個', '太', '貴']);
+  expect(split('趴趴走', known)).toEqual([]);
+  expect(split('我甲意', known)).toEqual([]);
+});
+
 test('拆開來找：拼音與英文整串算一段，不拆成字母', () => {
   expect(pieces('guá m̄ tsai')).toEqual([]);
   expect(split('guá m̄ tsai', new Set(['uá', 'tsa', 'm̄']))).toEqual([]);
