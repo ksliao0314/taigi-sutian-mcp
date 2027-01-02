@@ -17,7 +17,11 @@ AI 寫台語時，常把字寫成聲音相近的借音字，因為它沒有可�
 
 ## 開始使用
 
-這是一個 MCP 伺服器。MCP 是讓 AI 工具接上外部資料的共通標準，Claude、ChatGPT 等工具都支援。不必安裝，只要在 AI 工具裡新增一個自訂連接器，貼上這個網址，再用 Google 帳號登入：
+這是一個 MCP 伺服器。MCP 是讓 AI 工具接上外部資料的共通標準，Claude、ChatGPT 等工具都支援。
+
+**用 Claude**：打開[目錄裡的台語辭典](https://claude.ai/directory/connectors/taigi-dictionary)，按「Connect to Claude」，再用 Google 帳號登入。
+
+**用其他 AI 工具**：新增一個 MCP 伺服器，貼上這個網址，再用 Google 帳號登入：
 
 ```
 https://taigi.taiwandreamer.com.tw/mcp
