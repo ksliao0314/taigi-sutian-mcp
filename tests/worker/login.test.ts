@@ -1,4 +1,5 @@
 /** 登入：AI 工具要求連線、同意、Google、換到憑證，以及各種不該放行的情況。Google 是假的，其餘都是真的流程。 */
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { createTestHarness } from 'wrangler';
 import type { D1Database } from '../../src/store/d1.ts';
@@ -174,6 +175,60 @@ test('按取消，或在 Google 取消，都會告訴 AI 工具沒有登入', as
   const back = await browser.open(`/auth/google/callback?error=access_denied&state=${state}`);
   expect(back.headers.get('Location')).toContain(`${REDIRECT}?`);
   expect(errorOf(back).get('error')).toBe('access_denied');
+});
+
+test('Google 暫時不能用時，不說成使用者拒絕', async () => {
+  const browser = new Browser(send);
+  const state = errorOf(await decide(browser, 'approve')).get('state');
+  const back = await browser.open(`/auth/google/callback?error=server_error&state=${state}`);
+  expect(errorOf(back).get('error')).toBe('temporarily_unavailable');
+});
+
+test('送出表單卻沒有按鈕的值：不當成取消，同一頁再按一次仍然有效', async () => {
+  const browser = new Browser(send);
+  const path = tool.loginPath();
+  const handle = await handleOf(await browser.open(path));
+  const unclear = await browser.submit(path, { handle });
+  expect([unclear.status, await unclear.text()]).toEqual([
+    400,
+    expect.stringContaining('沒有收到你按的是哪一個按鈕'),
+  ]);
+  expect((await browser.submit(path, { handle, decision: 'approve' })).status).toBe(302);
+});
+
+test('瀏覽器沒有列出中文時，同意頁與 Google 都用英文', async () => {
+  const browser = new Browser(send);
+  const path = tool.loginPath();
+  const open = (languages: string) => browser.open(path, { headers: { 'Accept-Language': languages } });
+  expect(await (await open('en-US,en;q=0.9,zh-TW;q=0.8')).text()).toContain('用 Google 登入');
+  expect(await (await open('ja')).text()).toContain('Sign in with Google');
+  const english = await open('en-US,en;q=0.9');
+  const html = await english.clone().text();
+  expect(html).toContain('<html lang="en">');
+  expect(html).toContain('Let “測試工具” use Taigi Dictionary?');
+  expect(html).toContain('href="/privacy-en"');
+  const toGoogle = await browser.open(path, {
+    method: 'POST',
+    body: new URLSearchParams({ handle: await handleOf(english), decision: 'approve' }),
+    headers: { 'Accept-Language': 'en-US,en;q=0.9', Origin: ORIGIN },
+  });
+  expect(errorOf(toGoogle).get('hl')).toBe('en');
+});
+
+test('頁面只放行擋下連按兩次的那一段指令碼', async () => {
+  const response = await new Browser(send).open(tool.loginPath());
+  const [, script = ''] = /<script>(.*?)<\/script>/s.exec(await response.clone().text()) ?? [];
+  const hash = createHash('sha256').update(script).digest('base64');
+  expect(script).toContain('preventDefault');
+  expect(response.headers.get('Content-Security-Policy')).toContain(`script-src 'sha256-${hash}';`);
+});
+
+test('每一種回應都要求加密連線，也不讓瀏覽器猜檔案類型', async () => {
+  for (const path of ['/healthz', '/nothing-here', '/authorize', '/account', '/', '/mcp', '/oauth/token']) {
+    const response = await send(path, path === '/mcp' ? { method: 'POST' } : undefined);
+    expect(response.headers.get('X-Content-Type-Options'), path).toBe('nosniff');
+    expect(response.headers.get('Strict-Transport-Security'), path).toBe('max-age=31536000');
+  }
 });
 
 test('同意頁與登入結果只能在同一個瀏覽器用一次', async () => {

@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, inject, test } from 'vitest';
+import type { LexiconFile } from '../../src/core/lexicon.ts';
 import { halfWidth, hanKey, searchKey, searchText } from '../../src/core/text.ts';
 import { keyTonal } from '../../src/core/tl.ts';
 import type { EntryDoc } from '../../src/store/types.ts';
@@ -76,16 +77,20 @@ describe('查詢', () => {
     expect(words).toContain('歹勢');
   });
 
-  test('照辭典例句調整過順序的華語詞：和資料庫（用華語找台語）的順序相同', () => {
+  test('這裡排不出順序的華語詞：和資料庫（用華語找台語）的順序相同', () => {
     const { usage } = readBuilt('lexicon.json') as { usage: [string, number[]][] };
-    expect(usage.length).toBeGreaterThan(700);
+    expect(usage.length).toBeGreaterThan(1200);
     const ordered = db.prepare(
-      "SELECT entry_id FROM mandarin_term WHERE term_key = ? AND kind IN ('gloss', 'usage', 'char') ORDER BY seq",
+      "SELECT entry_id FROM mandarin_term WHERE term_key = ? AND kind IN ('gloss', 'common', 'usage', 'char') ORDER BY seq",
     );
+    const defined = db.prepare("SELECT entry_id FROM mandarin_term WHERE term_key = ? AND kind = 'def'");
     const different = usage.filter(([term, entryIds]) => {
       const wanted = ordered.all(term).map((row) => Number(row.entry_id));
       const got = ids(lexicon.byMandarin(term));
-      return got.join() !== wanted.join() || got.join() !== entryIds.join();
+      if (got.join() !== entryIds.join()) return true;
+      // 只有釋義這樣寫的，例句也這樣說的才列，順序看例句
+      const known = new Set(defined.all(term).map((row) => Number(row.entry_id)));
+      return wanted.length > 0 ? got.join() !== wanted.join() : !got.every((id) => known.has(id));
     });
     expect(different.map(([term]) => term)).toEqual([]);
     // 對應華語是「房子」的有房屋、厝；例句幾乎都用厝
@@ -118,4 +123,25 @@ test('查詢鍵：只有一般漢字的走捷徑，結果和完整的步驟相�
   const fold = (text: string) => halfWidth(text).replaceAll('台', '臺');
   expect(texts.filter((t) => searchKey(t) !== hanKey(fold(t)))).toEqual([]);
   expect(texts.filter((t) => searchText(t) !== fold(t.normalize('NFC')).toLowerCase())).toEqual([]);
+});
+
+test('詞條照編號由小到大排，每個編號都找得到自己的位置；沒有的編號找不到', () => {
+  const ids = Array.from({ length: lexicon.size }, (_, owner) => lexicon.entry(owner).id);
+  expect(ids.every((id, i) => i === 0 || id > (ids[i - 1] ?? 0))).toBe(true);
+  expect(ids.every((id, owner) => lexicon.indexOf(id) === owner)).toBe(true);
+  const known = new Set(ids);
+  const missing = [0, -1, (ids.at(-1) ?? 0) + 1, ...ids.map((id) => id + 1).filter((id) => !known.has(id))];
+  expect(missing.every((id) => lexicon.indexOf(id) === undefined)).toBe(true);
+});
+
+test('前後字的每一行都查得到；沒有的詞是 null', () => {
+  const lines = readBuilt<LexiconFile>('lexicon.json').singles.around.split('\n');
+  expect(lines.length).toBeGreaterThan(10_000);
+  const wrong = lines.filter((line) => {
+    const [word = '', times, before, after] = line.split('\t');
+    const found = lexicon.singles.around(word);
+    return !found || found.times !== Number(times) || found.before !== before || found.after !== after;
+  });
+  expect(wrong).toEqual([]);
+  for (const word of ['', '\u0000', '沒有這個詞', '\uffff']) expect(lexicon.singles.around(word)).toBeNull();
 });

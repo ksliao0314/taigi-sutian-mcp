@@ -41,7 +41,7 @@ npx wrangler login --device --scopes account:read user:read zone:read workers_sc
 
    到後台該資料庫的 Settings 開啟 **Read Replication**（不另外收費）。沒有開的話，服務一樣正常，但離亞洲遠的使用者會比較慢。
 
-3. 匯入資料（約 63 MB，寫入約 181 萬列；付費方案每月含 5,000 萬列）。匯入期間資料庫可能無法查詢。
+3. 匯入資料（約 65 MB，寫入約 189 萬列；付費方案每月含 5,000 萬列）。匯入期間資料庫可能無法查詢。
 
    ```bash
    npx wrangler d1 execute DB --remote --file build/d1.sql
@@ -289,7 +289,7 @@ npm run stats -- 1   # 最近 1 天
 
 ## 看匿名次數
 
-次數存在 Workers Analytics Engine 的 `taigi_sutian_counts`，保留三個月。登入的結果是 `login`，第二欄是 `ok`、`declined`（使用者取消）、`google`（Google 沒有確認）、`too_many`（這個帳號登入太多次）等。每個執行個體每分鐘最多記 200 筆，被灌量時的數字會偏低。工具的第五欄是花的時間（毫秒）的區間，從 0.3.0 開始記，之前的是空的；看得出哪個工具慢，平台的統計分不出工具。`npm run stats` 的第三張表就是這些次數。要自己下條件時，用一個只有「Account Analytics：Read」權限的 API 權杖：
+次數存在 Workers Analytics Engine 的 `taigi_sutian_counts`，保留三個月。登入的結果是 `login`，第二欄是 `ok`、`cancelled`（在同意頁按取消）、`declined`（在 Google 按取消）、`undecided`（送出時沒有按鈕的值）、`google`（Google 沒有確認，或 Google 那邊出錯）、`too_many`（這個帳號登入太多次）等。0.3.5 以前，前三種和 Google 出錯全都記成 `declined`，也包含沒有驗證過的請求，所以舊的數字看不出有多少人真的取消。每個執行個體每分鐘最多記 200 筆，被灌量時的數字會偏低。工具的第五欄是花的時間（毫秒）的區間，從 0.3.0 開始記，之前的是空的；看得出哪個工具慢，平台的統計分不出工具。`npm run stats` 的第三張表就是這些次數。要自己下條件時，用一個只有「Account Analytics：Read」權限的 API 權杖：
 
 ```bash
 curl "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/analytics_engine/sql" -H "Authorization: Bearer $API_TOKEN" -d "SELECT blob1 AS tool, blob2 AS outcome, blob3 AS error, blob4 AS size, blob5 AS time, SUM(_sample_interval) AS calls FROM taigi_sutian_counts WHERE timestamp > NOW() - INTERVAL '30' DAY GROUP BY tool, outcome, error, size, time ORDER BY calls DESC"

@@ -121,7 +121,10 @@ export function parseSyllable(raw: string, { acceptPoj }: ParseOptions, neutral 
     if (vowel === undefined) continue;
     const coda = syllabic ? (syllabic[2] ?? '') : (plain?.[3] ?? '');
     const nasal = plain?.[2] !== undefined;
-    return { initial, vowel, nasal, coda, tone: tone ?? (/^[ptkh]$/.test(coda) ? 4 : 1), neutral };
+    const stopped = /^[ptkh]$/.test(coda);
+    // 第 4 調只有入聲才有：「A4 紙」的 A4 不是拼音，轉寫時不能把 4 去掉
+    if (tone === 4 && !stopped) return null;
+    return { initial, vowel, nasal, coda, tone: tone ?? (stopped ? 4 : 1), neutral };
   }
   return null;
 }

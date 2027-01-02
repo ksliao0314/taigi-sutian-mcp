@@ -203,7 +203,11 @@ test('帳號頁：看得到用量，沒有登入就看不到', async () => {
   const { browser, html } = await openAccount('viewer');
   expect(html).toContain('今天用了 1 點，每天的上限是 5,000 點。');
   expect(html).toContain(code);
-  expect(html).toContain(`<tr><td>${taiwanDay()}</td><td>1</td><td>1</td><td>0</td></tr>`);
+  // 次數、點數、超過上限、登入與換發憑證（登入一次、換到憑證一次）
+  expect(html).toContain(`<tr><td>${taiwanDay().slice(5)}</td><td>1</td><td>1</td><td>0</td><td>2</td></tr>`);
+  expect(html).toContain(`第一次登入是 ${taiwanDay()}，最近一次使用是 ${taiwanDay()}。`);
+  const english = await browser.open('/account', { headers: { 'Accept-Language': 'en-US' } });
+  expect(await english.text()).toContain('You have used 1 points today. The daily limit is 5,000 points.');
 
   await browser.submit('/account', { action: 'sign-out' });
   expect(await (await browser.open('/account')).text()).not.toContain(code);

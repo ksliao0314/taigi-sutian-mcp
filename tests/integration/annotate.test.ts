@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
 import { loadMoe } from '../../scripts/adapters/moe.ts';
 import type { ExampleRow, MoeData } from '../../scripts/adapters/types.ts';
-import { nearbyReadings, usualReadings } from '../../scripts/lib/lexicon.ts';
+import { apartWords, nearbyReadings, usualReadings } from '../../scripts/lib/lexicon.ts';
 import { annotateHan } from '../../src/core/annotate.ts';
 import { Lexicon, type LexiconFile } from '../../src/core/lexicon.ts';
 import { keyTonal, parseWord } from '../../src/core/tl.ts';
@@ -19,13 +19,15 @@ type Any = any;
 
 describe('與辭典例句的標音比對', () => {
   let moe: MoeData;
-  let lexiconWith: (learned: Pick<LexiconFile, 'usual' | 'nearby'>) => Lexicon;
+  let lexiconWith: (learned: Pick<LexiconFile, 'usual' | 'nearby' | 'apart'>) => Lexicon;
+  let learnApart: (examples: readonly ExampleRow[]) => string[];
   beforeAll(() => {
     moe = loadMoe(readFileSync('data/sources/moe-official/kautian.ods'));
     const read = (name: string) => JSON.parse(readFileSync(join(dirname(inject('database')), name), 'utf8'));
     const file = read('lexicon.json') as LexiconFile;
     const pinyin = read('hanzi-pinyin.json');
     lexiconWith = (learned) => new Lexicon({ ...file, ...learned }, pinyin);
+    learnApart = (examples) => apartWords({ ...file, usual: [], nearby: [], apart: [] }, pinyin, examples);
   }, 60_000);
 
   const syllables = (tl: string) =>
@@ -49,7 +51,13 @@ describe('與辭典例句的標音比對', () => {
   }
 
   test('抽查 20 句 ≥ 85%；全部例句 ≥ 93%', () => {
-    const lexicon = lexiconWith({ usual: usualReadings(moe), nearby: nearbyReadings(moe) });
+    const apart = learnApart(moe.examples);
+    const known = new Set(apart);
+    const lexicon = lexiconWith({
+      usual: usualReadings(moe, moe.examples, known),
+      nearby: nearbyReadings(moe, moe.examples, known),
+      apart,
+    });
     const step = Math.floor(moe.examples.length / 20);
     const sample = Array.from({ length: 20 }, (_, i) => moe.examples[i * step]).filter(
       (e) => e !== undefined,
@@ -64,9 +72,10 @@ describe('與辭典例句的標音比對', () => {
   test('只用一半例句統計，拿另一半驗證：常用讀音比第一個讀音好，再看前後的字又更好', () => {
     const half = (odd: number) => moe.examples.filter((_, i) => i % 2 === odd);
     const usual = usualReadings(moe, half(0));
-    const first = score(lexiconWith({ usual: [], nearby: [] }), half(1));
-    const heldOut = score(lexiconWith({ usual, nearby: [] }), half(1));
-    const beside = score(lexiconWith({ usual, nearby: nearbyReadings(moe, half(0)) }), half(1));
+    const nearby = nearbyReadings(moe, half(0));
+    const first = score(lexiconWith({ usual: [], nearby: [], apart: [] }), half(1));
+    const heldOut = score(lexiconWith({ usual, nearby: [], apart: [] }), half(1));
+    const beside = score(lexiconWith({ usual, nearby, apart: [] }), half(1));
     const percent = (n: number) => `${(n * 100).toFixed(1)}%`;
     console.info(
       `取第一個讀音 ${percent(first)}，取常用讀音 ${percent(heldOut)}，再看前後的字 ${percent(beside)}`,
@@ -75,6 +84,20 @@ describe('與辭典例句的標音比對', () => {
     expect(heldOut - first).toBeGreaterThan(0.05);
     // 錯的音節至少少十分之一
     expect(1 - beside).toBeLessThan((1 - heldOut) * 0.9);
+
+    // 例句多半不唸成那個詞的，拆開來看：另一半例句也更準
+    const apart = learnApart(half(0));
+    const known = new Set(apart);
+    const split = score(
+      lexiconWith({
+        usual: usualReadings(moe, half(0), known),
+        nearby: nearbyReadings(moe, half(0), known),
+        apart,
+      }),
+      half(1),
+    );
+    console.info(`再把 ${apart.length} 個多半不唸成那樣的詞目拆開 ${percent(split)}`);
+    expect(split).toBeGreaterThan(beside);
   });
 });
 
@@ -184,6 +207,33 @@ describe('taigi_convert 的 annotate_han', () => {
     expect(await read('三四个')).toBe('sann sì ê');
     expect(await read('五四三')).toBe('gōo-sì-sann');
     expect(await read('一个人')).toBe('tsi̍t ê lâng');
+  });
+
+  test('「一」在數字的尾數、月份唸 it，算幾個的唸 tsi̍t', async () => {
+    const read = async (text: string) => (await annotate(text)).data.words.map((w: Any) => w.tl).join(' ');
+    expect(await read('十一點')).toBe('tsa̍p it tiám');
+    expect(await read('二十一')).toBe('jī tsa̍p it');
+    expect(await read('千一')).toBe('tshian it');
+    expect(await read('一百一十')).toBe('tsi̍t pah it tsa̍p');
+    expect(await read('一月真寒')).toBe('it gue̍h tsin kuânn');
+    expect(await read('一月日')).toBe('tsi̍t gue̍h-ji̍t');
+    expect(await read('一百')).toBe('tsi̍t pah');
+  });
+
+  test('少見的詞目不蓋過常用的唸法；只問那個詞時照那個詞', async () => {
+    const read = async (text: string) => (await annotate(text)).data.words.map((w: Any) => w.tl).join(' ');
+    // 「有通」ū-thong 是一個詞（行得通），例句的「有通食」都唸 thang
+    expect(await read('我有通食')).toBe('guá ū thang tsia̍h');
+    expect(await read('有通')).toBe('ū-thong');
+    // 附錄的車站、節氣
+    expect(await read('考試得十分')).toBe('khó-tshì tit tsa̍p hun');
+    expect(await read('落大雪')).toBe('lo̍h tuā seh');
+  });
+
+  test('同音的另一條註記不同時列出來：「恨」hūn 有文讀和白讀', async () => {
+    const { data } = await annotate('恨');
+    const [word] = data.words;
+    expect([word, ...word.homographs].map((w: Any) => `${w.tl}${w.register}`)).toEqual(['hūn文', 'hūn白']);
   });
 
   test('逐字唸的數字：其他讀音仍然列出，文白註記與連結照舊', async () => {

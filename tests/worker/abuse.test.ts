@@ -135,14 +135,15 @@ test('同一個來源不能一直開登入頁或登記工具；別的來源照�
   expect((await signIn(stranger, 'neighbour')).access_token).toBeTruthy();
 });
 
-test('換 IPv6 位址不能重新計數', async () => {
+test('換 IPv6 位址，或在同一個客戶的範圍（/48）裡換一段，都不能重新計數', async () => {
   const tool = await Tool.register(send);
   let host = 1;
-  const opened = await flood(100, () =>
-    from(`2001:db8:1:2::${(host++).toString(16)}`)(tool.loginPath(), PAGE),
-  );
+  const opened = await flood(100, () => {
+    const n = (host++).toString(16);
+    return from(`2001:db8:1:${n}::${n}`)(tool.loginPath(), PAGE);
+  });
   expect(times(opened, 429)).toBeGreaterThanOrEqual(40);
-  expect((await from('2001:db8:1:3::1')(tool.loginPath(), PAGE)).status).toBe(200);
+  expect((await from('2001:db8:2:1::1')(tool.loginPath(), PAGE)).status).toBe(200);
 });
 
 test('登記工具時不能塞大量資料；沒有人用它登入的，一天後清除', async () => {
@@ -198,6 +199,10 @@ test('登入相關的網址不收大表單、很多欄位與過長的網址，�
   }
   const few = formOf(60);
   expect((await send('/oauth/token', { method: 'POST', body: few })).status).toBe(413);
+  // 標頭的大小寫不同也一樣
+  const shouted = { 'Content-Type': 'APPLICATION/X-WWW-FORM-URLENCODED' };
+  const loud = { method: 'POST', body: few.toString(), headers: shouted };
+  expect((await send('/oauth/token', loud)).status).toBe(413);
   expect(performance.now() - began).toBeLessThan(3_000);
 
   const tool = await Tool.register(send);
@@ -301,8 +306,9 @@ test('送來的不是 JSON 或不是 MCP 的訊息：回 400，不當成伺服�
 });
 
 test('一個帳號不能無限次換發憑證；已經拿到的憑證照常可用', async () => {
-  const tool = await Tool.register(send);
-  const { access_token, refresh_token } = await signIn(send, 'renewer', tool);
+  const own = from('203.0.113.62');
+  const tool = await Tool.register(own);
+  const { access_token, refresh_token } = await signIn(own, 'renewer', tool);
   const code = access_token.split(':')[0] ?? '';
   const renew = (token: string) => tool.token({ grant_type: 'refresh_token', refresh_token: token });
   const setLogins = (n: number) =>
@@ -352,6 +358,24 @@ test('一直送無效的憑證會被擋；同一個來源裡正常的人照常�
   expect(statuses).toContain(429);
   expect((await mcp(access_token, 'tools/list', {}, shared)).status).toBe(200);
   expect((await mcp(access_token, 'tools/list', {}, from('203.0.113.51'))).status).toBe(200);
+});
+
+test('一直拿亂編的憑證來換發或註銷會被擋；同一個來源裡查詢照常，別的來源照常換發', async () => {
+  const own = from('203.0.113.62');
+  const tool = await Tool.register(own);
+  const { access_token, refresh_token } = await signIn(own, 'steady-tool', tool);
+  for (const [address, fields] of [
+    ['203.0.113.60', { grant_type: 'refresh_token', refresh_token: 'a:b:c' }],
+    ['203.0.113.61', { token: 'a:b:c' }],
+  ] as const) {
+    const attacker = from(address);
+    const body = new URLSearchParams({ client_id: tool.clientId, ...fields });
+    const statuses = await flood(250, () => attacker('/oauth/token', { method: 'POST', body }));
+    expect(statuses.slice(0, 50)).not.toContain(429);
+    expect(times(statuses, 429)).toBeGreaterThanOrEqual(50);
+    expect((await mcp(access_token, 'tools/list', {}, attacker)).status).toBe(200);
+  }
+  expect((await tool.token({ grant_type: 'refresh_token', refresh_token })).status).toBe(200);
 });
 
 test('整個服務用量特別大時，每個帳號的上限調低，一般人仍然能用', async () => {
@@ -408,6 +432,12 @@ test('登入資料庫不能用時：已經登入的人照常查詢，換發憑�
 test('很多來源一起灌登入：整個服務有上限，已經登入的人不受影響', async () => {
   const tool = await Tool.register(send);
   const { access_token, refresh_token } = await signIn(send, 'already-in', tool);
+  const forged = () => {
+    const browser = new Browser(send);
+    browser.cookies.set('__Host-taigi-login', 'account.x.y');
+    return browser.open('/auth/google/callback?state=account.x&code=y');
+  };
+  expect(await (await forged()).text()).toContain('Google 沒有確認你的身分');
   const minute = Math.floor(Date.now() / 60_000);
   const fill = 'INSERT INTO login_rate VALUES (?, ?) ON CONFLICT DO UPDATE SET count = excluded.count';
   // 測試可能跨過整分鐘，兩分鐘都填滿
@@ -418,6 +448,8 @@ test('很多來源一起灌登入：整個服務有上限，已經登入的人�
   expect(refused.status).toBe(429);
   expect(await refused.text()).toContain('現在登入的人太多，請等一分鐘再試。');
   expect(await sql('SELECT count(*) AS n FROM login_state')).toEqual(before);
+  // 帳號頁的登入也算在內：那個 Cookie 誰都能自己做，不算的話可以讓本服務一直連到 Google
+  expect(await (await forged()).text()).toContain('現在登入的人太多');
 
   // 登記工具另外計算
   expect((await Tool.register(send)).clientId).toBeTruthy();

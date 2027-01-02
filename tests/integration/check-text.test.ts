@@ -244,6 +244,18 @@ describe('呼叫端的用字表', () => {
     }
   });
 
+  test('同形的詞條不只一個時，讀音用例句最常用的', async () => {
+    const custom_terms = [
+      { from: '麥', to: '莫' },
+      { from: '郎', to: '人' },
+    ];
+    const { data } = await check({ text: '郎麥去', custom_terms });
+    const read = data.findings.map((f: { suggestions: { han: string; tl: string }[] }) =>
+      f.suggestions.map(({ han, tl }) => `${han} ${tl}`).join(),
+    );
+    expect(read.sort()).toEqual(['人 lâng', '莫 mài']);
+  });
+
   test('不留到下一次呼叫', async () => {
     await check({ text: '母湯', custom_terms: [{ from: '母湯', to: '母湯' }] });
     expect(brief((await check({ text: '母湯' })).data)).toEqual(['母湯→毋通 high']);
@@ -300,4 +312,56 @@ describe('上限', () => {
     const next = await check({ text, mode: 'taigi', offset: 40 });
     expect(data.findings.length + next.data.findings.length).toBe(data.stats.findings);
   });
+});
+
+describe('信心低的建議附上辭典釋義', () => {
+  const noteOf = async (text: string, found: string) => {
+    const reply = await call('taigi_check_text', { text, mode: 'taigi' });
+    const finding = reply.data.findings.find((f: { found: string }) => f.found === found);
+    return { ...reply, finding };
+  };
+
+  test('照錄原文，結構化資料與文字都有', async () => {
+    const { finding, text } = await noteOf('愛呷乎飽，穿乎燒', '乎');
+    expect(finding).toMatchObject({ confidence: 'low', suggestions: [{ han: '予' }] });
+    expect(finding.note).toContain('辭典釋義　予：給予。／被……。／任由。');
+    expect(finding.note).toContain('／動詞後綴。');
+    expect(text).toContain(finding.note);
+  });
+
+  test('每個建議各附各的', async () => {
+    const { finding } = await noteOf('伊甲我講', '甲');
+    expect(finding.note).toMatch(/共：給。用來加強語氣。.*　佮：和、及、與、跟。/);
+  });
+
+  test('放不下的那一條起不列，不會切在句子中間', async () => {
+    const { finding } = await noteOf('阿嬤共我講', '阿嬤');
+    for (const part of finding.note.split('辭典釋義　')[1].split('　')) {
+      expect(part).toMatch(/[。……]$/);
+    }
+  });
+
+  test('信心高的不附', async () => {
+    const { finding } = await noteOf('母湯按呢', '母湯');
+    expect(finding.confidence).toBe('high');
+    expect(finding.note ?? '').not.toContain('辭典釋義');
+  });
+});
+
+test('同一個詞辭典收了兩條的只建議一次', async () => {
+  const { data } = await check({ text: '伊去站台', mode: 'taigi' });
+  const found = data.findings.find((f: { found: string }) => f.found === '站台');
+  expect(found.suggestions.map((s: { tl: string }) => s.tl)).toEqual(['khiā-tâi']);
+});
+
+test('對照表的英文字母不分大小寫、全形半形', async () => {
+  const { data } = await check({ text: 'a賽，Ａ賽，A賽', mode: 'taigi' });
+  expect(brief(data).map((f: string) => f.replace(/→.*/, ''))).toEqual(['a賽', 'Ａ賽', 'A賽']);
+});
+
+test('建議只換了其中一個字時，讀音是整個建議的，釋義寫明是哪個字的', async () => {
+  const { data, text } = await call('taigi_check_text', { text: '伊是不是欲來', mode: 'taigi' });
+  expect(text).toContain('是不是 → 是毋是（sī m̄ sī）');
+  expect(data.findings[0].suggestions[0]).toMatchObject({ tl: 'sī m̄ sī', entries: [{ han: '毋' }] });
+  expect(data.findings[0].note).toContain('辭典釋義　毋：');
 });

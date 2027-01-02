@@ -2,7 +2,7 @@
  * 正字檢查：找出借音字與其他非教育部推薦的寫法，只提建議。
  * 規格：docs/05-tools.md 第 4 節。對照表掃描的行為與 reference/check.py 一致。
  */
-import type { BorrowedTarget } from './borrowed.ts';
+import { type BorrowedTarget, neighbour } from './borrowed.ts';
 import type { Lexicon, Variant, VariantType } from './lexicon.ts';
 import { LongestMatch } from './longest.ts';
 import type { Register } from './reading.ts';
@@ -10,7 +10,7 @@ import { WordBoundaries } from './segment.ts';
 import { SingleRuns } from './singles.ts';
 import type { Confidence } from './sound.ts';
 import { columnOf, type ParsedText, type TextLine } from './subtitle.ts';
-import { searchText, stripHanMarks } from './text.ts';
+import { searchKey, searchText, stripHanMarks } from './text.ts';
 
 export type Mode = 'scan' | 'taigi';
 export type Category = 'custom' | VariantType | 'han_variant' | 'mandarin_word' | 'sound_guess';
@@ -73,14 +73,17 @@ export const MAX_OCCURRENCES = 20;
 /** 前後文各取幾個字 */
 const CONTEXT = 15;
 /** 對照表以外的各層最多給幾個建議 */
-const MAX_SUGGESTIONS = 3;
+export const MAX_SUGGESTIONS = 3;
 const SOUND_MAX_CHARS = 4;
 const SOUND_MAX_DISTANCE = 0.35;
 const SOUND_MEDIUM = 0.15;
 /** 聲音比對較花時間，一次最多比對幾個不同的片段 */
 const MAX_SOUND_FRAGMENTS = 50;
+/** 連在一起的單字最多幾個一起看。正常的句子差得遠；整份三十萬字都不斷開的，一起看會用光記憶體 */
+const MAX_RUN = 1_000;
 const IS_HEADWORD = '這個寫法本身也是辭典詞目，請看那句的意思';
 const BORROWED_CHAR = '看前後的字，可能是下面這個字的借音或借義，請看那句的意思';
+const MANDARIN_WORD = '這是華語詞，建議是意思相當的台語詞';
 const BORROWED_WORD = '換掉借音或借義的字就是下面的詞，請看那句的意思';
 const OFFICIAL_VARIANT = '教育部收錄的異用字';
 const CROSSES_WORDS =
@@ -89,6 +92,13 @@ const CROSSES_WORDS =
 const HAN = /[\p{Script=Han}\p{Co}]/u;
 
 type Result = Omit<Finding, 'found' | 'count' | 'occurrences'>;
+
+/** 俗寫對照表的一種寫法在一行裡的位置 */
+interface VariantSpan {
+  from: number;
+  to: number;
+  row: Variant;
+}
 
 export function checkText(lexicon: Lexicon, { lines }: ParsedText, options: CheckOptions): CheckResult {
   const checker = new Checker(lexicon, options);
@@ -133,11 +143,12 @@ class Checker {
       return;
     }
     const { variant } = this.#lexicon.scan;
+    const folded = this.#keysOf(chars);
     // 先收不跨詞的：「講話唬爛」是「講話＋唬爛」，不是「話唬爛」。跨詞的不丟掉，另外以低信心列出。
     for (const crossing of [false, true]) {
       for (let i = 0; i < chars.length; ) {
         const length = variant.at(
-          chars,
+          folded,
           i,
           (end) => isSpelling(chars, custom, i, end) && this.#crossesWords(chars, i, end) === crossing,
         );
@@ -189,7 +200,9 @@ class Checker {
       const from = line.chars.slice(i, i + length).join('');
       const to = this.#custom.get(from) ?? from;
       if (to !== from) {
-        const parts = this.#suggest(this.#lexicon.byHan(to).slice(0, 1)).flatMap((s) => s.parts);
+        // 同形的詞條不只一個時，取例句最常用的讀音：「莫」是 mài，不是 bo̍k
+        const [usual] = this.#lexicon.readingsOf(searchKey(to));
+        const parts = usual ? [this.#part(usual.entryId, usual.tl)] : [];
         this.#report(line, i, length, {
           category: 'custom',
           confidence: 'high',
@@ -209,8 +222,10 @@ class Checker {
     const { borrowed } = this.#lexicon;
     const { headword, hanVariant, variant } = this.#lexicon.scan;
     const folded = this.#keysOf(chars);
-    const written = this.#corrected(folded, chars, custom);
-    const safeEnd = this.#safeSpans(chars, custom);
+    const variants = this.#variantsIn(chars, folded, custom);
+    const written = this.#corrected(folded, variants);
+    // 對照表裡可安全掃描的寫法：起點 → 終點
+    const safeEnd = new Map(variants.filter(({ row }) => row.scanSafe).map(({ from, to }) => [from, to]));
     // 詞目不可以把可安全掃描的俗寫從中間切斷：「阿母湯」是「阿＋母湯」
     const allowed = (from: number) => (end: number) => {
       for (let i = from + 1; i < end; i++) if ((safeEnd.get(i) ?? 0) > end) return false;
@@ -224,13 +239,14 @@ class Checker {
       run = { from: 0, known: [] };
     };
     const extend = (at: number, known: boolean) => {
+      if (run.known.length === MAX_RUN) flush();
       if (run.known.length === 0) run.from = at;
       run.known.push(known);
     };
     for (let i = 0; i < chars.length; ) {
       // 對照表有幾個英文字母開頭的寫法（A賽）
       const readable =
-        HAN.test(chars[i] ?? '') || borrowed.targets.has(chars[i] ?? '') || variant.at(chars, i) > 0;
+        HAN.test(chars[i] ?? '') || borrowed.targets.has(chars[i] ?? '') || variant.at(folded, i) > 0;
       if (!custom.free(i) || !readable) {
         flush();
         i++;
@@ -239,7 +255,7 @@ class Checker {
       const known = headword.at(folded, i, allowed(i));
       // 整句都是台語時，拆成兩個詞目就讀得通的不算俗寫：「袂凍霜」是「袂＋凍霜」，不是「袂凍＋霜」
       const spelling = variant.at(
-        chars,
+        folded,
         i,
         (end) => isSpelling(chars, custom, i, end) && !this.#splits(folded, i, end),
       );
@@ -258,16 +274,20 @@ class Checker {
       });
       if (word && word.length >= mandarin) {
         flush();
-        const meaning = word.length === mandarin ? this.#mandarin(folded, i, mandarin) : [];
+        const spelled = this.#suggest(this.#lexicon.byHan(word.han));
+        const meaning = (word.length === mandarin ? this.#mandarin(folded, i, mandarin) : []).filter(
+          ({ han }) => searchKey(han) !== searchKey(word.han),
+        );
+        // 換字之後雖然是詞目，例句卻多半用別的詞：「老闆」是「頭家」，不是「老板」
+        const rare =
+          word.length === mandarin &&
+          this.#lexicon.spokenFirst(folded.slice(i, i + mandarin).join('')) === false;
         this.#report(line, i, word.length, {
-          category: word.type,
+          category: rare ? 'mandarin_word' : word.type,
           confidence: 'low',
-          alsoMandarin: false,
-          suggestions: [
-            ...this.#suggest(this.#lexicon.byHan(word.han)),
-            ...meaning.filter(({ han }) => han !== word.han),
-          ].slice(0, MAX_SUGGESTIONS),
-          note: BORROWED_WORD,
+          alsoMandarin: rare,
+          suggestions: (rare ? [...meaning, ...spelled] : [...spelled, ...meaning]).slice(0, MAX_SUGGESTIONS),
+          note: rare ? MANDARIN_WORD : BORROWED_WORD,
         });
         i += word.length;
         continue;
@@ -306,6 +326,7 @@ class Checker {
       line.chars.slice(from, to),
       folded.slice(from, to),
       known,
+      [neighbour(written, from - 1), neighbour(written, to)],
     )) {
       borrowed.fill(null, start, end);
       rest.fill(false, start, end);
@@ -376,40 +397,36 @@ class Checker {
     return false;
   }
 
-  /** 換掉俗寫對照表裡字數相同的寫法之後的這一行，只給判斷前後的字用 */
-  #corrected(folded: readonly string[], chars: readonly string[], custom: Taken): readonly string[] {
-    const { borrowed } = this.#lexicon;
-    const written = [...folded];
+  /** 俗寫對照表的寫法在這一行的位置，由左到右，最長優先 */
+  #variantsIn(chars: readonly string[], folded: readonly string[], custom: Taken): VariantSpan[] {
+    const spans: VariantSpan[] = [];
     for (let i = 0; i < chars.length; ) {
-      const length = this.#lexicon.scan.variant.at(chars, i, (end) => isSpelling(chars, custom, i, end));
-      const row = this.#lexicon.variants.get(chars.slice(i, i + length).join(''));
-      const target = [...(row?.targets.map(({ han }) => han).join('') ?? '')];
-      if (target.length === length) {
-        // 單字對照表也有的字留給單字借音那一層判斷
-        target.forEach((han, k) => {
-          if (!borrowed.targets.has(folded[i + k] ?? '')) written[i + k] = han;
-        });
-      }
-      i += length || 1;
-    }
-    return written;
-  }
-
-  /** 對照表裡可安全掃描的寫法在這一行的位置：起點 → 終點 */
-  #safeSpans(chars: readonly string[], custom: Taken): ReadonlyMap<number, number> {
-    const spans = new Map<number, number>();
-    for (let i = 0; i < chars.length; ) {
-      const length = this.#lexicon.scan.variant.at(chars, i, (end) => isSpelling(chars, custom, i, end));
-      const row = this.#lexicon.variants.get(chars.slice(i, i + length).join(''));
-      if (row?.scanSafe) spans.set(i, i + length);
+      const length = this.#lexicon.scan.variant.at(folded, i, (end) => isSpelling(chars, custom, i, end));
+      const row = length > 0 ? this.#lexicon.variantOf(chars.slice(i, i + length).join('')) : undefined;
+      if (row) spans.push({ from: i, to: i + length, row });
       i += length || 1;
     }
     return spans;
   }
 
+  /** 換掉俗寫對照表裡字數相同的寫法之後的這一行，只給判斷前後的字用 */
+  #corrected(folded: readonly string[], variants: readonly VariantSpan[]): readonly string[] {
+    const { borrowed } = this.#lexicon;
+    const written = [...folded];
+    for (const { from, to, row } of variants) {
+      const target = [...row.targets.map(({ han }) => han).join('')];
+      if (target.length !== to - from) continue;
+      // 單字對照表也有的字留給單字借音那一層判斷
+      target.forEach((han, k) => {
+        if (!borrowed.targets.has(folded[from + k] ?? '')) written[from + k] = han;
+      });
+    }
+    return written;
+  }
+
   /** 第 1 層：俗寫對照表 */
   #reportVariant(line: TextLine, at: number, length: number, isHeadword: boolean): void {
-    const row = this.#lexicon.variants.get(line.chars.slice(at, at + length).join(''));
+    const row = this.#lexicon.variantOf(line.chars.slice(at, at + length).join(''));
     if (!row) return;
     const crosses = this.#crossesWords(line.chars, at, at + length);
     const notes = [row.note, isHeadword && IS_HEADWORD, crosses && CROSSES_WORDS].filter(Boolean);
@@ -465,9 +482,13 @@ class Checker {
   #reportMandarin(line: TextLine, folded: readonly string[], at: number, length: number): void {
     const suggestions = this.#mandarin(folded, at, length);
     const phrase = length > 1 ? this.#lexicon.borrowed.phrase(folded, at, at + length) : null;
-    if (phrase && !suggestions.some(({ han }) => han === phrase.han)) {
+    if (phrase && !suggestions.some(({ han }) => searchKey(han) === searchKey(phrase.han))) {
+      // 辭典有詞條的，拼出來的寫法要例句也這樣講才列：「每天」是「逐工」，不是「每工」
+      const first =
+        suggestions.length === 0 || this.#lexicon.spokenFirst(folded.slice(at, at + length).join(''));
       const parts = phrase.targets.map(({ entryId, tl }) => this.#part(entryId, tl));
-      suggestions.unshift({ han: phrase.han, parts });
+      if (first) suggestions.unshift({ han: phrase.han, parts });
+      else if (first === false) suggestions.push({ han: phrase.han, parts });
       suggestions.splice(MAX_SUGGESTIONS);
     }
     this.#report(line, at, length, {
@@ -475,7 +496,7 @@ class Checker {
       confidence: 'low',
       alsoMandarin: true,
       suggestions,
-      note: '這是華語詞，建議是意思相當的台語詞',
+      note: MANDARIN_WORD,
     });
   }
 
@@ -488,6 +509,7 @@ class Checker {
     if (length > SOUND_MAX_CHARS) return;
     const fragment = line.chars.slice(at, at + length);
     const key = fragment.join('');
+    if (this.#lexicon.singles.mandarin.has(key)) return;
     let result = this.#sounds.get(key);
     if (result === undefined) {
       if (this.#sounds.size >= MAX_SOUND_FRAGMENTS) {
@@ -539,11 +561,14 @@ class Checker {
   }
 
   #suggest(owners: readonly number[]): Suggestion[] {
-    return owners.slice(0, MAX_SUGGESTIONS).map((owner) => {
+    const suggestions = owners.slice(0, MAX_SUGGESTIONS).map((owner) => {
       const [main] = this.#lexicon.entry(owner).readings;
       const { tl, register } = main ?? { tl: '', register: '' as const };
       return { han: this.#han(owner), parts: [{ owner, tl, register }] };
     });
+    // 同一個詞辭典收了兩條的（徛台、徛臺）只列一次
+    const keys = suggestions.map(({ han, parts }) => `${searchKey(han)} ${parts[0]?.tl}`);
+    return suggestions.filter((_, i) => keys.indexOf(keys[i] ?? '') === i);
   }
 
   #report(line: TextLine, at: number, length: number, result: Result): void {

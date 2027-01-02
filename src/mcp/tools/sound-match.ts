@@ -6,7 +6,9 @@ import {
   type SoundCandidate,
   soundMatch,
 } from '../../core/sound.ts';
+import { stripHanMarks } from '../../core/text.ts';
 import { formatBrief, formatFooter, formatReading } from '../format.ts';
+import { linkedEntries } from '../linked.ts';
 import { attest } from '../phrase.ts';
 import { presenter } from '../present.ts';
 import { BORROWED_SOUND, entryBriefSchema, entryMetaSchema } from '../schemas.ts';
@@ -99,7 +101,12 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
       );
     }
 
-    const result = soundMatch(lexicon, read, { limit, hint, segment: segment === 'auto' });
+    // 辭典與對照表都沒有的寫法，擴充詞庫可能收過（剉冰 → 礤冰）
+    const unknown = read.type === 'hanzi' && !lexicon.variantOf(read.text) && !lexicon.byHan(query).length;
+    const official = unknown ? lexicon.byHanVariant(query) : [];
+    const link = unknown && official.length === 0 ? await linkedEntries(context, query) : null;
+    const linked = (link?.ids ?? []).flatMap((id) => lexicon.indexOf(id) ?? []);
+    const result = soundMatch(lexicon, read, { limit, hint, segment: segment === 'auto', linked });
     // 寫法本來就沒有問題的（食飯），照聲音找會找到別的詞（示範），先說清楚
     const attested = !result.variant && lexicon.byHan(query).length === 0 ? attest(context, query) : null;
     const [present, phrase] = await Promise.all([presenter(context), attested]);
@@ -140,13 +147,24 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
       candidates: s.candidates.map(candidate),
     }));
     const unsure = candidates.length > 0 && candidates.every((c) => c.confidence === 'low');
-    // 沒看過的寫法只看聲音時，第一名將近三成是別的詞（docs/08-testing.md「沒看過的寫法」）。
+    // 沒看過的寫法只看聲音時，第一名有兩成多是別的詞（docs/08-testing.md「沒看過的寫法」）。
     // 有些 AI 工具只看結構化資料，所以提醒也放進 meta.notice
     const advice = candidates.length === 0 || table_match || hint ? '' : unsure ? UNSURE : UNHINTED;
     const unread = read.syllables ? '' : '有的字查不到讀音，沒有做聲音比對。可以改用拼音再查一次。';
     const several =
       !table_match && segmentation ? '也可能是多個詞相連。切開的猜測，同音字很多，請依意思挑選。' : '';
-    const spelled = phrase ? phrase.evidence + phrase.split + (phrase.kind === 'quoted' ? '' : DOUBTFUL) : '';
+    const attestation = phrase
+      ? phrase.evidence + phrase.split + (phrase.kind === 'quoted' ? '' : DOUBTFUL)
+      : '';
+    // 聲音也像的才提：不像的多半是在翻譯華語詞（屁股長 → 重尻川），查詞時才列
+    const sounding = result.candidates.some(({ owner }) => linked.includes(owner));
+    const recommended = [...new Set(official.map((owner) => stripHanMarks(lexicon.entry(owner).han)))];
+    const spelled =
+      attestation +
+      (recommended.length > 0
+        ? `「${query}」是教育部收錄的異用字，推薦用字是「${recommended.join('」「')}」。`
+        : '') +
+      (link && sounding ? link.evidence : '');
     const meta = present.meta(more, spelled + unread + several + advice);
 
     const sections: string[] = [`把「${query}」理解成 ${read.interpretedAs}。`];
@@ -164,7 +182,9 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
     ]);
     if (table_match && segmentation) sections.push('這個寫法由多個詞組成，各段如下。', ...chunks);
     if (candidates.length > 0) {
-      const label = segmentation ? '把整串當成一個詞的候選（信心低，僅供參考）：' : '候選，越前面越可能：';
+      const label = segmentation
+        ? '把整串當成一個詞的候選（沒有拆開的可靠，僅供參考）：'
+        : '候選，越前面越可能：';
       sections.push(label, ...candidates.map(formatCandidate));
     } else if (!table_match) sections.push('找不到發音相近的詞。');
     if (several) sections.push(several, ...chunks);

@@ -100,6 +100,11 @@ const DIGITS: Readonly<Record<string, string>> = {
   空: 'khòng',
   零: 'lîng',
 };
+/** 這些字後面的「一」是數字的尾數，唸 it：十一、千一（例句的拼音）。整百整千的開頭（一百）唸 tsi̍t */
+const PLACES = /^[十廿卅百千萬零]$/u;
+/** 「一月」是月份，唸 it；「一月日」是一個月，本身是詞目；「一月外日」也是在算幾個月 */
+const MONTH = /^月(?![外半])/u;
+
 /** 幾個數字連著寫才算逐字唸。兩個的多半是口語的約數（三四个） */
 const DIGIT_RUN = 3;
 /** 數字中間可以夾的零：辭典沒有收，不標音 */
@@ -184,14 +189,20 @@ export interface Annotation {
 export const wordFrequency = (lexicon: Lexicon, key: string): number =>
   lexicon.byHan(key).reduce((most, owner) => Math.max(most, lexicon.frequency(owner)), 0);
 
-/** 標音用的分詞，用詞表裡有讀音的詞目 */
-export const splitLine = (lexicon: Lexicon, chars: readonly string[]): Segment[] =>
-  splitFewest(
+/** 標音用的分詞，用詞表裡有讀音的詞目。只送一個詞來的，就是在問那個詞；車站、節氣這些附錄的名稱不算 */
+export function splitLine(lexicon: Lexicon, chars: readonly string[]): Segment[] {
+  const whole = searchText(chars.join('').replace(/[\s\p{P}]+/gu, ''));
+  return splitFewest(
     chars,
     lexicon.scan.headword,
-    (key) => lexicon.readingsOf(key).length > 0,
+    (key) => {
+      const readings = lexicon.readingsOf(key);
+      if (readings.length === 0) return false;
+      return !lexicon.isApart(key) || (key === whole && !lexicon.isAppendix(key));
+    },
     (key) => wordFrequency(lexicon, key),
   );
+}
 
 export function annotateHan(lexicon: Lexicon, text: string): Annotation {
   const unknown = new Set<string>();
@@ -204,7 +215,9 @@ export function annotateHan(lexicon: Lexicon, text: string): Annotation {
       const han = chars.slice(from, to).join('');
       const beside = { before: neighbour(folded, from - 1), after: neighbour(folded, to) };
       const readings = key === null ? [] : lexicon.readingsOf(key, beside);
-      if (key !== null && spelled.has(segment)) {
+      const counted =
+        key === '一' && (PLACES.test(beside.before) || MONTH.test(folded.slice(to, to + 2).join('')));
+      if (key !== null && (counted || spelled.has(segment))) {
         const spoken = readings.findIndex((r) => r.tl === DIGITS[key]);
         if (spoken > 0) readings.unshift(...readings.splice(spoken, 1));
       }
@@ -214,8 +227,12 @@ export function annotateHan(lexicon: Lexicon, text: string): Annotation {
         return han;
       }
       const sameSound = (a: WordReading, b: WordReading) => a.tl.toLowerCase() === b.tl.toLowerCase();
+      // 同音的附錄（姓氏、地名）不列；註記不同的要列：「恨」hūn 有文讀和白讀兩條
       const homographs = others.filter(
-        (r) => sameSound(r, reading) && r.main && r.entryId !== reading.entryId,
+        (r) =>
+          sameSound(r, reading) &&
+          r.entryId !== reading.entryId &&
+          (r.main || (r.register !== '' && r.register !== reading.register)),
       );
       // 同一個讀音也出現在姓氏、地名等附錄時，只留第一個
       const alternatives = others.filter(

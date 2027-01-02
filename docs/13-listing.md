@@ -126,7 +126,7 @@ Primary use cases：
 What users need before they can connect：
 
 ```
-A Google account to sign in. The service is free. No paid plan, API key or other setup is needed. The sign-in page is in Chinese; the documentation explains the two buttons in English.
+A Google account to sign in. The service is free. No paid plan, API key or other setup is needed. The sign-in page is shown in English unless the browser's language list includes Chinese.
 ```
 
 Reads or writes：只讀取（reads data）。

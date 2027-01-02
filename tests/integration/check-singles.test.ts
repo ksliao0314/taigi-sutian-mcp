@@ -46,6 +46,18 @@ describe('幾個單字合起來像另一個詞', () => {
     }
   });
 
+  test('單看聲音不夠的，前後的字接得上才回報', () => {
+    for (const [text, spelling, target] of [
+      ['風台欲來', '風台', '風颱'],
+      ['伊起肖矣', '起肖', '起痟'],
+    ] as const) {
+      const finding = check(text, { using: withoutTable }).find((f) => f.found === spelling);
+      expect(finding).toMatchObject({ category: 'sound_guess', confidence: 'low' });
+      expect(finding?.suggestions[0]?.han).toBe(target);
+      expect(check(`伊講${spelling}`, { using: withoutTable }).filter(isAlike)).toEqual([]);
+    }
+  });
+
   test('疊字只會對到疊字', () => {
     for (const { han } of check('伊熊熊走入來', { using: withoutTable }).flatMap((f) => f.suggestions)) {
       expect([...han][0]).toBe([...han][1]);

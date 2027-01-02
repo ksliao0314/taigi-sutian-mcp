@@ -79,6 +79,49 @@ describe('看前後的字判斷', () => {
     expect(check('伊是不是欲來').find((f) => f.found === '是不是')?.suggestions[0]?.han).toBe('是毋是');
   });
 
+  test.each([
+    ['伊每天攏真早起來', '每天', ['逐工', '逐日', '每日']],
+    ['這不行啦', '不行', ['袂使', '袂使得', '袂當']],
+    ['伊不小心跋倒', '不小心', ['無細膩', '生狂', '無張持']],
+    ['伊正在食飯', '正在', ['當咧', '咧', '佇']],
+    // 例句「伊處罰」不是「伊處」
+    ['去他處揣頭路', '他處', ['別位', '別搭']],
+  ])('辭典有詞條的，自己拼的寫法不能排在前面：%s', (text, found, wanted) => {
+    const finding = check(text).find((f) => f.found === found);
+    expect(finding?.suggestions.map(({ han }) => han)).toEqual(wanted);
+  });
+
+  test('辭典有詞條、拼的寫法例句也有但比較少用，排在後面；例句更常用的排在前面', () => {
+    const wordings = (text: string, found: string) =>
+      check(text)
+        .find((f) => f.found === found)
+        ?.suggestions.map(({ han }) => han);
+    expect(wordings('這沒用啦', '沒用')).toEqual(['下痟', '無用']);
+    expect(wordings('伊的錢較多', '較多')?.[0]).toBe('較濟');
+  });
+
+  test.each([
+    ['伊有很多朋友', '很多', '濟'],
+    ['你走很快', '很快', '緊'],
+    ['兩个人咧打架', '打架', '相拍'],
+    ['咱去山上耍', '山上', '山頂'],
+    ['他們攏來矣', '他們', '𪜶'],
+    ['這真好吃', '好吃', '好食'],
+    ['否則就莫去', '否則', '若無'],
+    // 換字之後雖然也是詞目（拍電話），例句多半說敲電話
+    ['伊咧打電話', '打電話', '敲電話'],
+  ])('常見的華語詞：第一個建議和用華語找台語相同，不照聲音猜：%s', (text, found, wanted) => {
+    const finding = check(text).find((f) => f.found === found);
+    expect(finding?.category).toBe('mandarin_word');
+    expect(finding?.suggestions[0]?.han).toBe(wanted);
+  });
+
+  test('辭典的華語文字就這樣寫的，不照聲音猜成別的詞', () => {
+    for (const text of ['彼雙鞋子', '彼个女孩', '個人各自去', '感覺很熱', '供奉神明']) {
+      expect(check(text).filter((f) => f.category === 'sound_guess')).toEqual([]);
+    }
+  });
+
   test('不是漢字的俗寫也認得', () => {
     expect(firsts('這是我ㄟ冊')).toEqual({ ㄟ: '的' });
   });
@@ -175,4 +218,13 @@ describe.each([0, 1])('沒看過的正字例句，第 %i 半', (half) => {
     // 基線：92.8% 與 93.7%
     expect(found / total).toBeGreaterThanOrEqual(0.92);
   });
+});
+
+test('一長串沒有斷開的借音字：每一處都找得到，花的時間和字數成正比', () => {
+  check('保佛'.repeat(500));
+  const began = performance.now();
+  const [finding] = check('保佛'.repeat(75_000));
+  expect(finding).toMatchObject({ found: '保佛', count: 75_000 });
+  // 逐一互相比對時，同樣的文字要 8 秒以上
+  expect(performance.now() - began).toBeLessThan(4_000);
 });

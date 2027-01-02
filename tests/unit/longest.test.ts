@@ -96,3 +96,13 @@ test('先看第二個字的捷徑不改變結果：隨機的詞表與輸入，�
   // 要真的比到東西：兩個字以上、查得到的要夠多（目前 3,992 個），捷徑才有被用到
   expect(found).toBeGreaterThan(3000);
 });
+
+test('收不收以當下的 has 為準：建好之後拿掉的詞（成績單逐列拿掉對照表）不會再比到', () => {
+  const words = new Set(['甲', '甲乙']);
+  const without = (removed: string) =>
+    new LongestMatch({ keys: () => words.keys(), has: (word) => word !== removed && words.has(word) });
+  expect(without('甲').at(['甲', '丙'], 0)).toBe(0);
+  expect(without('甲').at(['甲', '乙'], 0)).toBe(2);
+  expect(without('甲乙').at(['甲', '乙'], 0)).toBe(1);
+  expect([...without('甲').lengths(['甲', '丙'], 0)]).toEqual([]);
+});

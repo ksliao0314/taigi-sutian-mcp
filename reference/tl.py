@@ -117,6 +117,8 @@ def parse_syllable(raw: str, *, neutral: bool = False, accept_poj: bool = True) 
     coda = mm.group("coda") or ""
     if tone is None:
         tone = 4 if coda in STOP_CODAS else 1
+    if tone == 4 and coda not in STOP_CODAS:
+        return None  # 第 4 調只有入聲才有：「A4 紙」的 A4 不是拼音
     return Syllable(ini, vowel, nasal, coda, tone, neutral)
 
 

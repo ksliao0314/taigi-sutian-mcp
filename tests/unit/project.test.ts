@@ -1,7 +1,11 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { SERVER_INFO } from '../../src/mcp/server.ts';
+import { INSTRUCTIONS, SERVER_INFO } from '../../src/mcp/server.ts';
+import { convertTool } from '../../src/mcp/tools/convert.ts';
+import { lookupTool } from '../../src/mcp/tools/lookup.ts';
+import { searchTool } from '../../src/mcp/tools/search.ts';
+import { soundMatchTool } from '../../src/mcp/tools/sound-match.ts';
 
 function* sourceFiles(dir: string): Generator<string> {
   for (const name of readdirSync(dir)) {
@@ -45,6 +49,15 @@ test('文字檔都是完整的 UTF-8，沒有存壞的字', () => {
     const text = () => decoder.decode(readFileSync(file));
     expect(text, file).not.toThrow();
     expect(text(), file).not.toContain('\uFFFD');
+  }
+});
+
+test('規格裡的使用說明與工具說明，和程式送出去的相同', () => {
+  const spec = readFileSync('docs/05-tools.md', 'utf8');
+  expect(spec).toContain(`\`\`\`\n${INSTRUCTIONS}\n\`\`\``);
+  // 整段檢查的說明很長，規格只列重點
+  for (const tool of [lookupTool, searchTool, soundMatchTool, convertTool]) {
+    expect(spec, tool.name).toContain(`**說明（給呼叫端）**：${tool.description}\n`);
   }
 });
 

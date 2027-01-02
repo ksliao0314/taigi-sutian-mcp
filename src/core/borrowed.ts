@@ -73,6 +73,11 @@ export class Borrowed {
     this.#seenWords = new Set(seen.words);
   }
 
+  /** 這個字佔例句的幾分之幾；空字串是句子的開頭、結尾、標點 */
+  share(char: string): number {
+    return (this.#chars.get(char) ?? 0) / this.#total;
+  }
+
   /**
    * 一串連續的單字，各自照前後的字看是哪些字的借音，最合理的在前；照原字比較合理的是 null。
    * 鄰字也可能是借音，所以整串一起看：「這多」兩個字要一起換成「遮濟」才看得出來。

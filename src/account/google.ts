@@ -1,6 +1,7 @@
 /** 用 Google 確認使用者是誰。只取帳號編號；一起收到的電子郵件不使用、不保存。 */
 
 import type { Env } from '../env.ts';
+import type { Language } from './pages.ts';
 
 const AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -14,7 +15,12 @@ export class GoogleError extends Error {
   override name = 'GoogleError';
 }
 
-export async function googleSignInUrl(env: Env, state: string, verifier: string): Promise<string> {
+export async function googleSignInUrl(
+  env: Env,
+  state: string,
+  verifier: string,
+  language: Language,
+): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
   const url = new URL(AUTHORIZE_URL);
   url.search = new URLSearchParams({
@@ -27,7 +33,7 @@ export async function googleSignInUrl(env: Env, state: string, verifier: string)
     code_challenge: base64url(new Uint8Array(digest)),
     code_challenge_method: 'S256',
     prompt: 'select_account',
-    hl: 'zh-TW',
+    hl: language === 'en' ? 'en' : 'zh-TW',
   }).toString();
   return url.href;
 }

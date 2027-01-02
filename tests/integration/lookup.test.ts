@@ -225,6 +225,15 @@ describe('查無結果不是錯誤', () => {
     expect((await lookup('我袂去')).data.meta.notice).not.toContain('教育部辭典收的是');
   });
 
+  test.each(['每一工', '每一頓', '每一間'])(
+    '「%s」：「每」很少用，但例句裡常常接「一」，不能說查不到',
+    async (query) => {
+      const { notice } = (await lookup(query)).data.meta;
+      expect(notice).toContain('意思相符就可以這樣寫');
+      expect(notice).not.toContain('不要自己造一個寫法');
+    },
+  );
+
   test.each(['母湯按', '細漢仔湯', '安捏講', '歹謝喔'])('「%s」不會被當成寫法沒有問題', async (query) => {
     expect((await lookup(query)).data.meta.notice).not.toContain('意思相');
   });
@@ -244,6 +253,28 @@ describe('查無結果不是錯誤', () => {
     for (const place of ['澎湖', '金門', '福建']) {
       expect((await lookup(place)).data.meta.notice, place).not.toContain('對應的台語詞是');
     }
+  });
+
+  test('去掉「很」「吧」才對得到的華語詞：說明是哪個詞的台語，不說就是查的那個詞', async () => {
+    for (const [query, term, han] of [
+      ['很累', '累', '忝'],
+      ['網吧', '網', '網'],
+    ] as const) {
+      const { data, text } = await lookup(query);
+      expect(data.meta.notice).not.toContain('對應的台語詞是');
+      expect(text).toContain(`辭典的對應華語沒有「${query}」。「${term}」的台語是下面這幾個，意思相符才用：`);
+      expect(data.suggestions[0].han).toContain(han);
+    }
+  });
+
+  test('諺語自己有句號時，不再加一個', async () => {
+    const { data } = await lookup('戲尾');
+    expect(data.meta.notice).toContain('好酒沉甕底，好戲佇戲尾。');
+    expect(data.meta.notice).not.toContain('。。');
+  });
+
+  test.each(['A賽', 'a賽', 'Ａ賽', 'ａ賽'])('對照表的英文字母不分大小寫、全形半形：%s', async (query) => {
+    expect((await lookup(query)).data.results[0]).toMatchObject({ han: '會使' });
   });
 
   test('沒有釋義的詞目：說它是哪個詞的反義詞，並附上那個詞條', async () => {
@@ -309,5 +340,22 @@ describe('輸入不合法時用中文說明怎麼修正', () => {
 
   test('剛好 50 個擴充區漢字可以查', async () => {
     expect((await lookup('𪜶'.repeat(50))).isError).toBe(false);
+  });
+});
+
+describe('擴充詞庫對到的教育部詞條', () => {
+  test('辭典與對照表都沒有的寫法，先列它，不再猜聲音', async () => {
+    const { data, text } = await lookup('剉冰');
+    expect(data.results).toEqual([]);
+    expect(data.suggestions.map((s: { han: string }) => s.han)).toEqual(['礤冰']);
+    expect(data.meta.notice).toContain('這個對應不是教育部整理的，請確認意思相符再用。出自iTaigi');
+    expect(text).toContain('擴充詞庫對到的教育部詞條（意思相符的話，用這裡的寫法）：');
+    expect(text).not.toContain('可能是照聲音寫的借音字');
+  });
+
+  test('辭典的對應華語就有的，照辭典的，不提擴充詞庫', async () => {
+    const { data } = await lookup('廁所');
+    expect(data.suggestions[0].han).toBe('便所');
+    expect(data.meta.notice).not.toContain('擴充詞庫把');
   });
 });

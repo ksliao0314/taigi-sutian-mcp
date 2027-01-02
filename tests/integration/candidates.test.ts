@@ -23,7 +23,7 @@ test('每一列的目標都是教育部詞目、讀音相符，而且還沒有�
     if (owner === undefined) return true;
     const entry = lexicon.entry(owner);
     const variant = searchKey(r.variant ?? '');
-    const targets = lexicon.variants.get(r.variant ?? '')?.targets ?? [];
+    const targets = lexicon.variantOf(r.variant ?? '')?.targets ?? [];
     return (
       stripHanMarks(entry.han) !== r.target ||
       !entry.readings.some((x) => x.tl === r.target_tl) ||
@@ -40,7 +40,9 @@ test('每一列的目標都是教育部詞目、讀音相符，而且還沒有�
 
 test('沒有自動併入俗寫對照表', () => {
   const seed = readCsv(readFileSync('data/variants/seed.csv', 'utf8'));
-  expect([...lexicon.variants.keys()].sort()).toEqual(seed.map((r) => r.variant).sort());
+  expect([...lexicon.variants.values()].map((v) => v.variant).sort()).toEqual(
+    seed.map((r) => r.variant).sort(),
+  );
 });
 
 test('CSV 寫出再讀回，內容不變', () => {

@@ -38,12 +38,21 @@ const INVISIBLE = /[\u200b\u200c\u2060\ufeff]/g;
 const TAG = /[\u200b\u200c\u2060\ufeff]|<\/?[a-zA-Z][^<>]*>|<\d[\d:.,]*>|<\/>|\{\\[^{}]*\}/g;
 
 export function parseText(text: string, format: TextFormat | 'auto'): ParsedText {
+  // 一份文字裡同一個字會出現幾百、幾萬次，共用一個字串：三十萬字的文字少佔好幾 MB，查表也比較快
+  const known = new Map<string, string>();
+  const shared = (char: string): string => {
+    const same = known.get(char);
+    if (same === undefined) known.set(char, char);
+    return same ?? char;
+  };
   const lines = text.replace(/^\ufeff/, '').split(/\r\n|\n|\r/);
   const detected = format === 'auto' ? detect(lines) : format;
   // 說是字幕檔、卻沒有一行時間碼：多半是只送了文字行，照純文字檢查，不能說「沒有找到」
   const resolved = lines.some((line) => TIMING.test(line)) ? detected : 'plain';
   if (resolved === 'plain') {
-    const content = lines.flatMap((line, i) => (line.trim() ? [toLine(null, i + 1, line, false)] : []));
+    const content = lines.flatMap((line, i) =>
+      line.trim() ? [toLine(null, i + 1, line, false, shared)] : [],
+    );
     return { format: resolved, cues: 0, lines: content };
   }
 
@@ -79,7 +88,7 @@ export function parseText(text: string, format: TextFormat | 'auto'): ParsedText
     if (vtt && first && VTT_BLOCK.test(line)) skipping = true;
     // 第一個時間碼之前是檔頭。句子中間多了空行時，後面的文字仍算同一句，免得漏檢查
     if (skipping || cue === 0 || isLabel(i, first)) return;
-    content.push(toLine(cue, ++lineInCue, line, true));
+    content.push(toLine(cue, ++lineInCue, line, true, shared));
   });
   return { format: resolved, cues: cue, lines: content };
 }
@@ -89,16 +98,22 @@ function detect(lines: readonly string[]): TextFormat {
   return lines.slice(0, DETECT_LINES).some((l) => TIMING.test(l)) ? 'srt' : 'plain';
 }
 
-function toLine(cue: number | null, line: number, raw: string, stripTags: boolean): TextLine {
+function toLine(
+  cue: number | null,
+  line: number,
+  raw: string,
+  stripTags: boolean,
+  shared: (char: string) => string,
+): TextLine {
   const tags = [...raw.matchAll(stripTags ? TAG : INVISIBLE)];
-  if (tags.length === 0) return { cue, line, chars: [...raw], columns: null };
+  if (tags.length === 0) return { cue, line, chars: Array.from(raw, shared), columns: null };
   const chars: string[] = [];
   const columns: number[] = [];
   let column = 0;
   let at = 0;
   for (const tag of [...tags, { 0: '', index: raw.length }]) {
     for (const char of raw.slice(at, tag.index)) {
-      chars.push(char);
+      chars.push(shared(char));
       columns.push(++column);
     }
     column += [...tag[0]].length;

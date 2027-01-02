@@ -74,13 +74,18 @@ export function surveyTerms(term: string): string[] {
 
 /** 程度副詞；去掉之後只剩一個字也算（很累 → 累） */
 const DEGREE = /^(?:非常|有夠|有點兒|有點|十分|很|太|超|蠻|滿|挺)/;
-/** 也是形容詞的字，去掉之後只剩一個字的排最後：「好餓」是「餓」，「真相」不是「相」 */
-const DEGREE_LONG = /^(?:真的|真|好|最|更)/;
+/**
+ * 也是形容詞的字，去掉之後只剩一個字的排最後：「好餓」是「餓」，「真相」不是「相」。
+ * 問句不拆：「好不好」不是「不好」，「真的假的」不是「假的」
+ */
+const DEGREE_LONG = /^(?!好不|真的?假)(?:真的|真|好|最|更)/;
 /** 不會是別的詞開頭的程度副詞：「很快」是「很」加「快」，「超車」不是「超」加「車」 */
 const DEGREE_SURE = /^(?:非常|有夠|有點兒|有點|十分|很|太)/;
 const TAIL = /(?:死了|極了|得很|一點兒|一點|一下|起來|了|的|著|嗎|呢|啊|呀|吧|啦|喔|哦)$/;
 /** 拆開來找時不單獨查的字。程度副詞要查：「太貴」的「太」是「傷」，不說的話會寫成別的 */
 const FILLER = /^[了的]$/;
+/** 華語句子才有的單字，人名和借音字很少用 */
+const PLAIN_WORD = /^[我你您他她它這那哪很太最更]$/u;
 /** 拆開來找時，一段最長幾個字 */
 const MAX_PIECE = 6;
 
@@ -121,7 +126,10 @@ export function pieces(query: string): string[] {
   return [...out].filter((piece) => !FILLER.test(piece));
 }
 
-/** 用查得到的片段把查詢拆開：段數最少的拆法，查不到的字略過。全是單字時不算，那可能是人名或借音字（趴趴走） */
+/**
+ * 用查得到的片段把查詢拆開：段數最少的拆法，查不到的字略過。
+ * 全是單字時不算，那可能是人名或借音字（趴趴走）；有「我」「這」「太」這種字、而且每個字都查得到的是華語句子（水太燙）
+ */
 export function split(query: string, known: ReadonlySet<string>): string[] {
   const chars = units(query);
   /** 每個起點：略過的字數、段數、這一段多長（0 是略過這個字） */
@@ -145,5 +153,7 @@ export function split(query: string, known: ReadonlySet<string>): string[] {
     if (length > 0) out.push(chars.slice(i, i + length).join(''));
     i += Math.max(1, length);
   }
-  return out.some((part) => [...part].length > 1) ? [...new Set(out)] : [];
+  const unknown = (best[0]?.skipped ?? 0) - chars.filter((char) => FILLER.test(char)).length;
+  const isSentence = chars.length > 2 && unknown === 0 && chars.some((char) => PLAIN_WORD.test(char));
+  return isSentence || out.some((part) => [...part].length > 1) ? [...new Set(out)] : [];
 }

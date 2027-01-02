@@ -80,10 +80,20 @@ export interface LexiconFile {
    * 由辭典例句統計，只列幾乎都唸同一個音的
    */
   nearby: [char: string, tl: string, after: string, before: string][];
+  /**
+   * 漢字標音用：例句裡這幾個字多半不是這個詞的多字詞目。「有通」ū-thong 是一個詞（行得通），
+   * 但例句的「有通食」都唸 ū thang，所以句子裡拆開來看
+   */
+  apart: string[];
   /** 對應華語 → 詞條，官方「詞彙比較」的十個腔調裡有幾個這樣說 */
   survey: [mandarin: string, entryId: number, dialects: number][];
-  /** 順序照辭典例句調整過的華語詞 → 詞條編號，依序（和用華語找台語的第 1、8 層相同） */
+  /** 這裡排不出順序、或對應華語裡沒有的華語詞 → 詞條編號，依序（和用華語找台語相同） */
   usage: [mandarin: string, entryIds: number[]][];
+  /**
+   * 辭典有對應詞條的華語詞，換掉借義的字拼出來的寫法（是不是 → 是毋是）例句也這樣講的。
+   * first 是 1：例句裡比那些詞條還常用。不在這裡的是例句沒講過的
+   */
+  spoken: [mandarin: string, first: 0 | 1][];
   /**
    * 華語裡夾台語時找得出來的其他寫法：教育部的異用字（type 是 null），和把單字對照表的字換回去的寫法。
    * 一般華語文字會出現的已經去掉；sure 是 0 的只給低信心
@@ -131,10 +141,14 @@ function* wordsOf(entries: readonly RawEntry[]): Generator<Word> {
   }
 }
 
-function without(words: ReadonlyMap<string, unknown>, excluded: readonly string[]): Map<string, unknown> {
-  const rest = new Map(words);
-  for (const word of excluded) rest.delete(word);
-  return rest;
+/** 幾份索引合起來、再去掉 excluded 的詞。直接查原本的索引，不複製：華語詞有兩萬多個，複製一份要多佔 1 MB 以上 */
+function wordsIn(indexes: readonly ReadonlyMap<string, unknown>[], excluded: ReadonlySet<string>) {
+  return {
+    *keys(): Generator<string> {
+      for (const index of indexes) for (const word of index.keys()) if (!excluded.has(word)) yield word;
+    },
+    has: (word: string): boolean => !excluded.has(word) && indexes.some((index) => index.has(word)),
+  };
 }
 
 type ScanTarget = 'headword' | 'hanVariant' | 'mandarin' | 'variant' | 'spelled';
@@ -177,7 +191,7 @@ export class Lexicon {
     (): ReadonlyMap<string, Variant> =>
       new Map(
         this.#file.variants.map(([variant, type, scanSafe, alsoMandarin, note, targets]) => [
-          variant,
+          searchText(variant),
           {
             variant,
             type,
@@ -198,12 +212,14 @@ export class Lexicon {
         ]),
       ),
   );
-  readonly #indexOfId = lazy(() => new Map(this.#file.entries.map(([id], owner) => [id, owner])));
   /** 詞目的查詢鍵 → 詞條位置，類型與常用度優先的在前 */
   readonly #headwords = lazy(() => this.#ordered(this.#index(([, han]) => [han], searchKey)));
   readonly #hanVariants = lazy(() => this.#ordered(this.#index((e) => e[8], searchKey)));
   /** 順序等 byMandarin 用到那個詞才排 */
   readonly #glosses = lazy(() => this.#index((e) => e[6], searchText));
+  readonly #spoken = lazy(
+    (): ReadonlyMap<string, boolean> => new Map(this.#file.spoken.map(([key, first]) => [key, first === 1])),
+  );
   readonly #usual = lazy(
     (): ReadonlyMap<string, readonly [entryId: number, reading: number]> =>
       new Map(this.#file.usual.map(([key, entryId, reading]) => [key, [entryId, reading]])),
@@ -217,17 +233,11 @@ export class Lexicon {
     }
     return nearby;
   });
+  readonly #apart = lazy((): ReadonlySet<string> => new Set(this.#file.apart));
   /** 順序照例句調整過的華語詞 → 詞條位置 */
   readonly #usage = lazy(() => {
-    const position = this.#indexOfId();
     return new Map(
-      this.#file.usage.map(([term, ids]) => [
-        term,
-        ids.flatMap((id) => {
-          const owner = position.get(id);
-          return owner === undefined ? [] : [owner];
-        }),
-      ]),
+      this.#file.usage.map(([term, ids]) => [term, ids.flatMap((id) => this.indexOf(id) ?? [])]),
     );
   });
   /** 對應華語 → 詞條編號 → 幾個腔調這樣說 */
@@ -244,7 +254,9 @@ export class Lexicon {
     this.#pinyin = pinyin;
     const headword = lazy(() => new LongestMatch(this.#headwords()));
     const hanVariant = lazy(() => new LongestMatch(this.#hanVariants()));
-    const mandarin = lazy(() => new LongestMatch(without(this.#glosses(), file.shared)));
+    const mandarin = lazy(
+      () => new LongestMatch(wordsIn([this.#glosses(), this.#usage()], new Set(file.shared))),
+    );
     const variant = lazy(() => new LongestMatch(this.variants));
     const spelled = lazy(() => new LongestMatch(this.spelled));
     this.scan = {
@@ -283,9 +295,17 @@ export class Lexicon {
   get borrowed(): Borrowed {
     return this.#borrowed();
   }
-  /** 俗寫 → 對照表的一列 */
+  /**
+   * 俗寫的查詢鍵 → 對照表的一列。英文字母大小寫、全形半形，「台」「臺」都算同一種寫法：A賽、a賽、Ａ賽。
+   * 整個對照表只有這一份索引：成績單要能拿掉一列，當成不存在來量（scripts/lib/scorecard.ts）
+   */
   get variants(): ReadonlyMap<string, Variant> {
     return this.#variants();
+  }
+
+  /** 對照表裡的這種寫法 */
+  variantOf(written: string): Variant | undefined {
+    return this.variants.get(searchText(written));
   }
   /** 對照表以外、華語裡夾台語時找得出來的寫法 → 詞條編號 */
   get spelled(): ReadonlyMap<string, Spelled> {
@@ -299,7 +319,8 @@ export class Lexicon {
         const key = keyOf(text);
         const list = index.get(key);
         if (!list) index.set(key, [owner]);
-        else if (!list.includes(owner)) list.push(owner);
+        // 不用 push：第一次 push 會先配十幾格，多半只用得到兩三格
+        else if (!list.includes(owner)) index.set(key, list.concat(owner));
       }
     });
     return index;
@@ -316,7 +337,7 @@ export class Lexicon {
 
   /** 網路上常拿來代替正字的單字，照對照表當成那個正字來讀：呷 → 食、麥 → 莫、黑 → 烏 */
   usualReadings(char: string): QuerySyllable[] {
-    const variant = this.variants.get(char);
+    const variant = this.variantOf(char);
     const targets = [
       ...(variant?.targets.map(({ tl }) => ({ tl, type: variant.type })) ?? []),
       ...(this.borrowed.targets.get(char) ?? []),
@@ -343,14 +364,32 @@ export class Lexicon {
     return this.#file.entries.length;
   }
 
-  /** 詞條在詞表裡的位置 */
+  /** 詞條在詞表裡的位置。詞表照編號由小到大排，直接在裡面找，不另外建索引 */
   indexOf(id: number): number | undefined {
-    return this.#indexOfId().get(id);
+    const { entries } = this.#file;
+    let low = 0;
+    let high = entries.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((entries[middle]?.[0] ?? 0) < id) low = middle + 1;
+      else high = middle;
+    }
+    return entries[low]?.[0] === id ? low : undefined;
   }
 
   /** 詞條在例句裡出現幾次 */
   frequency(owner: number): number {
     return this.#file.entries[owner]?.[3] ?? 0;
+  }
+
+  /** 詞條的釋義，照辭典的順序與原文 */
+  definitions(owner: number): readonly string[] {
+    return this.#file.entries[owner]?.[7] ?? [];
+  }
+
+  /** 詞條的寫法，經過 searchText */
+  written(owner: number): string {
+    return searchText(this.#file.entries[owner]?.[1] ?? '');
   }
 
   /** 帶調音節相同的讀法是第幾個；沒有時回第一個 */
@@ -428,9 +467,25 @@ export class Lexicon {
     return list;
   }
 
+  /** 只出現在附錄的寫法：姓氏、地名、車站、節氣 */
+  isAppendix(key: string): boolean {
+    const appendix = this.#file.types.indexOf('附錄');
+    return this.byHan(key).every((owner) => this.#file.entries[owner]?.[2] === appendix);
+  }
+
+  /** 句子裡遇到這幾個字，多半不是這個詞目（LexiconFile.apart） */
+  isApart(key: string): boolean {
+    return this.#apart().has(key);
+  }
+
   /** 教育部收錄的異用字相同的詞條位置 */
   byHanVariant(han: string): readonly number[] {
     return this.#hanVariants().get(searchKey(han)) ?? [];
+  }
+
+  /** 換掉借義的字拼出來的寫法，要不要排在辭典的詞條前面；例句沒有這樣講的是 undefined */
+  spokenFirst(term: string): boolean | undefined {
+    return this.#spoken().get(searchText(term));
   }
 
   /**

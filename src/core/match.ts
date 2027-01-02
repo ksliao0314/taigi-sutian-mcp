@@ -333,7 +333,7 @@ export class Matcher {
     return this.#merge(
       readings.map((reading) => {
         const { initial, vowel, nasal, coda, penalty } = reading;
-        const key = [initial, vowel, nasal, coda, penalty].join();
+        const key = `${initial},${vowel},${nasal},${coda},${penalty}`;
         let base = this.#tables.get(key);
         if (!base) {
           base = this.#base({ ...reading, tone: null }, true);
@@ -351,7 +351,7 @@ export class Matcher {
   near(tables: readonly Float64Array[], limit: number): Near[] {
     const length = tables.length;
     const bucket = this.#buckets.get(length);
-    const [head] = tables;
+    const [head, second] = tables;
     if (!bucket || !head) return [];
     const out: Near[] = [];
     bucket.byFirst ??= groupByFirst(bucket, this.#tonelessOf);
@@ -362,8 +362,10 @@ export class Matcher {
       for (let x = starts[g] ?? 0, end = starts[g + 1] ?? 0; x < end; x++) {
         const w = words[x] ?? 0;
         const at = w * length;
-        let distance = start;
-        for (let i = 1; i < length && distance <= limit; i++) {
+        // 絕大部分在第二個音節就太遠了，先看它，不進迴圈
+        let distance = start + (second?.[forms[at + 1] ?? 0] ?? 0);
+        if (distance > limit) continue;
+        for (let i = 2; i < length && distance <= limit; i++) {
           distance += tables[i]?.[forms[at + i] ?? 0] ?? 0;
         }
         if (distance > limit) continue;

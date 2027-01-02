@@ -41,6 +41,13 @@ src/
     singles.ts       連續單字的聲音檢查
     borrowed.ts      單字借音：看前後的字判斷
     lexicon.ts       記憶體詞表的載入與查詢
+    longest.ts       最長優先的詞典比對
+    loose.ts         隨手拼的羅馬字、注音、夾在漢字裡的字母
+    mandarin.ts      用華語找台語：去掉程度副詞、拆成幾段、釋義是不是就在說這個詞
+    phrase.ts        好幾個詞連在一起的寫法
+    similar.ts       用字最像的例句
+    text.ts          查詢鍵、標點、全形半形
+    reading.ts、lazy.ts  文白註記的型別、用到才建
   store/
     types.ts         DictStore 介面與資料型別
     d1.ts            D1 實作
@@ -48,6 +55,9 @@ src/
   mcp/
     server.ts        建立伺服器、註冊五個工具
     present.ts       把詞條組成帶出處的輸出
+    phrase.ts        查的是不是好幾個詞連在一起，附例句
+    linked.ts        擴充詞庫把華語對到哪個教育部詞條
+    sounds-like.ts   發音接近的詞目
     tools/*.ts       每個工具一個檔：輸入驗證、呼叫核心與資料存取、組回傳
     format.ts        把結果排成純文字
   account/
@@ -56,7 +66,8 @@ src/
     accounts.ts      帳號資料庫：用量、上限、停用、刪除、定期清除
     login-store.ts   登入資料存放在哪裡：登入過的帳號用 KV，其他用 D1
     account-page.ts  /account：看用量、刪除資料
-    pages.ts         登入與帳號頁面的 HTML
+    pages.ts         登入與帳號頁面的 HTML（中文、英文）
+    known-clients.ts 認得的 AI 工具
   limits.ts          還不知道是誰的請求，依來源計數
   pages.ts           說明頁、隱私權說明、圖示等固定的檔案
   health.ts          健康檢查：詞表、辭典資料庫、帳號資料庫各實際用一次
@@ -107,9 +118,10 @@ interface DictStore {
   getEntries(ids: number[]): Promise<Entry[]>;                             // 一次查詢，不逐筆
   findByHan(key: string, limit: number): Promise<{ same: Entry[]; variants: Entry[] }>;  // 詞目；沒有時才看教育部異用字
   findByReading(by: 'tonal' | 'toneless', key: string, limit: number): Promise<Entry[]>;
-  findByMandarin(term: string, limit: number): Promise<number[]>;          // 華語詞完全相同，或去掉「很」「了」之後相同
-  search(q: SearchQuery): Promise<{ hits: SearchHit[]; total: number | null }>;
-  findExtended(q: ExtQuery): Promise<ExtEntry[]>;                           // M2
+  findByMandarin(term: string, limit: number): Promise<MandarinHit[]>;     // 華語詞完全相同，或去掉「很」「了」之後相同
+  search(q: SearchQuery): Promise<SearchResult>;
+  findExtended(by: ExtendedKey, key: string): Promise<ExtendedHit[]>;  // 學科術語與擴充詞庫
+  findExamples(text: string, limit: number): Promise<ExampleHit[]>;        // 原文裡有這串字的例句
   meta(): Promise<{ dataVersion: string; sources: Source[] }>;
 }
 ```
@@ -128,17 +140,19 @@ interface DictStore {
 - 每個教育部詞條：編號、詞目、類型排序值、常用度、分類、各讀法（拼音原文、種類、文白註記、漢字說明、音節序號）、對應華語、釋義、異用字。
 - 俗寫對照表（含旗標與目標詞條編號）。
 - 漢字標音用的常用讀音：272 個詞目，例句裡最常用的不是第一個讀音（「人」多半唸 lâng）。
-- 連續單字檢查用的統計（`singles`）：每個單字詞目在例句裡單獨成詞幾次，以及例句裡就這樣寫、聲音卻剛好像別的詞的片段。
+- 漢字標音時在句子裡拆開來看的詞目（`apart`）：31 個，例句多半不唸成那個詞（「有通食」的「有通」唸 ū thang）。
+- 連續單字檢查用的統計（`singles`）：每個單字詞目在例句裡單獨成詞幾次；一到三個字的詞目在例句裡前後各接過哪些字（存成文字，用到哪個詞才讀那一行）；例句裡就這樣寫、聲音卻剛好像別的詞的片段。
+- 拼出來的寫法例句也這樣講的華語詞（`spoken`），以及要不要排在辭典的詞條前面（是不是 → 是毋是）。
 - 單字借音檢查用的統計（`borrowed`）：單字對照表；表裡用到的字單獨成詞時，前後各接什麼字、各幾次；例句就這樣寫、規則卻會誤報的地方。
 - `scan` 模式也檢查的異用字與單字借音寫法（`spelled`）：華語文字與例句裡會出現的，建置時已經去掉。
 
 索引：詞目、異用字、對應華語 → 詞條；讀法依音節數分組，供整詞比對。每一種都等第一次用到才建（`src/core/lexicon.ts`），標音不會去建以音找字的，反過來也是。
 
-大小：只放教育部資料時 4.6 MB，壓縮後 1.6 MB（實測）。含對應華語與釋義，是為了意思提示與正字檢查的華語反查，也讓這兩個工具列出候選時不必讀資料庫。
+大小：5.3 MB，壓縮後 1.9 MB（實測）。含對應華語與釋義，是為了意思提示與正字檢查的華語反查，也讓這兩個工具列出候選時不必讀資料庫。
 
 華語斷詞用 JavaScript 執行環境內建的 `Intl.Segmenter`（背後是 ICU 的詞典），不佔打包大小，也不必載入詞庫。已在 Workers 的本機執行環境（workerd，2026-12-27 版）實測可用，2,882 句的斷詞結果與 Node 完全相同。執行環境沒有這項功能時，程式當作沒有跨詞，不會出錯。
 
-擴充詞庫另外放在 `build/extended.tsv`，只供以音找字使用：52,886 個詞（與教育部詞條相同的不放；漢字與讀音都相同的併成一筆），2.6 MB。和教育部詞表分開，不會影響教育部候選的排序；`INCLUDE_EXTENDED=0` 時沒有這個檔。一行一個詞（格式見 `src/core/extended.ts`），載入時只記每一行的位置與讀音，用到哪個詞才讀那一行；解析成物件的話要多佔 24 MB。
+學科術語對譯與擴充詞庫另外放在 `build/extended.tsv`，只供以音找字使用：55,620 個詞（與教育部詞條相同的不放；漢字與讀音都相同的併成一筆），2.8 MB。和教育部詞表分開，不會影響教育部候選的排序；`INCLUDE_EXTENDED=0` 時沒有這個檔。一行一個詞（格式見 `src/core/extended.ts`），載入時只記每一行的位置與讀音，用到哪個詞才讀那一行；解析成物件的話要多佔 24 MB。
 
 載入時間與佔用的記憶體（`npm run measure`，開發容器，2026-12-31）：第一次標音約 0.07 秒、第一次以音找字約 0.15 秒；詞表 23 到 38 MB，看用到哪些索引，擴充詞庫約 1.5 MB；加上三個資料檔的文字 10 MB，各種呼叫都做過之後一共約 79 MB（Node；含協定與資料庫程式）。改之前是 0.19 秒、0.33 秒、116 MB，那時正式環境的兩份詞表都載入之後是 72 到 79 MB（`npm run stats`）。Workers 每個執行個體的記憶體上限是 128 MB。
 
@@ -257,7 +271,8 @@ M3 的本機量測顯示，長查詢與正字檢查超過 10 毫秒（數字見 
 | `wrangler.jsonc` 的 `ratelimits` | 每分鐘的上限：登入前的連線次數、點數、登入後的連線次數、開始登入、無效憑證 | 300、120、600、30、300 |
 | `src/account/accounts.ts` 的 `DAILY_LIMIT` | 每天的點數上限 | 5,000 |
 | 同上的 `BUSY_LIMITS` | 整個服務的合計到多少時，每個帳號的上限降為多少 | 50,000 → 500；100,000 → 100 |
-| 同上的 `DAILY_LOGINS`、`LOGINS_PER_MINUTE` | 每個帳號每天登入與換發憑證的次數；整個服務每分鐘開始登入的次數 | 200、200 |
+| 同上的 `DAILY_LOGINS` | 每個帳號每天登入與換發憑證的次數 | 200 |
+| 同上的 `PER_MINUTE` | 整個服務每分鐘的上限：開始登入、登記 AI 工具、換發憑證 | 150、50、50 |
 | `PUBLIC_ORIGIN` | 正式網址。登入憑證綁定它 | `https://taigi.taiwandreamer.com.tw` |
 | `GOOGLE_CLIENT_ID` | Google 登入的用戶端編號，不是密鑰 | |
 | `GOOGLE_CLIENT_SECRET`、`ACCOUNT_KEY` | 密鑰，只存在 Cloudflare | |

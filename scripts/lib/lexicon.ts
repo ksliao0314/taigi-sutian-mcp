@@ -1,13 +1,16 @@
 /** 產生記憶體詞表 lexicon.json 的內容。只重新排列，不改動文字。 */
 
-import { splitWords } from '../../src/core/annotate.ts';
+import { splitLine, splitWords } from '../../src/core/annotate.ts';
 import { context, neighbour } from '../../src/core/borrowed.ts';
+import { checkText, MAX_SUGGESTIONS } from '../../src/core/check.ts';
 import type { ExtendedFile, RawExtended } from '../../src/core/extended.ts';
 import { HanziReader, type PinyinFile } from '../../src/core/hanzi.ts';
 import { EDGE, Lexicon, type LexiconFile, READING_KINDS, type VariantType } from '../../src/core/lexicon.ts';
 import { queryRime, type SoundsFile, wordRime } from '../../src/core/likeness.ts';
 import { LongestMatch } from '../../src/core/longest.ts';
-import { MAX_CHARS, MIN_CHARS, SingleRuns } from '../../src/core/singles.ts';
+import { occursIn } from '../../src/core/phrase.ts';
+import { MAX_CHARS, MIN_CHARS, packAround, SingleRuns } from '../../src/core/singles.ts';
+import { parseText } from '../../src/core/subtitle.ts';
 import { searchKey, searchText } from '../../src/core/text.ts';
 import { keyTonal, parseWord } from '../../src/core/tl.ts';
 import type { GlossData } from '../adapters/chhoetaigi-moe.ts';
@@ -16,6 +19,7 @@ import type { ExampleRow, MoeData } from '../adapters/types.ts';
 import { TYPE_RANK } from '../adapters/types.ts';
 import type { SingleRow, VariantRow } from '../adapters/variants.ts';
 import type { MandarinTerm } from './terms.ts';
+import { mandarinWords, USAGE } from './usage.ts';
 
 /** 音節 → 序號，依第一次出現的順序編號 */
 function syllableTable() {
@@ -60,14 +64,17 @@ export function buildLexicon(
       definitions.get(e.id) ?? [],
       e.hanVariants,
     ]);
+  const listed = listedTerms(moe, terms);
   const file: LexiconFile = {
-    shared: sharedWords(moe, gloss),
-    usual: usualReadings(moe),
-    nearby: nearbyReadings(moe),
+    shared: sharedWords(moe, gloss, listed),
+    usual: [],
+    nearby: [],
+    apart: [],
     survey: terms
       .filter((t) => t.kind === 'gloss' && t.dialects > 0)
       .map((t) => [t.key, t.entryId, t.dialects]),
-    usage: usageOrder(terms),
+    usage: listed,
+    spoken: [],
     syllables: [...syllables.keys()],
     types: Object.keys(TYPE_RANK),
     entries,
@@ -81,7 +88,13 @@ export function buildLexicon(
     ]),
     sounds: soundCounts(variants, pinyin),
     spelled: spelledOtherwise(moe, gloss, variants, singles),
-    singles: { chars: moe.examples.reduce((sum, { han }) => sum + [...han].length, 0), alone: [], seen: [] },
+    singles: {
+      chars: moe.examples.reduce((sum, { han }) => sum + [...han].length, 0),
+      alone: [],
+      seen: [],
+      mandarin: [],
+      around: '',
+    },
     borrowed: {
       rows: singles.map(({ char, type, target }) => [char, target.han, type, target.entryId, target.tl]),
       chars: [],
@@ -89,23 +102,89 @@ export function buildLexicon(
       seen: { chars: [], words: [] },
     },
   };
-  file.singles = singleWords(file, pinyin, moe.examples);
+  file.apart = apartWords(file, pinyin, moe.examples);
+  const apart = new Set(file.apart);
+  file.usual = usualReadings(moe, moe.examples, apart);
+  file.nearby = nearbyReadings(moe, moe.examples, apart);
   file.borrowed = borrowedChars(file, pinyin, moe.examples);
+  // 要用到上一行算好的「每個字在例句裡出現幾次」
+  file.singles = singleWords(file, pinyin, moe.examples);
+  file.singles.mandarin = mandarinFragments(file, pinyin, [
+    ...moe.examples.map(({ mandarin }) => mandarin),
+    ...moe.senses.map(({ definition }) => definition),
+  ]);
+  file.spoken = spokenPhrases(new Lexicon(file, pinyin), terms, moe.examples);
   return file;
 }
 
-/** 順序照例句調整過的華語詞：對應華語的詞條（含例句補進來的）依序列出，其他的華語詞記憶體裡自己排 */
-export function usageOrder(terms: readonly MandarinTerm[]): LexiconFile['usage'] {
-  const order = new Map<string, number[]>();
-  for (const { key, entryId, kind, moved } of terms) {
-    if (!moved || (kind !== 'gloss' && kind !== 'usage' && kind !== 'char')) continue;
-    order.set(key, [...(order.get(key) ?? []), entryId]);
+/**
+ * 辭典有對應詞條的華語詞，換掉借義的字也拼得出一個寫法（每天 → 每工），哪一個才是平常講的：
+ * 看例句的華語寫這個詞時，台語那一句用哪一個。「每天」的例句有 35 句用「逐工」，1 句用「每工」。
+ * 拼出來的寫法比列出來的每個詞條都常用，才排在前面；例句沒有這樣講的不收，檢查時就不列。
+ */
+export function spokenPhrases(
+  lexicon: Lexicon,
+  terms: readonly Pick<MandarinTerm, 'key'>[],
+  examples: readonly Pick<ExampleRow, 'han' | 'mandarin'>[],
+): LexiconFile['spoken'] {
+  const spoken: LexiconFile['spoken'] = [];
+  for (const key of new Set(terms.map((t) => t.key))) {
+    const chars = [...key];
+    const entries = lexicon.byMandarin(key).slice(0, MAX_SUGGESTIONS);
+    // 本身也是台語詞目的（要點），檢查時不當成華語詞
+    if (chars.length < 2 || entries.length === 0 || lexicon.byHan(key).length > 0) continue;
+    // 換字之後本身就是詞目的（老闆 → 老板），例句沒有也列，所以只記「比較少用」
+    const word = lexicon.borrowed.word(chars, 0, (end) => end === chars.length);
+    const phrase = word ?? lexicon.borrowed.phrase(chars, 0, chars.length);
+    if (!phrase || entries.some((owner) => lexicon.entry(owner).han === phrase.han)) continue;
+    const sentences = examples.filter(({ mandarin }) => searchText(mandarin).includes(key));
+    const times = (han: string) =>
+      sentences.filter((e) => e.han.includes(han) && occursIn(lexicon, e.han, han)).length;
+    const written = times(phrase.han);
+    const own = Math.max(...entries.map((owner) => times(lexicon.entry(owner).han)));
+    if (word ? own > written : written > 0) spoken.push([key, written > own ? 1 : 0]);
   }
-  return [...order].sort(([a], [b]) => (a < b ? -1 : 1));
+  return spoken.sort(([a], [b]) => (a < b ? -1 : 1));
 }
 
 /**
- * 正字檢查判斷「幾個單字合起來是不是別的詞」用的統計：例句裡單獨成詞的字各有幾次，
+ * 記憶體詞表自己排不出來的華語詞：列哪些詞條、先列哪一個，和用華語找台語（mandarin_term）相同。
+ * - 順序照例句調整過的；
+ * - 有通行的說法不在對應華語裡的：「打架」的對應華語只有「相舂」，十個腔調都說「相拍」；
+ * - 只有釋義這樣寫的，例句要過半也這樣說：「他們」→ 𪜶。其餘的不收：「才有」只出現在「佈田花」的釋義裡。
+ */
+export function listedTerms(moe: MoeData, terms: readonly MandarinTerm[]): LexiconFile['usage'] {
+  const listed: LexiconFile['usage'] = [];
+  const stated = new Map<string, number[]>();
+  for (const [key, rows] of Map.groupBy(terms, (t) => t.key)) {
+    const direct = rows.filter(({ kind }) => kind !== 'def' && kind !== 'local');
+    if (direct.some((t) => t.moved || t.kind === 'common')) listed.push([key, direct.map((t) => t.entryId)]);
+    const defined = rows.filter(({ kind }) => kind === 'def').map((t) => t.entryId);
+    if (direct.length === 0 && [...key].length > 1 && defined.length > 0) stated.set(key, defined);
+  }
+  const known = new LongestMatch(new Set(terms.map(({ key }) => key)));
+  const sentences = new Map<string, number>();
+  const said = new Map<string, Map<number, number>>();
+  for (const [example, used] of usedEntries(moe)) {
+    for (const key of mandarinWords(example.mandarin, known)) {
+      const entries = stated.get(key);
+      if (!entries) continue;
+      sentences.set(key, (sentences.get(key) ?? 0) + 1);
+      const counts = said.get(key) ?? new Map<number, number>();
+      said.set(key, counts);
+      for (const id of entries) if (used.has(id)) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+  }
+  for (const [key, counts] of said) {
+    const least = Math.max(USAGE.least.other, (sentences.get(key) ?? 0) * USAGE.share);
+    const entries = [...counts].filter(([, times]) => times >= least).sort((a, b) => b[1] - a[1]);
+    if (entries.length > 0) listed.push([key, entries.map(([id]) => id)]);
+  }
+  return listed.sort(([a], [b]) => (a < b ? -1 : 1));
+}
+
+/**
+ * 正字檢查判斷「幾個單字合起來是不是別的詞」用的統計：例句裡單獨成詞的字各有幾次、詞的前後各接過哪些字，
  * 以及例句就這樣寫、聲音卻剛好像別的詞的片段。examples 可以只給一部分，供驗證時留下沒看過的句子。
  */
 export function singleWords(
@@ -114,17 +193,29 @@ export function singleWords(
   examples: readonly { han: string }[],
 ): LexiconFile['singles'] {
   const { headword } = new Lexicon(file, pinyin).scan;
+  const count = (counts: Map<string, number>, key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
   const alone = new Map<string, number>();
+  const around = new Map<string, { before: Map<string, number>; after: Map<string, number> }>();
   const texts = examples.map(({ han }) => [...searchText(han)]);
   for (const chars of texts) {
     for (const { from, to, key } of splitWords(chars, headword, () => true)) {
-      if (key !== null && to - from === 1) alone.set(key, (alone.get(key) ?? 0) + 1);
+      if (key === null || to - from > MAX_CHARS) continue;
+      if (to - from === 1) count(alone, key);
+      const sides = around.get(key) ?? { before: new Map(), after: new Map() };
+      count(sides.before, neighbour(chars, from - 1));
+      count(sides.after, neighbour(chars, to));
+      around.set(key, sides);
     }
   }
+  const sorted = <T>(counts: ReadonlyMap<string, T>) => [...counts].sort(([a], [b]) => (a < b ? -1 : 1));
   const singles = {
     chars: file.singles.chars,
-    alone: [...alone].sort(([a], [b]) => (a < b ? -1 : 1)),
+    alone: sorted(alone),
     seen: [],
+    mandarin: file.singles.mandarin,
+    around: sorted(around)
+      .map(([key, { before, after }]) => packAround(key, before, after))
+      .join('\n'),
   };
   const lexicon = new Lexicon({ ...file, singles }, pinyin);
   const unlimited = { fragments: Number.POSITIVE_INFINITY, tables: Number.POSITIVE_INFINITY };
@@ -136,11 +227,44 @@ export function singleWords(
         const fragment = chars.slice(from, to);
         const key = fragment.join('');
         const known = fragment.every((char) => lexicon.byHan(char).length > 0);
-        if (lexicon.byHan(key).length === 0 && runs.match(fragment, fragment, known)) seen.add(key);
+        const sides = [neighbour(chars, from - 1), neighbour(chars, to)] as const;
+        if (lexicon.byHan(key).length === 0 && runs.match(fragment, fragment, known, sides)) seen.add(key);
       }
     }
   }
   return { ...singles, seen: [...seen].sort() };
+}
+
+/** 擋掉一批之後，同一句的其他片段可能又像別的詞，所以再看一次 */
+const MANDARIN_PASSES = 2;
+/** 一次檢查幾段文字。太多段會超過一次檢查的聲音比對上限，後面的就沒看 */
+const MANDARIN_BATCH = 10;
+
+/**
+ * 辭典的華語文字（例句的翻譯、釋義）裡就這樣寫、聲音卻剛好像某個台語詞的片段。台語裡常夾著華語詞，
+ * 這些不當成借音字：「鞋子」不是「細膩」。只收兩個字以上的：單字（嗎、它）本來就常拿來記台語的音。
+ */
+export function mandarinFragments(file: LexiconFile, pinyin: PinyinFile, texts: readonly string[]): string[] {
+  const found = new Set<string>();
+  let rest = [...new Set(texts)];
+  for (let pass = 0; pass < MANDARIN_PASSES; pass++) {
+    const lexicon = new Lexicon({ ...file, singles: { ...file.singles, mandarin: [...found] } }, pinyin);
+    const misread: string[] = [];
+    for (let at = 0; at < rest.length; at += MANDARIN_BATCH) {
+      const batch = rest.slice(at, at + MANDARIN_BATCH);
+      const { findings, soundSkipped } = checkText(lexicon, parseText(batch.join('\n'), 'plain'), {
+        mode: 'taigi',
+        minConfidence: 'low',
+        customTerms: [],
+      });
+      if (soundSkipped) throw new Error('lexicon: MANDARIN_BATCH is too large');
+      const guesses = findings.filter((f) => f.category === 'sound_guess' && [...f.found].length > 1);
+      for (const guess of guesses) found.add(searchText(guess.found));
+      if (guesses.length > 0) misread.push(...batch);
+    }
+    rest = misread;
+  }
+  return [...found].sort();
 }
 
 /** 照原樣寫的次數不到正字的幾分之一時，換了前後的字就仍然當成借音：例句裡名詞「不是」1 次，「毋是」93 次 */
@@ -240,8 +364,12 @@ interface Heard {
   chosen: number;
 }
 
-/** 例句的漢字與拼音逐音節對齊，對不齊的句子不用；讀音不在詞條裡的詞略過 */
-function* heardWords(moe: MoeData, examples: readonly ExampleRow[]): Generator<Heard> {
+/** 例句的漢字與拼音逐音節對齊，對不齊的句子不用；讀音不在詞條裡的詞略過。apart 是要拆開來看的詞目 */
+function* heardWords(
+  moe: MoeData,
+  examples: readonly ExampleRow[],
+  apart: ReadonlySet<string> = new Set(),
+): Generator<Heard> {
   const readings = new Map<string, Choice[]>();
   for (const { id, han, readings: list } of [...moe.entries.values()].sort((a, b) => a.ord - b.ord)) {
     if (list.length === 0) continue;
@@ -253,12 +381,9 @@ function* heardWords(moe: MoeData, examples: readonly ExampleRow[]): Generator<H
   const headwords = new LongestMatch(readings);
   for (const example of examples) {
     const { han, tl } = example;
-    const spoken = tl
-      .split(/[\s\p{P}]+/u)
-      .filter(Boolean)
-      .map((t) => keyTonal(parseWord(t, { acceptPoj: false }) ?? []));
+    const spoken = syllablesOf(tl);
     const chars = [...han].map(searchText);
-    const words = splitWords(chars, headwords, () => true).map(({ from, to, key }) => ({
+    const words = splitWords(chars, headwords, (key) => !apart.has(key)).map(({ from, to, key }) => ({
       from,
       to,
       key: key ?? '',
@@ -282,6 +407,44 @@ function* heardWords(moe: MoeData, examples: readonly ExampleRow[]): Generator<H
       };
     }
   }
+}
+
+/** 例句的拼音，一個空格或標點隔開的一段算一個 */
+const syllablesOf = (tl: string): string[] =>
+  tl
+    .split(/[\s\p{P}]+/u)
+    .filter(Boolean)
+    .map((t) => keyTonal(parseWord(t, { acceptPoj: false }) ?? []));
+
+/**
+ * 標音時要拆開來看的多字詞目：分詞選了它，例句唸的卻多半是別的音，至少 APART 次。
+ * 附錄（車站、節氣）在例句裡從來不這樣唸的，一次就算：「十分」是一個車站，例句的「十分」都是十個分數。
+ */
+export function apartWords(file: LexiconFile, pinyin: PinyinFile, examples: readonly ExampleRow[]): string[] {
+  const lexicon = new Lexicon(file, pinyin);
+  const counts = new Map<string, { same: number; other: number }>();
+  for (const { han, tl } of examples) {
+    const chars = [...han];
+    const spoken = syllablesOf(tl);
+    const isHan = chars.map((char) => /[\p{Script=Han}\p{Co}]/u.test(char));
+    // 一個漢字對一個音節的句子才對得準，只有十幾句不是
+    if (isHan.filter(Boolean).length !== spoken.length) continue;
+    const before = (at: number) => isHan.slice(0, at).filter(Boolean).length;
+    for (const { from, to, key } of splitLine(lexicon, chars)) {
+      if (key === null || to - from < 2) continue;
+      const heard = spoken.slice(before(from), before(to)).join('-');
+      const count = counts.get(key) ?? { same: 0, other: 0 };
+      const isSame = lexicon.readingsOf(key).some(({ tl: own }) => syllablesOf(own).join('-') === heard);
+      count[isSame ? 'same' : 'other']++;
+      counts.set(key, count);
+    }
+  }
+  return [...counts]
+    .filter(([key, { same, other }]) => {
+      return other > same && other >= (lexicon.isAppendix(key) ? 1 : APART);
+    })
+    .map(([key]) => key)
+    .sort();
 }
 
 /** 每個例句用到哪些詞條：寫法與讀音都對得上的才算，對不齊的句子沒有 */
@@ -316,9 +479,13 @@ function* findUsed(moe: MoeData, examples: readonly ExampleRow[]): Generator<[Ex
  * 每個詞目在例句裡最常用的讀音；最常用的就是第一個讀音時不列。
  * examples 可以只給一部分，供驗證時留下沒看過的句子。
  */
-export function usualReadings(moe: MoeData, examples = moe.examples): LexiconFile['usual'] {
+export function usualReadings(
+  moe: MoeData,
+  examples = moe.examples,
+  apart?: ReadonlySet<string>,
+): LexiconFile['usual'] {
   const counts = new Map<string, { choices: readonly Choice[]; count: number[] }>();
-  for (const { key, choices, chosen } of heardWords(moe, examples)) {
+  for (const { key, choices, chosen } of heardWords(moe, examples, apart)) {
     const known = counts.get(key) ?? { choices, count: choices.map(() => 0) };
     known.count[chosen] = (known.count[chosen] ?? 0) + 1;
     counts.set(key, known);
@@ -330,6 +497,9 @@ export function usualReadings(moe: MoeData, examples = moe.examples): LexiconFil
   });
 }
 
+/** 例句至少幾次唸成別的音，才算不是這個詞 */
+const APART = 2;
+
 /** 同一組前後字在例句裡至少要出現幾次、其中多少比例唸同一個音，才拿來決定讀音 */
 export const NEARBY = { times: 2, share: 0.9 };
 
@@ -340,11 +510,12 @@ export const NEARBY = { times: 2, share: 0.9 };
 export function nearbyReadings(
   moe: MoeData,
   examples = moe.examples,
+  apart?: ReadonlySet<string>,
   { times, share } = NEARBY,
 ): LexiconFile['nearby'] {
   type Side = Map<string, number[]>;
   const chars = new Map<string, { choices: readonly Choice[]; after: Side; before: Side }>();
-  for (const { key, before, after, choices, chosen } of heardWords(moe, examples)) {
+  for (const { key, before, after, choices, chosen } of heardWords(moe, examples, apart)) {
     if ([...key].length !== 1 || new Set(choices.map((c) => c.key)).size < 2) continue;
     const known = chars.get(key) ?? { choices, after: new Map(), before: new Map() };
     chars.set(key, known);
@@ -416,9 +587,10 @@ const MAX_SHARED = 6;
  * 對應華語裡，教育部的台語例句也這樣寫的詞（兩個字以上、本身不是詞目）。
  * 碰巧由前後兩個詞湊成的不算：「知道」只出現在「著知道理」，「生意」只出現在「發生意外」。
  */
-function sharedWords(moe: MoeData, gloss: GlossData | null): string[] {
+function sharedWords(moe: MoeData, gloss: GlossData | null, listed: LexiconFile['usage']): string[] {
   const headwords = new Set([...moe.entries.values()].map((e) => searchKey(e.han)));
   const terms = new Set([...(gloss?.terms.values() ?? [])].flat().map(searchText));
+  for (const [key] of listed) terms.add(key);
   const headword = new LongestMatch(headwords);
   const shared = new Set<string>();
   // 「坎坎坷坷」疊字之前就是「坎坷」，不必換

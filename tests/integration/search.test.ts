@@ -214,6 +214,13 @@ describe('用華語找台語', () => {
     expect(data.meta.notice).not.toContain('改用');
   });
 
+  test.each(['喜歡。', '「喜歡？」', ' 喜歡！'])('句子頭尾的標點不影響：%s', async (query) => {
+    const bare = await call('taigi_search', { query: '喜歡', scope: 'mandarin' });
+    const { data } = await call('taigi_search', { query, scope: 'mandarin' });
+    expect(data.results).toEqual(bare.data.results);
+    expect(data.results.length).toBeGreaterThan(0);
+  });
+
   test('整句查不到時拆成詞來找，說明拆成哪幾個', async () => {
     const { data } = await search('廁所在哪裡', { scope: 'mandarin' });
     expect(data.meta.notice).toContain('改用「廁所」、「在」、「哪裡」找');
@@ -222,6 +229,17 @@ describe('用華語找台語', () => {
     expect(found).toContain('佗位');
     // 每一段輪流列，前三筆就看得到三段各怎麼說
     expect(found.slice(0, 3)).toEqual(['便所', '佗位', '咧']);
+  });
+
+  test.each([
+    ['水太燙', ['水', '傷', '燙']],
+    ['這個太貴了', ['這', '傷', '貴']],
+    ['他最高', ['伊', '上', '懸']],
+  ])('全是單字的短句也拆開來找：%s', async (query, expected) => {
+    const { data } = await search(query, { scope: 'mandarin', limit: 20 });
+    const found = data.results.map((r: Result) => r.han.replace(/【.】/, ''));
+    expect(found).toEqual(expect.arrayContaining(expected));
+    expect(data.meta.notice).toContain('改用');
   });
 
   test('一整句長的也拆開來找', async () => {

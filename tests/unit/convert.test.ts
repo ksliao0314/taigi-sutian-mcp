@@ -82,6 +82,16 @@ describe('轉寫', () => {
     });
   });
 
+  test('第 4 調只有入聲才有，其他的不是拼音，數字要留著', () => {
+    expect(convert('印 A4 紙，ka4', 'tl')).toEqual({ text: '印 A4 紙，ka4', unparsed: ['A4', 'ka4'] });
+    expect(to('tl', 'kah4')).toBe('kah');
+  });
+
+  test('全形的字母、數字與連字號', () => {
+    expect(to('tl', 'Ｇｕａ２ ｔａｉ５－ｕａｎ５')).toBe('Guá tâi-uân');
+    expect(convert('ＡＢＣ', 'tl')).toEqual({ text: 'ＡＢＣ', unparsed: ['ＡＢＣ'] });
+  });
+
   test('多位數字不當成聲調', () => {
     expect(to('tl', 'an2026')).toBe('an2026');
     expect(to('tl', 'an2 2026')).toBe('án 2026');
