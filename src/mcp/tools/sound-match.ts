@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { toTraditional } from '../../core/simplified.ts';
 import {
   extendedMatch,
   MAX_SYLLABLES,
@@ -25,6 +26,7 @@ const input = inputObject({
   ),
   hint: z
     .string({ error: 'hint 必須是文字。' })
+    .overwrite(toTraditional)
     .trim()
     .refine((s) => [...s].length <= 50, { error: 'hint 太長，上限 50 個字元。只要寫這個詞的華語意思。' })
     .meta({ description: '這個詞的華語意思，例如「不可以」。知道的話請填，會準很多', maxLength: 50 })

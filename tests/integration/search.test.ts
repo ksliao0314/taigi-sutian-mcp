@@ -36,6 +36,20 @@ test('全形與半形的字母找到同樣的結果，回傳的仍是原文', as
   }
 });
 
+test('用簡體字查，和用繁體字查的結果相同', async () => {
+  for (const [simplified, traditional] of [
+    ['不好意思', '不好意思'],
+    ['谢谢', '謝謝'],
+    ['头发', '頭髮'],
+    ['厕所', '廁所'],
+    ['吃饭', '吃飯'],
+    ['以后', '以後'],
+  ] as const) {
+    const ids = async (query: string) => (await search(query)).data.results.map((r: Result) => r.id);
+    expect(await ids(simplified), simplified).toEqual(await ids(traditional));
+  }
+});
+
 describe('用華語找台語', () => {
   test.each([
     ['不好意思', '歹勢'],

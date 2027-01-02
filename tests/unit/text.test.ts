@@ -1,9 +1,11 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
+import { toTraditional } from '../../src/core/simplified.ts';
 import {
   asTyped,
   bigrams,
   halfWidth,
   hanKey,
+  mandarinChar,
   mandarinKey,
   mandarinText,
   searchKey,
@@ -62,4 +64,38 @@ test('只在詞裡互通的字，單獨一個字時意思不同，不互通', ()
 test('顯示時換回使用者的寫法', () => {
   expect(asTyped('贊成他', mandarinText('贊成'))).toBe('贊成');
   expect(asTyped('不知道', '知道')).toBe('知道');
+});
+
+describe('簡體字', () => {
+  test.each([
+    ['吃饭', '吃飯'],
+    ['谢谢', '謝謝'],
+    ['什么', '什麼'],
+    ['头发', '頭髮'],
+    ['以后', '以後'],
+    ['里面', '裡面'],
+    ['干净', '乾淨'],
+    ['面包', '麵包'],
+    ['一个人', '一個人'],
+    ['日历', '日曆'],
+    ['没关系', '沒關係'],
+    ['鼓励', '鼓勵'],
+  ])('查「%s」和查「%s」相同', (simplified, traditional) => {
+    expect(mandarinKey(toTraditional(simplified))).toBe(mandarinKey(traditional));
+  });
+
+  test('台語和簡體字同形的用字不動', () => {
+    for (const han of ['這个', '干焦', '皇后', '體', '𪜶']) expect(toTraditional(han)).toBe(han);
+  });
+
+  test('在台語句子裡，「个」「里」不當成簡體字', () => {
+    expect(['个', '里', '裏'].map(mandarinChar)).toEqual(['个', '里', '裡']);
+  });
+});
+
+test('異體字的對照表接得起來：換過一次就不會再變', () => {
+  for (let code = 0x3400; code < 0xa000; code++) {
+    const once = mandarinText(`一${String.fromCodePoint(code)}`);
+    expect(mandarinText(once)).toBe(once);
+  }
 });
