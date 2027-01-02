@@ -176,7 +176,9 @@ CREATE TABLE ext_entry (
   mandarin      TEXT,
   mandarin_key  TEXT,
   gloss         TEXT,
-  moe_entry_id  INTEGER REFERENCES entry(id)
+  moe_entry_id  INTEGER REFERENCES entry(id),
+  -- 擴充詞庫的詞，教育部自己的文字（別的詞目、學科術語、例句）裡怎麼唸：OfficialReading 的 JSON 陣列
+  official      TEXT
 );
 CREATE INDEX ext_han ON ext_entry(han_key);
 CREATE INDEX ext_tonal ON ext_entry(key_tonal);

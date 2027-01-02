@@ -139,6 +139,8 @@ export interface SearchResult {
   extendedTotal: number;
   /** 第一筆擴充詞庫的詞排在第幾（從 0 起算），翻頁用 */
   extendedFrom: number;
+  /** 擴充詞庫裡寫法和查詢相同的詞；與翻到第幾頁無關，用來說明它怎麼唸 */
+  sameSpelling: ExtEntry[];
   /** 查詢本身找不到、改用別的華語詞才找到時，是那些詞；否則是空的 */
   relaxed: string[];
   /** 用 relaxed 找的排在哪裡：查詢本身也在釋義之類的地方找得到時，排在那些的前面或後面；都找不到就只有它們 */

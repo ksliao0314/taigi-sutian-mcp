@@ -6,6 +6,7 @@ import { exampleWording } from '../phrase.ts';
 import { presenter } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, sourceSchema } from '../schemas.ts';
 import { isLikely, soundsLike } from '../sounds-like.ts';
+import { officialSpoken } from '../spoken.ts';
 import {
   choice,
   InputError,
@@ -114,14 +115,14 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         `「${query}」太短，搜尋釋義與例句至少要連續兩個字。只查一個字時，請把 scope 設為 headword（詞目）或 mandarin（華語）。`,
       );
     }
-    const { hits, surveyed, phrase, sentences, total, extendedTotal, extendedFrom, relaxed, placed } =
-      await context.store.search({
-        query,
-        scope,
-        limit,
-        offset,
-        includeExtended: include_extended,
-      });
+    const found = await context.store.search({
+      query,
+      scope,
+      limit,
+      offset,
+      includeExtended: include_extended,
+    });
+    const { hits, surveyed, phrase, sentences, total, extendedTotal, extendedFrom, relaxed, placed } = found;
     // 來源資料在搜尋的第一次往返時已經一起讀進來
     const present = await presenter(context);
     const entries = new Map(
@@ -155,9 +156,13 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       }
       if (truncated) next.push(`還有更多結果，把 offset 設為 ${offset + results.length} 可看下一頁。`);
     }
+    const spoken = officialSpoken(
+      [...found.sameSpelling, ...hits.flatMap(({ extended }) => extended ?? [])],
+      context.entryUrlTemplate,
+    );
     const meta = present.meta(
       truncated,
-      (results.length > 0 ? instead : '') + spread + next.join('') + similar,
+      (results.length > 0 ? instead : '') + spread + next.join('') + spoken + similar,
     );
 
     const sections: string[] = [];
@@ -183,6 +188,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       );
     }
     sections.push(...next);
+    if (spoken) sections.push(spoken);
     if (similar) sections.push(similar);
     sections.push(formatFooter(meta, results));
     return {

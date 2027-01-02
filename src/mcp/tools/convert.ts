@@ -11,6 +11,7 @@ import {
   registerSchema,
   sourceSchema,
 } from '../schemas.ts';
+import { properSpoken } from '../spoken.ts';
 import { choice, InputError, inputObject, type ToolDefinition } from '../tool.ts';
 
 const MAX_CHARS = 20_000;
@@ -100,7 +101,8 @@ export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof o
       !annotate_han && /\p{Script=Han}/u.test(text)
         ? '漢字沒有標音，原樣保留。要幫台語漢字標音，請把 annotate_han 設為 true。'
         : '';
-    const notice = (annotate_han ? LYRICS_REMINDER : unannotated) + NOTICE;
+    const name = annotate_han ? properSpoken(context, text, spell) : '';
+    const notice = (annotate_han ? name + LYRICS_REMINDER : unannotated) + NOTICE;
     const meta = { data_version: present.dataVersion, notice, truncated };
     const sections: string[] = [];
     // 只有漢字時，轉寫的結果就是原文，不必再印一次
@@ -154,9 +156,10 @@ export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof o
       );
     if (rows.length > 0) {
       sections.push(
-        '漢字標音（本調，不含變調；一字多音時選辭典例句裡最常用的讀音，請依上下文確認）：',
+        '漢字標音（本調，不含變調；一字多音時選辭典例句裡最常用的讀音，請依上下文確認。人名的名字通常唸文讀）：',
         rows.join('\n'),
       );
+      if (name) sections.push(name);
     } else sections.push('沒有可以標音的漢字。');
     if (unknown.length > 0) sections.push(`辭典查不到：${unknown.join('、')}`);
     const distinct = new Map(

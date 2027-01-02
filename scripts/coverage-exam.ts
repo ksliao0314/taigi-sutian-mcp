@@ -30,6 +30,7 @@ import {
   exampleText,
   lookupEntries,
   type Misses,
+  properNames,
   type Scores,
   sample,
   simplified,
@@ -279,6 +280,17 @@ async function spelledOtherwise(
   }
 }
 
+/** 學科術語：同一個寫法的全部讀音 */
+function officialTerms(): { han: string; tls: string[] }[] {
+  const db = new DatabaseSync(fileURLToPath(new URL('../build/taigi.sqlite', import.meta.url)), {
+    readOnly: true,
+  });
+  const rows = db.prepare("SELECT han, tl FROM ext_entry WHERE source_id = 'moe-terms' ORDER BY id").all();
+  db.close();
+  const byHan = Map.groupBy(rows, ({ han }) => String(han));
+  return [...byHan].map(([han, same]) => ({ han, tls: same.map(({ tl }) => String(tl)) }));
+}
+
 function open(dir: string, change: (file: LexiconFile) => LexiconFile = (file) => file): ToolContext {
   const text = (name: string) => readFileSync(join(dir, name), 'utf8');
   return {
@@ -376,6 +388,13 @@ async function whole(tally: Tally): Promise<void> {
     open(dir, (file) => ({ ...file, variants: file.variants.filter(([variant]) => !rows.has(variant)) }));
   await soundMatches(without, variants, moe, tally);
   conversions(moe, tally);
+  // 附錄的名稱拿掉，當成沒收；姓氏留著
+  const isName = (id: number) => {
+    const entry = moe.entries.get(id);
+    return entry?.type === '附錄' && !entry.categories.startsWith('全部,');
+  };
+  const nameless = open(dir, (file) => ({ ...file, entries: file.entries.filter(([id]) => !isName(id)) }));
+  properNames(nameless, moe, officialTerms(), tally);
   const entries = sample(
     [...moe.entries.values()].filter((e) => e.type === '主詞目'),
     400,

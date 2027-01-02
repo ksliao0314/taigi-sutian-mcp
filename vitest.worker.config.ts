@@ -15,6 +15,7 @@ export default defineConfig({
         'moe-terms',
         'search',
         'sound-match',
+        'spoken',
         'subtitle-workflow',
       ].map((name) => `tests/integration/${name}.test.ts`),
     ],

@@ -1,14 +1,17 @@
 /** 用法總考的共用部分：計分、抽題，和「不看例句」的每一種用法（docs/14-coverage.md） */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { annotateHan } from '../../src/core/annotate.ts';
 import { convert, type Notation } from '../../src/core/convert.ts';
 import type { LexiconFile } from '../../src/core/lexicon.ts';
+import { properName } from '../../src/core/names.ts';
 import { stripHanMarks } from '../../src/core/text.ts';
 import type { ToolContext } from '../../src/mcp/tool.ts';
 import { lookupTool } from '../../src/mcp/tools/lookup.ts';
 import { searchTool } from '../../src/mcp/tools/search.ts';
 import { soundMatchTool } from '../../src/mcp/tools/sound-match.ts';
 import type { EntryRow, MoeData } from '../adapters/types.ts';
+import { spokenWords } from './official.ts';
 
 /** 用法 → 各項指標的 [對幾次, 共幾次] */
 export type Scores = Record<string, Record<string, [right: number, total: number]>>;
@@ -191,6 +194,68 @@ export async function soundMatches(
     const rank = candidates.findIndex((c) => c.id === entry.id);
     tally.one('以音找字：大概的拼音', '第一名', rank === 0);
     tally.one('以音找字：大概的拼音', '前五名', rank >= 0 && rank < 5, `${query}（${entry.han}）`);
+  }
+}
+
+/** 拼音裡大寫開頭、單獨一個音節、漢字是辭典附錄的姓，後面接著大寫開頭的一兩個音節：官方文字裡的人名 */
+function peopleIn(rows: readonly { han: string; tl: string }[], surnames: ReadonlySet<string>) {
+  const people = new Map<string, string>();
+  for (const { han, tl } of rows) {
+    const words = spokenWords(han, tl);
+    words.forEach(([surname, spoken], i) => {
+      const [given = '', name = ''] = words[i + 1] ?? [];
+      if (!surnames.has(surname) || !/^\p{Lu}/u.test(spoken) || !/^\p{Lu}/u.test(name)) return;
+      if (/^\p{Script=Han}{1,2}$/u.test(given)) people.set(surname + given, `${spoken} ${name}`);
+    });
+  }
+  return people;
+}
+
+/**
+ * 標音：辭典沒收的名稱。without 是拿掉附錄名稱（姓氏、諺語留著）的環境，考題是教育部自己寫過讀音的：
+ * 例句與術語裡的人名、附錄的廟名與縣市鄉鎮、學科術語
+ */
+export function properNames(
+  { lexicon }: ToolContext,
+  { entries, examples }: MoeData,
+  terms: readonly { han: string; tls: string[] }[],
+  tally: Tally,
+) {
+  const appendix = [...entries.values()].filter((e) => e.type === '附錄');
+  const surnames = new Set(
+    appendix.filter((e) => /^全部,(?!首字).+畫$/.test(e.categories)).map((e) => e.han),
+  );
+  const written = [...examples, ...terms.flatMap(({ han, tls }) => tls.map((tl) => ({ han, tl })))];
+  const named = (pattern: RegExp) =>
+    appendix
+      .filter((e) => pattern.test(e.categories))
+      .map((e) => ({ han: stripHanMarks(e.han), tls: e.readings.map(({ tl }) => tl) }));
+  const sound = (tl: string) =>
+    tl
+      .toLowerCase()
+      .split(/[\s-]+/)
+      .filter(Boolean);
+  const questions = {
+    人名: [...peopleIn(written, surnames)].map(([han, tl]) => ({ han, tls: [tl] })),
+    廟名: named(/廟宇/),
+    縣市鄉鎮: named(/^..[縣市]$/),
+    學科術語: terms,
+  };
+  for (const [name, rows] of Object.entries(questions)) {
+    const usage = `標音：辭典沒收的${name}`;
+    for (const { han, tls } of rows) {
+      const count = [...han].length;
+      if (!/^\p{Script=Han}{2,}$/u.test(han) || lexicon.byHan(han).length > 0) continue;
+      const wanted = tls.map(sound).filter((syllables) => syllables.length === count);
+      const words = annotateHan(lexicon, han).lines[0] ?? [];
+      const plain = words.flatMap((word) => (typeof word === 'string' ? [] : sound(word.reading.tl)));
+      if (wanted.length === 0 || plain.length !== count) continue;
+      const proper = properName(lexicon, words)?.parts.flatMap(({ tl }) => sound(tl)) ?? plain;
+      const right = (read: readonly string[]) =>
+        wanted.some((w) => w.every((syllable, i) => read[i]?.split('／').includes(syllable)));
+      tally.one(usage, '標音整個對', right(plain));
+      tally.one(usage, '標音或文讀的提示有一個對', right(plain) || right(proper), `${han} ${tls[0]}`);
+    }
   }
 }
 

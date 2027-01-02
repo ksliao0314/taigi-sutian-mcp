@@ -1,5 +1,5 @@
 /** DictStore 的 SQL 實作。SQLite 檔與 D1 共用，差別只在 SqlRunner。 */
-import { type ExtEntry, extendedReadings } from '../core/extended.ts';
+import { type ExtEntry, extendedReadings, type OfficialReading } from '../core/extended.ts';
 import { isPlainer, pieces, simpler, split } from '../core/mandarin.ts';
 import { gramWeights, pickSimilar } from '../core/similar.ts';
 import {
@@ -485,6 +485,9 @@ export class SqlDictStore implements DictStore {
       total: complete ? listed.length + others.length : null,
       extendedTotal: others.length,
       extendedFrom: listed.length,
+      sameSpelling: others.flatMap(({ extended: word }) =>
+        word && searchKey(word.han) === searchKey(trimmed) ? word : [],
+      ),
       relaxed,
       placed,
     };
@@ -725,7 +728,7 @@ const isTermRow = (row: SqlRow): TermRow => ({
 
 function extendedStatement(by: ExtendedKey, key: string): Statement {
   return {
-    sql: `SELECT source_id, han, readings, mandarin, gloss, moe_entry_id FROM ext_entry WHERE ${EXTENDED_COLUMN[by]} = ? LIMIT ?`,
+    sql: `SELECT source_id, han, readings, mandarin, gloss, moe_entry_id, official FROM ext_entry WHERE ${EXTENDED_COLUMN[by]} = ? LIMIT ?`,
     params: [key, EXTENDED_ROWS],
   };
 }
@@ -780,6 +783,7 @@ function groupExtended(rows: readonly SqlRow[]): ExtendedHit[] {
         readings: extendedReadings(JSON.parse(String(row.readings))),
         mandarin: [],
         gloss: row.gloss === null || row.gloss === undefined ? null : String(row.gloss),
+        official: row.official === null ? [] : (JSON.parse(String(row.official)) as OfficialReading[]),
         sourceId,
         moeEntryId: row.moe_entry_id === null ? null : Number(row.moe_entry_id),
       };

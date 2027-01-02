@@ -33,6 +33,7 @@ import { writeCsv } from './lib/csv.ts';
 import { buildEntryDocs } from './lib/docs.ts';
 import { buildGramIndex, COMMON_GRAM } from './lib/grams.ts';
 import { buildExtended, buildLexicon } from './lib/lexicon.ts';
+import { officialReadings } from './lib/official.ts';
 import { examplePhrases } from './lib/phrases.ts';
 import { buildPinyinTable } from './lib/pinyin.ts';
 import { writeSite } from './lib/site.ts';
@@ -264,10 +265,15 @@ function writeDatabase(
       target(i + 1, seq + 1, t.entryId, t.han, t.tl);
     });
   });
-  const extra = inserter('ext_entry', 13);
+  const extra = inserter('ext_entry', 14);
+  const official = officialReadings(
+    moe,
+    extended.map(([, data]) => data),
+  );
   let extraId = 0;
   for (const e of extended.flatMap(([, data]) => data.entries)) {
     const all = JSON.stringify(e.readings.map((r) => r.tl));
+    const spoken = EXTENDED_SOURCES[e.sourceId].isMoe ? undefined : official.get(searchKey(e.han));
     for (const r of e.readings) {
       extra(
         ++extraId,
@@ -283,6 +289,7 @@ function writeDatabase(
         e.mandarinKey ?? (e.mandarin && mandarinKey(e.mandarin)),
         e.gloss ?? null,
         e.moeEntryId,
+        spoken ? JSON.stringify(spoken) : null,
       );
     }
   }

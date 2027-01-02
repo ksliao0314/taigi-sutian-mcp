@@ -14,6 +14,7 @@ import { type Attested, attest, exampleWording } from '../phrase.ts';
 import { presenter, related, sense } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, relatedListSchema, senseSchema } from '../schemas.ts';
 import { isLikely, SUGGESTIONS, soundParts, soundsLike } from '../sounds-like.ts';
+import { officialSpoken, properSpoken } from '../spoken.ts';
 import {
   choice,
   InputError,
@@ -531,11 +532,14 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     ];
     const reasons = why.length > 0 ? `suggestions 的理由：${why.join('')}` : '';
     const spelled = phrase ? phrase.evidence + (extended.length > 0 ? '' : phrase.split) : '';
-    const meta = present.meta(more, kin + spelled + evidence + reasons + advice.join(''));
+    // 辭典沒有收的詞怎麼唸：先看教育部別的地方，沒有的才提供人名、專有名詞的唸法
+    const elsewhere = terms ? '' : officialSpoken(extended, context.entryUrlTemplate);
+    const spoken = elsewhere || (phrase?.kind === 'apart' ? properSpoken(context, query) : '');
+    const meta = present.meta(more, kin + spelled + evidence + spoken + reasons + advice.join(''));
 
     const sections: string[] = [];
     if (results.length === 0) {
-      sections.push((spelled || `辭典裡查不到「${query}」。`) + evidence);
+      sections.push((spelled || `辭典裡查不到「${query}」。`) + evidence + spoken);
     } else {
       if (match === 'han_variant') {
         const words = [...new Set(results.map((e) => e.han))].join('、');
@@ -553,7 +557,7 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         );
       } else if (extended.length > 0) {
         sections.push(`教育部辭典沒有收「${query}」。以下出自擴充詞庫，不是教育部用字，引用時請說明。`);
-        if (spelled || evidence) sections.push(spelled + evidence);
+        if (spelled || evidence || spoken) sections.push(spelled + evidence + spoken);
       }
       sections.push(...results.map((e) => (detail === 'full' ? formatEntry(e) : formatBrief(e))));
       if (kin) sections.push(kin);

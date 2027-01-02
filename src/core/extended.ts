@@ -23,6 +23,18 @@ export interface ExtendedFile {
   entries: RawExtended[];
 }
 
+/**
+ * 辭典沒收、擴充詞庫有收的詞，教育部自己的文字裡怎麼唸：拼音、幾處這樣寫、其中一處的漢字原文、
+ * 那一處是詞目、學科術語還是例句、屬於哪個詞條（術語沒有編號）
+ */
+export type OfficialReading = [
+  tl: string,
+  times: number,
+  where: string,
+  kind: 'entry' | 'term' | 'example',
+  entryId: number | null,
+];
+
 /** 學科術語或擴充詞庫的一個詞。沒有教育部的詞目編號，也沒有文白註記 */
 export interface ExtEntry {
   id: null;
@@ -31,6 +43,8 @@ export interface ExtEntry {
   mandarin: string[];
   /** 來源附的華語解釋，原文；只有從資料庫讀的學科術語有 */
   gloss?: string | null;
+  /** 教育部的文字裡怎麼唸，次數多的在前；只有從資料庫讀的擴充詞庫有 */
+  official?: OfficialReading[];
   sourceId: string;
 }
 
