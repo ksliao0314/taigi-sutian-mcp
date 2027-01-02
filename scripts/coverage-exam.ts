@@ -3,6 +3,7 @@
  *   npm run exam:coverage                 約一分鐘
  *   npm run exam:coverage -- --list 30    另外列出每一種用法最常錯的 30 個
  *   npm run exam:coverage -- --sample 60  另外抽 60 個沒中的地方，連同例句列出來，看是真的錯還是答案不只一個
+ *   npm run exam:coverage -- --check      有一項比基線退步就失敗（持續整合用）
  *   npm run exam:coverage -- --save       存成基線，之後比較前後
  * 考題都從辭典自己的資料產生，結果固定。要看例句佐證的，用一半例句建資料庫、拿另一半來考，兩半輪流。
  */
@@ -449,6 +450,19 @@ async function whole(tally: Tally): Promise<void> {
   }
 }
 
+/** 少一題是起伏；超過一題、而且超過半個百分點才算退步。整種用法不見了也算 */
+export function regressions(before: Scores, after: Scores): string[] {
+  return Object.entries(before).flatMap(([usage, metrics]) =>
+    Object.entries(metrics).flatMap(([metric, [was, of]]) => {
+      const [right, total] = after[usage]?.[metric] ?? [0, 0];
+      const lost = was / of - (total > 0 ? right / total : 0);
+      return lost > 0.005 && lost * of > 1.5
+        ? [`${usage}／${metric}：${percent([was, of])} → ${percent([right, total || 1])}`]
+        : [];
+    }),
+  );
+}
+
 const percent = ([right, total]: readonly [number, number]) => `${((100 * right) / total).toFixed(1)}%`;
 
 async function main(): Promise<void> {
@@ -457,6 +471,7 @@ async function main(): Promise<void> {
       list: { type: 'string', default: '0' },
       sample: { type: 'string', default: '0' },
       part: { type: 'string' },
+      check: { type: 'boolean', default: false },
       save: { type: 'boolean', default: false },
     },
   });
@@ -504,6 +519,9 @@ async function main(): Promise<void> {
     const places = Number(values.sample) > 0 ? parts.flatMap((part) => part.places[usage] ?? []) : [];
     for (const place of sample(places, Number(values.sample))) console.log(`    ・${place}`);
   }
+  const worse = regressions(before, total);
+  if (worse.length > 0) console.log(`\n比基線退步：\n  ${worse.join('\n  ')}`);
+  if (values.check && worse.length > 0) process.exitCode = 1;
   if (values.save) writeFileSync(BASELINE, `${JSON.stringify(total, null, 2)}\n`);
 }
 
