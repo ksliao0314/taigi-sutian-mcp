@@ -179,7 +179,7 @@ export interface DictStore {
   /** 依傳入的編號順序回傳；不存在的編號略過。讀取列數：編號數 × 5 ＋ 對應華語筆數。 */
   getEntries(ids: readonly number[]): Promise<Entry[]>;
   /**
-   * 詞目的查詢鍵完全相同的詞條，依固定排序；一個都沒有時，才列教育部異用字相同的。各至多 limit 個，一次往返。
+   * 詞目的查詢鍵完全相同的詞條（same），和把這個寫法列為異用字的詞條（variants），依固定排序。各至多 limit 個，一次往返。
    * 讀取列數：詞條數 × 4 ＋ 對應華語筆數 ＋ 幾列收尾。
    */
   findByHan(key: string, limit: number): Promise<{ same: Entry[]; variants: Entry[] }>;

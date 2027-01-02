@@ -1,8 +1,8 @@
 import * as z from 'zod/v4';
 import { asTyped, hasBigram, hasHan, stripHanMarks, trimPunctuation } from '../../core/text.ts';
-import type { ExampleHit, SurveyedWord } from '../../store/types.ts';
+import type { SurveyedWord } from '../../store/types.ts';
 import { formatBrief, formatFooter } from '../format.ts';
-import { exampleWording } from '../phrase.ts';
+import { exampleWording, similarSentences } from '../phrase.ts';
 import { presenter } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, sourceSchema } from '../schemas.ts';
 import { isLikely, soundsLike } from '../sounds-like.ts';
@@ -72,16 +72,6 @@ function dialectSpread(surveyed: readonly SurveyedWord[]): string {
       return `辭典調查過十個腔調怎麼說「${term}」：${listed}${rest > 0 ? `，另外還有 ${rest} 種說法` : ''}。`;
     })
     .join('');
-}
-
-/** 沒有單一詞條可以對應時（整句話、「好喝」），辭典裡最像的例句。意思不一定相同，要請呼叫端看過再參考 */
-function similarSentences(query: string, sentences: readonly ExampleHit[], urlTemplate: string): string {
-  if (sentences.length === 0) return '';
-  const listed = sentences.map(({ han, tl, mandarin, entryId, headword }, i) => {
-    const url = urlTemplate.replace('{id}', String(entryId));
-    return `${i + 1}. ${han}　${tl}（${mandarin}）　出自詞條「${stripHanMarks(headword)}」${url} 。`;
-  });
-  return `辭典例句的華語翻譯裡，和「${query.trim()}」用字最像的有這幾句，意思不一定相同，可以參考台語怎麼寫：${listed.join('')}`;
 }
 
 /** 查不到時的下一步。查的常是照聲音寫的借音字，這時照字面猜意思會換成不相干的詞 */

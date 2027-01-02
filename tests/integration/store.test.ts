@@ -86,7 +86,7 @@ describe('以詞目與讀音找詞條', () => {
     expect(ids).toEqual(expected.map((r) => r.id));
   });
 
-  test('異用字，只在沒有詞目這樣寫時才列', async () => {
+  test('把這個寫法列為異用字的詞條；詞目自己也這樣寫的不重複列', async () => {
     const isHeadword = new Set(all('SELECT han_key FROM entry').map((r) => r.han_key));
     const owners = Map.groupBy(
       all('SELECT DISTINCT entry_id, han_key, ord FROM han_variant ORDER BY ord'),
@@ -98,7 +98,7 @@ describe('以詞目與讀音找詞條', () => {
       expect(
         variants.map((e) => e.id),
         key,
-      ).toEqual(same.length > 0 ? [] : rows.map((r) => r.entry_id));
+      ).toEqual(rows.map((r) => r.entry_id).filter((id) => !same.some((e) => e.id === id)));
     }
   });
 

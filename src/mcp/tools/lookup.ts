@@ -5,12 +5,20 @@ import type { Variant } from '../../core/lexicon.ts';
 import { isDefinedAs, isPlainer } from '../../core/mandarin.ts';
 import { bareText, type Confidence, officialMatches } from '../../core/sound.ts';
 import { parseText } from '../../core/subtitle.ts';
-import { asTyped, hanKey, hasHan, mandarinKey, searchKey, stripHanMarks } from '../../core/text.ts';
+import {
+  asTyped,
+  hanKey,
+  hasHan,
+  mandarinKey,
+  mandarinText,
+  searchKey,
+  stripHanMarks,
+} from '../../core/text.ts';
 import { hasToneInfo, keyTonal, keyToneless, parseWord } from '../../core/tl.ts';
 import type { Entry, ExamplePhrase, ExtendedKey, MandarinHit } from '../../store/types.ts';
 import { formatBrief, formatEntry, formatFooter } from '../format.ts';
 import { linkedEntries } from '../linked.ts';
-import { type Attested, attest, exampleWording } from '../phrase.ts';
+import { type Attested, attest, exampleWording, similarSentences } from '../phrase.ts';
 import { presenter, related, sense } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, relatedListSchema, senseSchema } from '../schemas.ts';
 import { isLikely, SUGGESTIONS, soundParts, soundsLike } from '../sounds-like.ts';
@@ -79,7 +87,8 @@ interface Suggestion {
     | 'part'
     | 'negation'
     | 'spoken'
-    | 'kin';
+    | 'kin'
+    | 'variant';
 }
 
 type Match = z.infer<typeof output>['results'][number]['match'];
@@ -92,6 +101,8 @@ interface Found {
   more: boolean;
   /** 查的是俗寫時，對照表的那一列 */
   variant?: Variant;
+  /** 有詞目就這樣寫，同時也是這些詞條的異用字（「要」是「欲」的異用字） */
+  alsoFor?: number[];
 }
 
 const found = (list: { official?: Entry[]; extended?: ExtEntry[] }, match: Match, limit: number): Found => {
@@ -139,7 +150,9 @@ async function byHan(context: ToolContext, query: string, limit: number): Promis
   const { same, variants } = await store.findByHan(key, MAX_LIMIT + 1);
   // 查詢鍵把「台」「臺」視為同一字：寫法真的相同的優先，沒有才用另一種寫法的
   const exact = same.filter((e) => hanKey(e.han) === hanKey(query));
-  if (exact.length > 0) return found({ official: exact }, 'exact', limit);
+  if (exact.length > 0) {
+    return { ...found({ official: exact }, 'exact', limit), alsoFor: variants.map(({ id }) => id) };
+  }
   if (same.length > 0) return found({ official: same }, 'han_variant', limit);
   if (variants.length > 0) return found({ official: variants }, 'han_variant', limit);
 
@@ -266,22 +279,30 @@ const otherWording = (query: string, wording: ExamplePhrase | null) =>
 const otherParts = (query: string, wording: ExamplePhrase | null) =>
   isOther(query, wording) ? wording.parts : [];
 
-/** 辭典的華語文字裡有這個說法，但沒有詞條對應（看起來）：它是華語，不是借音字，拆開來列每一段怎麼說 */
-async function byPieces({ store }: ToolContext, query: string) {
-  const { hits, relaxed, placed } = await store.search({
+/**
+ * 辭典的華語文字裡有這個說法，但沒有詞條對應（看起來、有些）：它是華語，不是借音字。
+ * 拆得開的列每一段怎麼說；例句的華語翻譯裡就有的，附上那幾句
+ */
+async function byPieces({ store, entryUrlTemplate }: ToolContext, query: string) {
+  const { hits, relaxed, placed, sentences } = await store.search({
     query,
     scope: 'mandarin',
     limit: SUGGESTIONS,
     offset: 0,
     includeExtended: false,
   });
-  if (placed !== 'before') return null;
+  const said = sentences.filter((s) => mandarinText(s.mandarin ?? '').includes(mandarinText(query.trim())));
+  // 只有一句的，可能是前後兩個詞剛好接起來（耍「賴打」滾）
+  const isSaid = said.length > 1;
+  const similar = similarSentences(query, isSaid ? said : [], entryUrlTemplate);
+  if (placed !== 'before') return isSaid ? { ids: [], isLoose: false, isSaid, evidence: similar } : null;
   const words = relaxed.map((term) => `「${asTyped(query, term)}」`).join('');
   return {
     ids: hits.flatMap(({ id }) => id ?? []),
     // 一個字一個字拆的，可能只是長一點的詞的一部分（博物館的「物館」）
     isLoose: relaxed.every((term) => [...term].length === 1),
-    evidence: `辭典的華語文字裡有「${query}」，但沒有單一詞條可以對應，所以拆成${words}找。是華語的話請照意思組合，不要逐字直譯。`,
+    isSaid,
+    evidence: `辭典的華語文字裡有「${query}」，但沒有單一詞條可以對應，所以拆成${words}找。是華語的話請照意思組合，不要逐字直譯。${similar}`,
   };
 }
 
@@ -308,6 +329,8 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
   if (phrase && (phrase.kind === 'quoted' || same.length + simpler.length === 0)) {
     // 例句這樣寫，同時也是華語詞的（煮飯）：對應的台語詞也列
     const reason = phrase.kind === 'negation' ? 'negation' : 'part';
+    // 每個詞都有收，卻是華語的說法（都是 → 攏是）：例句的華語翻譯裡有，台語那一句不這樣寫
+    const split = phrase.kind === 'plain' && !wording ? await byPieces(context, query) : null;
     const groups = [
       [reason, phrase.parts],
       ['written', otherParts(query, wording)],
@@ -315,19 +338,21 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
       ['simpler', plainer ? simpler : []],
       // 每個詞都有收，但查的也可能是華語詞（一點 → 淡薄）
       ['mentioned', phrase.kind === 'plain' ? mentioned : []],
+      ['pieces', split?.ids ?? []],
     ] as const;
     return {
       suggested: await listed(context, ...groups),
       phrase,
       term,
-      evidence: otherWording(query, wording),
+      evidence: otherWording(query, wording) + (split?.evidence ?? ''),
     };
   }
   const link = same.length === 0 && !plainer ? await linkedEntries(context, query) : null;
   // 已經知道是什麼詞，就不必再猜聲音
-  const known = same.length + mentioned.length > 0 || plainer || link !== null || wording !== null;
-  const split = known ? null : await byPieces(context, query);
-  const sounds = known ? [] : soundsLike(context, query, isLikely).map(({ id }) => id);
+  const listable = same.length > 0 || plainer || link !== null || wording !== null;
+  const known = listable || mentioned.length > 0;
+  const split = listable ? null : await byPieces(context, query);
+  const sounds = known || split?.isSaid ? [] : soundsLike(context, query, isLikely).map(({ id }) => id);
   const longer = part.hits.flatMap((h) => h.id ?? []);
   const pieces = (split?.ids ?? []).slice(0, sounds.length > 0 ? MAX_PIECES : undefined);
   // 正確的短語和借音字分不出來時，拆開來的詞和聲音像的詞都列
@@ -434,6 +459,7 @@ const SUGGESTION_TITLE: Record<Suggestion['reason'], string> = {
   headword: '詞目裡包含這幾個字的：',
   sound: '發音接近的：',
   kin: '意思請看這幾個詞條：',
+  variant: '辭典也把這個寫法列為下面這幾個詞的異用字。要寫的是這裡的意思的話，推薦用字是：',
   meaning: '教育部辭典裡讀音相同，或音近義同的詞條。確認意思相同的話，請用這裡的寫法：',
 };
 
@@ -463,7 +489,14 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
   async run({ query, detail, limit }, context) {
     const byNumber = /^\p{Nd}+$/u.test(query);
     const han = hasHan(query);
-    const { official, extended, match, more, variant } = byNumber
+    const {
+      official,
+      extended,
+      match,
+      more,
+      variant,
+      alsoFor = [],
+    } = byNumber
       ? await byId(context, query)
       : han
         ? await byHan(context, query, limit)
@@ -501,7 +534,9 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     const kin = [...new Set(unexplained.map(explainKin))].join('');
     if (kin) {
       const ids = unexplained.flatMap(({ listedUnder = [] }) => listedUnder.map(({ id }) => id));
-      advised = { suggested: await listed(context, ['kin', ids]) };
+      advised = { suggested: await listed(context, ['variant', alsoFor], ['kin', ids]) };
+    } else if (alsoFor.length > 0) {
+      advised = { suggested: await listed(context, ['variant', alsoFor]) };
     }
     const { suggested, phrase, evidence = '', term = '' } = advised;
     const suggestions = suggested.map(({ entry }) => present.brief(entry));
@@ -510,12 +545,15 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       const shown =
         title ||
         `辭典的對應華語沒有「${query}」。「${asTyped(query, term)}」的台語是下面這幾個，意思相符才用：`;
-      return list.length > 0 ? [{ title: shown, list }] : [];
+      return list.length > 0 ? [{ reason, title: shown, list }] : [];
     });
     // 諺語的詞目自己就有句號
-    const why = groups.map(({ title, list }) =>
-      `${title}${list.map((e) => e.han).join('、')}。`.replace(/(?<=[。！？])。$/u, ''),
-    );
+    const why = groups.map(({ reason, title, list }) => {
+      // 「合」是「佮」kah 也是「佮」kap 的異用字：同形的要靠讀音分
+      const named = (e: (typeof list)[number]) =>
+        reason === 'variant' ? `${e.han}（${e.readings.map(({ tl }) => tl).join('／')}）` : e.han;
+      return `${title}${list.map(named).join('、')}。`.replace(/(?<=[。！？])。$/u, '');
+    });
     // 下一步該怎麼做。有些 AI 工具只看結構化資料，所以每一句都同時放進 meta.notice
     const bySound = suggested.some(({ reason }) => reason === 'sound');
     const advice = [

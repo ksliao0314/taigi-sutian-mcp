@@ -99,6 +99,19 @@ describe('漢字', () => {
     expect(text).toContain('「企台」是另一種寫法，教育部推薦用字是「徛台」。');
   });
 
+  test.each([
+    ['要', '欲', 'beh'],
+    ['合', '佮', 'kah'],
+    ['土', '塗', 'thôo'],
+    ['事', '代', 'tāi'],
+  ])('「%s」自己是詞目，也是「%s」的異用字：詞目照列，另外建議推薦用字', async (query, han, tl) => {
+    const { data, text } = await lookup(query);
+    expect(data.results[0].han).toBe(query);
+    expect(data.suggestions.map((s: { han: string }) => s.han)).toContain(han);
+    expect(data.meta.notice).toContain(`${han}（${tl}`);
+    expect(text).toContain('辭典也把這個寫法列為下面這幾個詞的異用字');
+  });
+
   test('「台」「臺」寫法不同時也查得到，標示為另一種寫法', async () => {
     const { data } = await lookup('台北');
     expect(data.results[0]).toMatchObject({ han: '臺北', match: 'han_variant', matched_variant: '台北' });
@@ -290,6 +303,24 @@ describe('查無結果不是錯誤', () => {
       '辭典的華語文字裡有「一次」，但沒有單一詞條可以對應，所以拆成「一」「次」找。',
     );
     expect(data.suggestions.map((s: { han: string }) => s.han)).toContain('擺');
+  });
+
+  test('例句的華語翻譯裡就有的說法（有些、再來）：是華語，附上那幾句，不說是借音字、不猜聲音', async () => {
+    for (const query of ['有些', '每個人', '再來']) {
+      const { data, text } = await lookup(query);
+      expect(data.meta.notice, query).toContain(`辭典例句的華語翻譯裡，和「${query}」用字最像的有這幾句`);
+      expect(text, query).not.toContain('發音接近');
+    }
+  });
+
+  test('每個詞辭典都有收，卻是華語的說法（都是）：附上台語怎麼寫（攏是）', async () => {
+    const { data } = await lookup('都是');
+    expect(data.meta.notice).toContain('攏是');
+  });
+
+  test('只在一句翻譯裡剛好接起來的字（耍賴打滾）不算華語的說法', async () => {
+    const { data } = await lookup('賴打');
+    expect(JSON.stringify(data.meta.notice ?? '')).not.toContain('辭典例句的華語翻譯裡，和「賴打」');
   });
 
   test('例句裡剛好跨過兩個詞的字不算', () => {

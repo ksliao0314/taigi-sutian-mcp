@@ -141,9 +141,9 @@ const pickIds = (ids: readonly number[]): Picking => ({
   params: [JSON.stringify(ids)],
 });
 const PICK_HAN = 'SELECT id, ord FROM entry WHERE han_key = ?1 ORDER BY ord LIMIT ?2';
-/** 有詞目就這樣寫時不查異用字 */
+/** 詞目自己也這樣寫的不算 */
 const PICK_HAN_VARIANT = `SELECT entry_id AS id, ord FROM han_variant
-  WHERE han_key = ?1 AND NOT EXISTS (SELECT 1 FROM entry WHERE han_key = ?1)
+  WHERE han_key = ?1 AND entry_id NOT IN (SELECT id FROM entry WHERE han_key = ?1)
   GROUP BY ord ORDER BY ord LIMIT ?2`;
 /** 同一個詞條可能有兩個讀音去調後相同，用 GROUP BY 併成一筆 */
 const PICK_READING = {

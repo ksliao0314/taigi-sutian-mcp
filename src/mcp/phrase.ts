@@ -1,7 +1,7 @@
 /** 好幾個詞連在一起的寫法：查例句找依據，組成給呼叫端的說明。規格：docs/05-tools.md 第 1 節。 */
 import { occursIn, otherNegation, splitPhrase } from '../core/phrase.ts';
 import { stripHanMarks } from '../core/text.ts';
-import type { ExamplePhrase } from '../store/types.ts';
+import type { ExampleHit, ExamplePhrase } from '../store/types.ts';
 import type { ToolContext } from './tool.ts';
 
 /** 最多核對幾句例句 */
@@ -27,6 +27,20 @@ export function exampleWording(query: string, phrase: ExamplePhrase | null): str
   if (!phrase) return '';
   const { han, times, sentences } = phrase;
   return `辭典例句的華語翻譯有「${query.trim()}」的 ${sentences} 句，台語有 ${times} 句寫「${han}」。`;
+}
+
+/** 沒有單一詞條可以對應時（整句話、「好喝」），辭典裡最像的例句。意思不一定相同，要請呼叫端看過再參考 */
+export function similarSentences(
+  query: string,
+  sentences: readonly ExampleHit[],
+  urlTemplate: string,
+): string {
+  if (sentences.length === 0) return '';
+  const listed = sentences.map(({ han, tl, mandarin, entryId, headword }, i) => {
+    const url = urlTemplate.replace('{id}', String(entryId));
+    return `${i + 1}. ${han}　${tl}（${mandarin}）　出自詞條「${stripHanMarks(headword)}」${url} 。`;
+  });
+  return `辭典例句的華語翻譯裡，和「${query.trim()}」用字最像的有這幾句，意思不一定相同，可以參考台語怎麼寫：${listed.join('')}`;
 }
 
 /** 教育部的例句就這樣寫，拆開來每個詞辭典都有收，或只差在否定的字；都不是時是 null */
