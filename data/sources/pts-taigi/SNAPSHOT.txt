@@ -1,0 +1,7 @@
+file          scrape-20260618T093605Z.json
+url           https://raw.githubusercontent.com/kemdict/kemdict-data-pts-taigitv/347de6c34108b2ef5a9dd73571a49205754485c4/data/scrape-20260618T093605Z.json
+page          https://taigiwords.taigitv.org.tw/zh_tw/dic
+downloaded    2027-01-02
+version       2026-06-18
+bytes         585208
+sha256        818811e90c3e70231d8398b2c6a19782f570b172f725362ff17ab7f86a98bb6d

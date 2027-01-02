@@ -7,12 +7,14 @@
 | `moe` | 教育部《臺灣台語常用詞辭典》官方下載檔 `kautian.ods` | `https://sutian.moe.edu.tw/media/senn/ods/kautian.ods`（官網「相關資源」頁） | 2027-01-01 下載的快照，在版本庫內 | CC BY-ND 3.0 TW | M1 主資料 |
 | `chhoetaigi-moe` | ChhoeTaigi 整理的教育部辭典舊版（多了「對應華語」與白話字欄） | `ChhoeTaigi/ChhoeTaigiDatabase` | 提交 `b33c6a1`（上游最後更新 2021-08-09） | CC BY-ND 3.0 TW | M1 對應華語、轉寫測試的對照答案 |
 | `moe-terms` | 教育部「學科術語臺灣台語對譯」彙整檔 `ttg_20241219.ods` | `https://stti.moe.edu.tw/.galleries/file-download/ttg_20241219.ods`（官網「檔案下載」頁） | 2024-12-19 版，2027-01-01 下載的快照，在版本庫內 | 教育部網站資料開放宣告（可重製、改作，須註明出處） | 辭典沒收的學科術語怎麼說（第 7 節） |
-| `itaigi` | iTaigi 華台對照典 | 同上 | 同上 | CC0 | M2 擴充詞庫 |
+| `pts-taigi` | 公視台語台「台語新詞辭庫」，Kemdict 整理 | `kemdict/kemdict-data-pts-taigitv` | 提交 `347de6c`（2026-06-18 的內容），在版本庫內 | CC BY 4.0 | 擴充詞庫：新聞與節目用的新詞（第 8 節） |
+| `places` | 台灣地名台語讀音，Supaplextw 整理自 Wikidata | `moztw/cc0-sentences` 的 `nan-TW/places_and_address.txt` | 提交 `b473f2a`（2025-08-16），在版本庫內 | CC0 | 擴充詞庫：辭典沒收的地名（第 9 節） |
+| `itaigi` | iTaigi 華台對照典 | `ChhoeTaigi/ChhoeTaigiDatabase` | 提交 `b33c6a1` | CC0 | M2 擴充詞庫 |
 | `taihoa` | 台華線頂對照典 | 同上 | 同上 | CC BY-SA 4.0 | M2 擴充詞庫、挖掘俗寫候選 |
 | `variants` | 本專案的俗寫對照表 | `data/variants/` | 隨版本庫 | CC BY-SA 4.0 | M2 字幕校對 |
 
 - 官方檔的快照放在 `data/sources/moe-official/kautian.ods`，**在版本庫內**；來源資訊（下載日、雜湊值）在同目錄的 `SNAPSHOT.txt`。更新用 `scripts/update-moe.sh`。
-- 學科術語彙整檔的快照放在 `data/sources/moe-terms/`，同樣在版本庫內，來源資訊在同目錄的 `SNAPSHOT.txt`；建置時核對雜湊值，不符就停止。
+- 學科術語彙整檔、公視新詞、地名的快照放在 `data/sources/moe-terms/`、`pts-taigi/`、`places/`，同樣在版本庫內，來源資訊在各目錄的 `SNAPSHOT.txt`；建置時核對雜湊值，不符就停止。
 - ChhoeTaigi 的三個檔不進版控，以 `scripts/fetch-sources.sh` 依 `data/sources/SOURCES.tsv`（鎖定提交、核對雜湊值）下載。
 
 ### 為什麼官方檔要放進版本庫
@@ -76,9 +78,11 @@
 
 ### 擴充詞庫
 
+- 公視台語台「台語新詞辭庫」（CC BY 4.0）：須標示。用字有專人編審，所以在擴充詞庫裡排第一；但不是教育部發布的，照樣標示「非教育部用字」，整段正字檢查不拿它當標準。
+- 台灣地名（CC0）：無限制。讀音由志工提供，和教育部的讀音對不起來的不收（見第 9 節）。
 - iTaigi（CC0）：無限制。但內容是群眾貢獻，品質不一，須過濾（見第 5 節）。
 - 台華線頂（CC BY-SA 4.0）：須標示、相同方式分享。由它衍生的資料（包含從中挖出來的俗寫對照）須採 CC BY-SA 4.0。因此 `data/variants/` 整個目錄採 CC BY-SA 4.0。
-- 這兩個來源的用字**不是**教育部推薦用字。回傳時一律標示來源，且排在教育部詞條之後。
+- 這些來源的用字**不是**教育部推薦用字。回傳時一律標示來源。教育部有這個詞時排在全部教育部詞條之後；沒有時才提前幾筆（[05-tools.md](05-tools.md) 第 2 節「擴充詞庫」）。
 
 ### 程式碼
 
@@ -400,7 +404,7 @@ CREATE INDEX ext_mandarin ON ext_entry(mandarin);
 
 ## 5. 擴充詞庫的過濾規則（M2）
 
-兩個擴充來源都很雜，只收全部符合下列條件的列。不合格的整列不收，不做修補。
+iTaigi 與台華線頂都很雜，只收全部符合下列條件的列（公視新詞與地名另見第 8、9 節）。不合格的整列不收，不做修補。
 
 1. `KipInput` 有填，`KipUnicode` 與 `KipInput` 都能被拼音解析器完整解析，而且是同一個音。以 `/` 並列的讀音逐一解析；第二個起如果只寫了不同的那個音節（`tsia̍h-pá--buē / bē`），音節數對不上，那不是整個詞的讀音，不收也不自己補全（少收 20 個讀音，那一筆的第一個讀音照收）。
 2. `HanLoTaibunKip` 不含拉丁字母（漢羅混寫），至少有一個漢字，沒有假名，也沒有代替缺字的記號（`規|髟`、`赤&#399`）。
@@ -501,8 +505,52 @@ CREATE INDEX ext_mandarin ON ext_entry(mandarin);
 - 擴充詞庫有同一個寫法、同一個讀音的，不再列一次，免得教育部的寫法又被標成「非教育部用字」。
 - 不用來產生俗寫候選（`variant-candidates.csv`），也不進以音找字的教育部詞表；以音找字把它和擴充詞庫放在同一個位置（[05-tools.md](05-tools.md) 第 3 節）。
 
-學科術語一律匯入，不受 `INCLUDE_EXTENDED` 影響。
+學科術語一律匯入，不受 `INCLUDE_EXTENDED` 影響（公視新詞與地名受影響）。
 
 ### 更新
 
 官方檔名帶版本日期，換版時檔名會變。更新步驟：從[檔案下載頁](https://stti.moe.edu.tw/file-download/newsData/?lang=sutgi)下載新的臺灣台語彙整檔，放進 `data/sources/moe-terms/`，改 `SNAPSHOT.txt` 與 `scripts/adapters/extended.ts` 裡的檔名，重新建置，依建置報告更新測試裡的筆數，並看過沒收的清單有沒有新的格式。
+
+## 8. 公視台語台「台語新詞辭庫」（`data/sources/pts-taigi/`）
+
+公視台語台編的新詞：新聞、科技、運動、生活（人工智慧 jîn-kang tì-huī、電子支付 tiān-tsú tsi-hù）。辭典沒有的現代說法，這裡最多。[公視的網站](https://taigiwords.taigitv.org.tw/zh_tw/dic)與 [Kemdict 整理的檔案](https://github.com/kemdict/kemdict-data-pts-taigitv)都標 CC BY 4.0。
+
+轉接器是 `scripts/adapters/pts-taigi.ts`。文字照原文保留，不合格的整列不收，不修補：
+
+| | 詞數 |
+|---|---|
+| 來源 | 2,157 |
+| 寫法含拼音、英文或數字（「K他命」「phòng-phuh」） | 171 |
+| 寫法含標點或不是漢字 | 5 |
+| 拼音無法解析，或字數與音節數不同 | 1 |
+| **收錄** | **1,980** |
+| 其中漢字與讀音都和教育部詞條相同（填 `moe_entry_id`） | 226 |
+
+- 一個詞有幾種華語說法（「故意四壞、敬遠」）時，每一種各有一個查詢鍵，`mandarin` 仍是整欄原文。
+- 並列的讀音裡字數對不上的，是另一個說法，不是這幾個字的讀音，只略過那一個。
+- 標籤不匯入。
+- 擴充詞庫之間，同一個寫法、同一個讀音只留一筆，公視的優先於 iTaigi 與台華線頂。
+- 不用來產生俗寫候選。
+
+更新：到 Kemdict 的專案看有沒有新的檔案，換掉檔案、`SNAPSHOT.txt` 與 `scripts/adapters/extended.ts` 裡的檔名，重新建置，依建置報告更新測試裡的筆數。
+
+## 9. 台灣地名（`data/sources/places/`）
+
+辭典附錄有縣市、鄉鎮市區與部分地名，村里、舊地名、聚落多半沒有（九份 Káu-hūn、二重埔 Jī-tîng-poo）。這份清單由 Supaplextw 整理自 Wikidata，放在 MozTW 的 CC0 例句專案裡，一行一個地名，括號裡是讀音。
+
+轉接器是 `scripts/adapters/places.ts`：
+
+| | 地名數 |
+|---|---|
+| 來源 | 2,354 |
+| 教育部辭典已經有 | 884 |
+| 有的字不是這樣唸 | 24 |
+| 拼音無法解析，或字數與音節數不同 | 18 |
+| 格式不同 | 1 |
+| **收錄** | **1,427** |
+
+- **教育部辭典有的一律不收**，只補沒有的。兩邊都有的 859 個地名裡，讀音相同的 810 個（94%），可見來源大致可靠。
+- 「有的字不是這樣唸」：某個字的讀音和教育部記錄過的每一個讀音都差很遠（聲音距離大於 0.5），多半是漏字或打錯。整列不收，不修補。地名常有特別的讀法（破車埔 Phòo），所以不要求完全相同。
+- 來源有的寫白話字，換成臺羅，其餘照原文。
+- 地名沒有另外的華語欄，用華語找時拿地名本身比對。
+- 回傳時 `type` 寫「地名，擴充詞庫，非教育部用字」。同樣的字當一般的詞唸，讀音常常不同（三千當地名唸 Sam-tshian），要看得出這是地名。

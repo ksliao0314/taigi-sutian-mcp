@@ -26,6 +26,8 @@ import {
 } from './adapters/extended.ts';
 import { loadMoe } from './adapters/moe.ts';
 import { loadTerms } from './adapters/moe-terms.ts';
+import { loadPlaces } from './adapters/places.ts';
+import { loadPtsWords } from './adapters/pts-taigi.ts';
 import type { MoeData } from './adapters/types.ts';
 import { loadSingles, loadVariants, type VariantRow } from './adapters/variants.ts';
 import { findCandidates } from './lib/candidates.ts';
@@ -43,6 +45,8 @@ const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SOURCES = join(ROOT, 'data/sources');
 const MOE_FILE = join(SOURCES, 'moe-official/kautian.ods');
 const TERMS_FILE = join(SOURCES, EXTENDED_SOURCES['moe-terms'].file);
+const PTS_FILE = join(SOURCES, EXTENDED_SOURCES['pts-taigi'].file);
+const PLACES_FILE = join(SOURCES, EXTENDED_SOURCES.places.file);
 const CHHOETAIGI: ChhoeTaigiSource[] = ['itaigi', 'taihoa'];
 const VARIANTS_FILE = join(ROOT, 'data/variants/seed.csv');
 const SINGLES_FILE = join(ROOT, 'data/variants/singles.csv');
@@ -125,7 +129,14 @@ function writeDatabase(
   terms: readonly MandarinTerm[],
   variants: readonly VariantRow[],
   extended: readonly [ExtendedSource, ExtendedData][],
-  sources: { moe: { downloaded: string; url: string }; terms: string; glossCommit: string; variants: string },
+  sources: {
+    moe: { downloaded: string; url: string };
+    terms: string;
+    words: string;
+    places: string;
+    glossCommit: string;
+    variants: string;
+  },
 ): Record<string, number> {
   rmSync(path, { force: true });
   const db = new DatabaseSync(path);
@@ -164,7 +175,12 @@ function writeDatabase(
 
   for (const [id] of extended) {
     const { name, license, licenseUrl, upstream, isMoe } = EXTENDED_SOURCES[id];
-    const version = id === 'moe-terms' ? sources.terms : sources.glossCommit;
+    const snapshots: Partial<Record<ExtendedSource, string>> = {
+      'moe-terms': sources.terms,
+      'pts-taigi': sources.words,
+      places: sources.places,
+    };
+    const version = snapshots[id] ?? sources.glossCommit;
     source(id, name, license, licenseUrl, upstream, version, isMoe ? 1 : 0);
   }
 
@@ -353,6 +369,10 @@ export function build({
   const snapshot = readSnapshot(MOE_FILE, bytes);
   const termsBytes = readFileSync(TERMS_FILE);
   const termsSnapshot = readSnapshot(TERMS_FILE, termsBytes);
+  const wordsBytes = readFileSync(PTS_FILE);
+  const wordsSnapshot = readSnapshot(PTS_FILE, wordsBytes);
+  const placesBytes = readFileSync(PLACES_FILE);
+  const placesSnapshot = readSnapshot(PLACES_FILE, placesBytes);
   const glossCommit = readPinnedCommit();
   const variantsCsv = readFileSync(variantsFile, 'utf8');
   const { variants, problems } = loadVariants(variantsCsv, moe.entries);
@@ -362,9 +382,16 @@ export function build({
     id,
     loadExtended(id, readFileSync(join(SOURCES, EXTENDED_SOURCES[id].file), 'utf8'), moe.entries),
   ]);
+  const modern: [ExtendedSource, ExtendedData][] = options.includeExtended
+    ? [
+        ['pts-taigi', loadPtsWords(wordsBytes.toString('utf8'), moe.entries)],
+        ['places', loadPlaces(placesBytes.toString('utf8'), moe.entries)],
+      ]
+    : [];
   // 順序和 EXTENDED_SOURCES 相同：同一個寫法，教育部的學科術語排在擴充詞庫前面
   const extended: [ExtendedSource, ExtendedData][] = [
     ['moe-terms', loadTerms(termsBytes, moe.entries)],
+    ...modern,
     ...others,
   ];
 
@@ -374,6 +401,8 @@ export function build({
   const tables = writeDatabase(`${database}.tmp`, moe, gloss, terms, variants, extended, {
     moe: snapshot,
     terms: termsSnapshot.version,
+    words: wordsSnapshot.version,
+    places: placesSnapshot.version,
     glossCommit,
     variants: createHash('sha256').update(variantsCsv).digest('hex').slice(0, 12),
   });
@@ -389,7 +418,7 @@ export function build({
   writeFileSync(join(options.outDir, 'lexicon.json'), lexiconText);
   const extraFile = join(options.outDir, 'extended.tsv');
   writeFileSync(extraFile, packExtended(buildExtended(extended)));
-  // 俗寫候選只看教育部以外的詞庫：學科術語是教育部自己的寫法
+  // 俗寫候選只看群眾與舊辭典的詞庫：學科術語是教育部自己的寫法，公視照教育部的用字原則
   const candidateFile = join(options.outDir, 'variant-candidates.csv');
   const candidates = findCandidates(others, moe, gloss, variants);
   if (options.includeExtended) writeFileSync(candidateFile, writeCsv(candidates));
@@ -403,6 +432,9 @@ export function build({
     sources: {
       moe: snapshot.downloaded,
       'moe-terms': termsSnapshot.version,
+      ...(options.includeExtended
+        ? { 'pts-taigi': wordsSnapshot.version, places: placesSnapshot.version }
+        : {}),
       ...(gloss ? { 'moe-gloss': glossCommit } : {}),
     },
     sheets: moe.sheetCounts,
@@ -427,7 +459,13 @@ export function build({
     extended: Object.fromEntries(
       extended.map(([id, { rows, entries: kept, dropped, sameAsMoe }]) => [
         id,
-        { rows, kept: kept.length, dropped, same_as_moe: sameAsMoe },
+        // 公視的一個詞有幾種華語說法時是好幾列，這裡算詞
+        {
+          rows,
+          kept: new Set(kept.map(({ upstreamId, han }) => `${upstreamId} ${han}`)).size,
+          dropped,
+          same_as_moe: sameAsMoe,
+        },
       ]),
     ),
     variant_candidates: tally(candidates, (c) => c.shared_meaning),

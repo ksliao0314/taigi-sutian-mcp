@@ -27,6 +27,14 @@
 
 這個檔案原封不動保存，**不可修改**。它是教育部的寫法，但不是《臺灣台語常用詞辭典》的詞目，在資料庫裡另立來源 `moe-terms`。怎麼讀進來、怎麼更新，見 `docs/02-data.md` 第 7 節。
 
+## `pts-taigi/`：公視台語台「台語新詞辭庫」（在版本庫內）
+
+`scrape-20260618T093605Z.json`，取自 <https://github.com/kemdict/kemdict-data-pts-taigitv>（Kemdict 從公視的網站整理），CC BY 4.0（[條款全文](https://creativecommons.org/licenses/by/4.0/legalcode)）。擴充詞庫，不是教育部用字。提交、日期與雜湊值在同目錄的 `SNAPSHOT.txt`。怎麼讀見 `docs/02-data.md` 第 8 節。
+
+## `places/`：台灣地名台語讀音（在版本庫內）
+
+`places_and_address.txt`，取自 <https://github.com/moztw/cc0-sentences>（Supaplextw 整理自 Wikidata），CC0 1.0（[條款全文](https://creativecommons.org/publicdomain/zero/1.0/legalcode)）。擴充詞庫，不是教育部用字。提交、日期與雜湊值在同目錄的 `SNAPSHOT.txt`。怎麼讀見 `docs/02-data.md` 第 9 節。
+
 ## `chhoetaigi/`：ChhoeTaigi 資料庫（不在版本庫內）
 
 取得處：<https://github.com/ChhoeTaigi/ChhoeTaigiDatabase>，提交 `b33c6a1fcc2d11a2962e76b6055d528d11677c3b`。依 `SOURCES.tsv` 下載並逐檔核對 SHA-256：

@@ -1,4 +1,4 @@
-/** 擴充詞庫的過濾與保存（docs/02-data.md 第 5 節）。學科術語另見 moe-terms.test.ts。 */
+/** ChhoeTaigi 整理的擴充詞庫（docs/02-data.md 第 5 節）。學科術語、公視的新詞另有測試。 */
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, describe, expect, inject, test } from 'vitest';
@@ -9,7 +9,7 @@ import { searchKey } from '../../src/core/text.ts';
 const report = inject('report');
 const db = new DatabaseSync(inject('database'), { readOnly: true });
 afterAll(() => db.close());
-const rows = db.prepare("SELECT * FROM ext_entry WHERE source_id != 'moe-terms'").all() as Record<
+const rows = db.prepare("SELECT * FROM ext_entry WHERE source_id IN ('itaigi', 'taihoa')").all() as Record<
   string,
   string | number | null
 >[];
@@ -21,7 +21,7 @@ const upstream = { itaigi: read('itaigi'), taihoa: read('taihoa') };
 
 describe('建置報告', () => {
   test('各來源收了幾列、濾掉幾列與原因', () => {
-    const { 'moe-terms': _terms, ...extended } = report.extended;
+    const { 'moe-terms': _terms, 'pts-taigi': _words, places: _places, ...extended } = report.extended;
     expect(extended).toEqual({
       itaigi: {
         rows: 19_775,

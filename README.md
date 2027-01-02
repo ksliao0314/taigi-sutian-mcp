@@ -130,13 +130,15 @@ npm run data:build
 | 教育部《臺灣台語常用詞辭典》 | CC BY-ND 3.0 TW（創用 CC 姓名標示－禁止改作 3.0 臺灣） | 主資料，原文照錄 |
 | 教育部辭典舊版的「對應華語」（ChhoeTaigi 整理） | CC BY-ND 3.0 TW | 用華語找台語 |
 | 教育部學科術語臺灣台語對譯 | [教育部網站資料開放宣告](https://stti.moe.edu.tw/website-information-opening-announcement/?lang=sutgi)（可重製、改作，須註明出處） | 辭典沒收的學科術語怎麼說，標示「教育部學科術語對譯，不是辭典詞目」 |
+| [公視台語台「台語新詞辭庫」](https://taigiwords.taigitv.org.tw/zh_tw/dic)（[Kemdict](https://github.com/kemdict/kemdict-data-pts-taigitv) 整理） | CC BY 4.0 | 教育部沒收的新詞，標示「非教育部用字」 |
+| [台灣地名台語讀音](https://github.com/moztw/cc0-sentences)（Supaplextw 整理自 Wikidata） | CC0 1.0 | 教育部沒收的地名，標示「非教育部用字」 |
 | iTaigi 華台對照典 | CC0 1.0 | 教育部沒收的詞，標示「非教育部用字」 |
 | 台華線頂對照典 | CC BY-SA 4.0 | 教育部沒收的詞，標示「非教育部用字」 |
 | 本專案的俗寫對照表（`data/variants/`） | CC BY-SA 4.0 | 找出借音字 |
 
 程式碼與文件採 [MIT 授權](LICENSE)，不適用於上表的資料。採「非商業性」授權的辭典（台日大辭典等）不納入。授權聲明見 [NOTICE](NOTICE)，完整說明見 [docs/02-data.md](docs/02-data.md)。
 
-感謝教育部、[ChhoeTaigi 找台語](https://github.com/ChhoeTaigi/ChhoeTaigiDatabase)、iTaigi 與台華線頂的編者，把這些資料開放出來。
+感謝教育部、[ChhoeTaigi 找台語](https://github.com/ChhoeTaigi/ChhoeTaigiDatabase)、公視台語台、Kemdict、Supaplextw 與 MozTW、iTaigi、台華線頂的編者，把這些資料開放出來。
 
 正字檢查與漢字標音在正確台語文字上的表現，是用教育部閩南語語音語料庫（TAT_MOE）的文字檔量測的，該檔由國家教育研究院提供。本專案不含語料內容，只記錄量到的數字（[docs/08-testing.md](docs/08-testing.md) 第 7 節）。感謝教育部。
 

@@ -1,0 +1,7 @@
+file          places_and_address.txt
+url           https://raw.githubusercontent.com/moztw/cc0-sentences/b473f2a3ee52920dce26d86cc02117479e257c18/nan-TW/places_and_address.txt
+page          https://github.com/moztw/cc0-sentences/tree/master/nan-TW
+downloaded    2027-01-02
+version       2025-08-16
+bytes         75499
+sha256        0f9a5094a64d096b1badc4e06408ff0372916b4af46c06fbfd7123f4968d4d8b
