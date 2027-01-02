@@ -8,7 +8,7 @@ import { lookupTool } from './tools/lookup.ts';
 import { searchTool } from './tools/search.ts';
 import { soundMatchTool } from './tools/sound-match.ts';
 
-export const SERVER_INFO = { name: 'taigi-sutian', title: '台語正字查詢', version: '0.3.7' };
+export const SERVER_INFO = { name: 'taigi-sutian', title: '台語正字查詢', version: '0.3.8' };
 
 export const DEFAULT_ENTRY_URL = 'https://sutian.moe.edu.tw/zh-hant/su/{id}/';
 

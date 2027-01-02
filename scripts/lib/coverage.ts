@@ -145,6 +145,24 @@ export async function mixedSentences(
   }
 }
 
+/** 用華語問台語怎麼說的幾種問法 */
+const ASKED: Readonly<Record<string, (word: string) => string>> = {
+  放在前面: (word) => `${word}台語怎麼說`,
+  加引號: (word) => `台語的「${word}」怎麼說？`,
+  放在後面: (word) => `台語怎麼說${word}`,
+  客氣的: (word) => `請問${word}用台語怎麼說`,
+  這個詞: (word) => `「${word}」這個詞台語怎麼說`,
+};
+const SIMPLE_ASKED: Readonly<Record<string, string>> = {
+  麼: '么',
+  語: '语',
+  說: '说',
+  請: '请',
+  問: '问',
+  個: '个',
+  詞: '词',
+};
+
 /** 簡體字：和用繁體字查的結果相同。繁簡對照是另外準備的，不跟著程式的表變 */
 export async function simplified(context: ToolContext, words: readonly string[], tally: Tally) {
   const usage = '搜尋：簡體字的華語詞';
@@ -170,6 +188,17 @@ export async function simplified(context: ToolContext, words: readonly string[],
       (await first(simple)) === (await first(word)),
       `${simple}（${word}）`,
     );
+  }
+  for (const [word, simple] of sample(asked, 100)) {
+    const wanted = await first(word);
+    for (const [name, ask] of Object.entries(ASKED)) {
+      for (const [written, query] of [
+        ['繁體', ask(word)],
+        ['簡體', ask(simple).replace(/[麼語說請問個詞]/g, (char) => SIMPLE_ASKED[char] ?? char)],
+      ] as const) {
+        tally.one('搜尋：問句', written, (await first(query)) === wanted, `${query}（${name}）`);
+      }
+    }
   }
 }
 

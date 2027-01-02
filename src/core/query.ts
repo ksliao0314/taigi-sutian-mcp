@@ -8,25 +8,34 @@ import { keyToneless, parseWord, type Syllable } from './tl.ts';
 const TAIGI = '(?:[台臺]語|閩南語|[台臺]灣話|[台臺]文)';
 const HOW = '(?:怎麼|怎樣|如何|按怎|安怎)';
 const SAY = '(?:說|講|唸|念|讀|寫|發音|表達|翻譯)';
-const wrapped = (before: string, after: string) => new RegExp(`^(?:請問)?(?:${before})|(?:${after})$`, 'gu');
-/** 說了是在問台語的 */
-const ASKED = wrapped(
-  `${TAIGI}(?:的(?=「)|${HOW}${SAY}\\s*|\\s*[:：]\\s*)|${HOW}用${TAIGI}${SAY}\\s*`,
-  `[\\s,，]*(?:的|用)?${TAIGI}(?:的)?(?:要|該)?(?:${HOW}${SAY}|是什麼|[說講寫]法)|的${TAIGI}(?:正字)?`,
+const QUOTED = '[「『"](.+)[」』"]';
+/** 「毋通」這個詞怎麼唸 */
+const THIS = '(?:這一?[個个句]?(?:詞|字|話|說法))?';
+const whole = (...frames: string[]) => frames.map((frame) => new RegExp(`^${frame}$`, 'u'));
+/** 說了是在問台語的：整句是問句，括號裡才是要查的 */
+const ASKED = whole(
+  `${TAIGI}的?\\s*${QUOTED}${THIS}(?:要|該)?(?:${HOW}${SAY}|是什麼(?:意思)?|[說講寫唸]法)?`,
+  `(?:${TAIGI}${HOW}${SAY}|${HOW}用${TAIGI}${SAY}|${TAIGI}\\s*[:：]|${TAIGI}(?=\\s))\\s*[,，:：]?\\s*(.+)`,
+  `(.+?)${THIS}[\\s,，]*(?:的|用)?${TAIGI}(?:的)?(?:要|該)?(?:${HOW}${SAY}|是什麼|[說講寫]法)`,
+  `(.+?)${THIS}(?:要|該)?${HOW}用${TAIGI}${SAY}`,
+  `(.+?)(?:的|\\s+)${TAIGI}(?:正字)?`,
 );
 /** 問一個詞的讀音、寫法、意思的。華語句子也會這樣結尾（這個字怎麼寫），所以只在查不到時才拿掉。「這是什麼意思」問的不是「這」 */
-const ASKED_WORD = wrapped(
-  '(?!)',
-  `[\\s,，]*(?:要|該)?${HOW}[唸念讀寫]|(?<=..)是什麼意思|的(?:讀音|發音|唸法|正字)`,
+const ASKED_WORD = whole(
+  `(?:${TAIGI}的?)?(.+?)${THIS}[\\s,，]*(?:要|該)?${HOW}${SAY}`,
+  `(?:${TAIGI}的?)?(..+?)${THIS}是什麼意思`,
+  `(?:${TAIGI}的?)?(.+?)${THIS}的(?:讀音|發音|唸法|寫法|正字)`,
+  `(?:${TAIGI}的?)?(..+?)${THIS}的意思`,
 );
 
-const strip = (query: string, pattern: RegExp): string => {
-  const rest = query
-    .replace(/[?？]+$/u, '')
-    .replace(pattern, '')
-    .replace(/^[「『"'\s]+|[」』"'\s]+$/gu, '');
+/** 去掉句尾的問號和外面的引號；是問句的，只留要查的那幾個字 */
+function strip(query: string, frames: readonly RegExp[]): string {
+  const asked = query.replace(/[?？\s]+$/u, '');
+  const polite = asked.replace(/^請問(?:一下)?[\s,，]*/u, '');
+  const inner = frames.map((frame) => frame.exec(polite)?.[1]).find((word) => word !== undefined);
+  const rest = (inner ?? asked).replace(/^[「『"'\s]+|[」』"'\s]+$/gu, '');
   return rest === '' ? query : rest;
-};
+}
 
 /** 「不可以台語怎麼說」→ 不可以。沒有外殼、或拿掉就沒有字時，照原樣 */
 export const unwrapQuestion = (query: string): string => strip(query, ASKED);
@@ -62,7 +71,7 @@ export function plainWord(query: string): Plain | null {
     return { han, syllables, written, sure: isBracketed || (isSameLength && written.includes('-')) };
   }
   const han = strip(unwrapQuestion(query), ASKED_WORD);
-  return han === strip(query, /$^/u) ? null : { han, syllables: null, written: '', sure: true };
+  return han === strip(query, []) ? null : { han, syllables: null, written: '', sure: true };
 }
 
 /** 有標調時連聲調一起比；沒標調的只比音節 */

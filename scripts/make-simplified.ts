@@ -59,9 +59,12 @@ const chars = [...PAIRS];
 const TO_TRADITIONAL = new Map(chars.flatMap((char, i) => (i % 2 === 0 ? [[char, chars[i + 1] ?? char]] : [])));
 const SIMPLIFIED = new RegExp(\`[\${[...TO_TRADITIONAL.keys()].join('')}]\`, 'gu');
 
+/** 簡體的「什么、怎么」。「么」是台語的詞（么兒），只有這幾個字後面才換 */
+const WHAT = /(?<=[什甚怎這那多])么/gu;
+
 /** 簡體字換成繁體字。辭典裡有出現的字（个、后）一律不動 */
 export const toTraditional = (text: string): string =>
-  text.replace(SIMPLIFIED, (char) => TO_TRADITIONAL.get(char) ?? char);
+  text.replace(SIMPLIFIED, (char) => TO_TRADITIONAL.get(char) ?? char).replace(WHAT, '麼');
 
 /** 供測試核對：收了哪些簡體字 */
 export const simplifiedChars = (): string[] => [...TO_TRADITIONAL.keys()];
