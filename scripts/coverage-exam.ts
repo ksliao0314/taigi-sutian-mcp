@@ -2,6 +2,7 @@
  * 用法總考：五個工具的每一種用法各有一份考卷，一次量完（docs/14-coverage.md）。
  *   npm run exam:coverage                 約一分鐘
  *   npm run exam:coverage -- --list 30    另外列出每一種用法最常錯的 30 個
+ *   npm run exam:coverage -- --sample 60  另外抽 60 個沒中的地方，連同例句列出來，看是真的錯還是答案不只一個
  *   npm run exam:coverage -- --save       存成基線，之後比較前後
  * 考題都從辭典自己的資料產生，結果固定。要看例句佐證的，用一半例句建資料庫、拿另一半來考，兩半輪流。
  */
@@ -29,7 +30,6 @@ import {
   conversions,
   exampleText,
   lookupEntries,
-  type Misses,
   properNames,
   type Scores,
   sample,
@@ -87,6 +87,10 @@ async function mandarinWord(
       return owner === undefined ? [] : [context.lexicon.entry(owner).han];
     });
     tally.miss(usage, `${word} → ${shown.join('、')}`, places.length - helped.size);
+    for (const place of places) {
+      if (helped.has(place)) continue;
+      tally.place(usage, `${word} → ${shown.join('、')}　${place.example.mandarin} ${place.example.han}`);
+    }
   }
 }
 
@@ -446,6 +450,7 @@ async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       list: { type: 'string', default: '0' },
+      sample: { type: 'string', default: '0' },
       part: { type: 'string' },
       save: { type: 'boolean', default: false },
     },
@@ -453,7 +458,7 @@ async function main(): Promise<void> {
   if (values.part !== undefined) {
     const tally = new Tally();
     await (values.part === 'whole' ? whole(tally) : half(Number(values.part), tally));
-    console.log(JSON.stringify({ scores: tally.scores, misses: tally.misses }));
+    console.log(JSON.stringify({ scores: tally.scores, misses: tally.misses, places: tally.places }));
     return;
   }
   const self = fileURLToPath(import.meta.url);
@@ -466,7 +471,10 @@ async function main(): Promise<void> {
           maxBuffer: 1 << 26,
         },
       );
-      return JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as { scores: Scores; misses: Misses };
+      return JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as Pick<
+        Tally,
+        'scores' | 'misses' | 'places'
+      >;
     }),
   );
   const total: Scores = {};
@@ -488,6 +496,8 @@ async function main(): Promise<void> {
       for (const [what, n] of misses[usage] ?? []) missed.set(what, (missed.get(what) ?? 0) + n);
     const worst = [...missed].sort((a, b) => b[1] - a[1]).slice(0, Number(values.list));
     if (worst.length > 0) console.log(worst.map(([what, n]) => `    ${n}　${what}`).join('\n'));
+    const places = Number(values.sample) > 0 ? parts.flatMap((part) => part.places[usage] ?? []) : [];
+    for (const place of sample(places, Number(values.sample))) console.log(`    ・${place}`);
   }
   if (values.save) writeFileSync(BASELINE, `${JSON.stringify(total, null, 2)}\n`);
 }

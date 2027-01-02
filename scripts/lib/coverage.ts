@@ -33,6 +33,8 @@ export function sumInto(
 export class Tally {
   readonly scores: Scores = {};
   readonly misses: Misses = {};
+  /** 每一個沒中的地方：查什麼、列了什麼、那一句怎麼寫。抽樣看是真的錯，還是答案不只一個 */
+  readonly places: Record<string, string[]> = {};
 
   add(usage: string, metric: string, right: number, total: number): void {
     sumInto(this.scores, usage, metric, [right, total]);
@@ -42,6 +44,10 @@ export class Tally {
   one(usage: string, metric: string, right: boolean, what?: string): void {
     this.add(usage, metric, Number(right), 1);
     if (!right && what) this.miss(usage, what, 1);
+  }
+
+  place(usage: string, what: string): void {
+    this.places[usage] = [...(this.places[usage] ?? []), what];
   }
 
   miss(usage: string, what: string, times: number): void {
