@@ -240,7 +240,7 @@ export function soundMatch(
   input: ReadableInput,
   { limit, hint, segment, linked: others = [] }: SoundOptions,
 ): SoundResult {
-  const variant = (input.type === 'hanzi' && lexicon.variants.get(input.text)) || null;
+  const variant = (input.type === 'hanzi' && lexicon.variantOf(input.text)) || null;
   const fromTable = (variant?.targets ?? []).map((target): SoundCandidate => {
     const owner = lexicon.indexOf(target.entryId) ?? -1;
     return {

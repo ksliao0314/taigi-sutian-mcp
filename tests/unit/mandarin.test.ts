@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { isDefinedAs, pieces, split } from '../../src/core/mandarin.ts';
+import { isDefinedAs, pieces, simpler, split } from '../../src/core/mandarin.ts';
 
 test.each([
   ['不可以、不要。', '不要', true],
@@ -9,6 +9,13 @@ test.each([
   ['形容人很客氣。', '客氣', false],
 ])('釋義「%s」是不是就在說「%s」：%s', (definition, term, expected) => {
   expect(isDefinedAs(definition, term)).toBe(expected);
+});
+
+test('去掉程度副詞：問句不拆，「好不好」不是「不好」', () => {
+  expect(simpler('很累')).toContain('累');
+  expect(simpler('好不好')).not.toContain('不好');
+  expect(simpler('真的假的')).not.toContain('假的');
+  expect(simpler('真假')).not.toContain('假');
 });
 
 test('拆開來找：拼音與英文整串算一段，不拆成字母', () => {

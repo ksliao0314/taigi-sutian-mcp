@@ -102,7 +102,7 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
     }
 
     // 辭典與對照表都沒有的寫法，擴充詞庫可能收過（剉冰 → 礤冰）
-    const unknown = read.type === 'hanzi' && !lexicon.variants.get(read.text) && !lexicon.byHan(query).length;
+    const unknown = read.type === 'hanzi' && !lexicon.variantOf(read.text) && !lexicon.byHan(query).length;
     const official = unknown ? lexicon.byHanVariant(query) : [];
     const link = unknown && official.length === 0 ? await linkedEntries(context, query) : null;
     const linked = (link?.ids ?? []).flatMap((id) => lexicon.indexOf(id) ?? []);

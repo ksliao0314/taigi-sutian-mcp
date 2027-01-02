@@ -1,9 +1,9 @@
 import * as z from 'zod/v4';
 import type { ExtEntry } from '../../core/extended.ts';
 import type { Variant } from '../../core/lexicon.ts';
-import { isDefinedAs } from '../../core/mandarin.ts';
+import { isDefinedAs, isPlainer } from '../../core/mandarin.ts';
 import { bareText, officialMatches } from '../../core/sound.ts';
-import { hanKey, hasHan, searchKey, stripHanMarks } from '../../core/text.ts';
+import { hanKey, hasHan, searchKey, searchText, stripHanMarks } from '../../core/text.ts';
 import { hasToneInfo, keyTonal, keyToneless, parseWord } from '../../core/tl.ts';
 import type { Entry, ExtendedKey, MandarinHit } from '../../store/types.ts';
 import { formatBrief, formatEntry, formatFooter } from '../format.ts';
@@ -62,6 +62,7 @@ interface Suggestion {
   entry: Entry;
   reason:
     | 'mandarin'
+    | 'simpler'
     | 'mentioned'
     | 'headword'
     | 'linked'
@@ -135,7 +136,7 @@ async function byHan(context: ToolContext, query: string, limit: number): Promis
   if (variants.length > 0) return found({ official: variants }, 'han_variant', limit);
 
   // 到這裡才取詞表：讀一次 context.lexicon 就會載入整份，直接查得到的詞用不到它
-  const variant = context.lexicon.variants.get(bareText(query));
+  const variant = context.lexicon.variantOf(bareText(query));
   if (variant) {
     // 正字由好幾個詞組成時（金拍謝 → 真＋歹勢），每個詞都要列，不受 limit 限制
     const official = await store.getEntries(variant.targets.map((t) => t.entryId));
@@ -174,6 +175,8 @@ interface Suggested {
   phrase?: Attested | null;
   /** 列 linked 的依據 */
   evidence?: string;
+  /** 列 simpler 的那個華語詞 */
+  term?: string;
 }
 
 /** 依序列出各種理由的詞條，同一個詞條只列一次，至多 SUGGESTIONS 個 */
@@ -191,7 +194,9 @@ async function listed(
 
 /**
  * 當成華語詞查：same 是對應的台語詞；沒有的話，mentioned 是釋義裡提到它的詞條。
- * 「金門」只在「蘆黍」的釋義裡出現（金門、澎湖種植很多），不能說蘆黍就是金門的台語
+ * 「金門」只在「蘆黍」的釋義裡出現（金門、澎湖種植很多），不能說蘆黍就是金門的台語。
+ * simpler 是查詢本身沒有、去掉「很」「好」「了」之類的字才對到的：「好餓」的「餓」是枵，但「網吧」不是「網」。
+ * term 是對到的華語詞；去掉的字不會認錯時（很累），plainer 是 true
  */
 async function byMandarin({ store, lexicon }: ToolContext, query: string) {
   const hits = await store.findByMandarin(query, SUGGESTIONS);
@@ -203,8 +208,13 @@ async function byMandarin({ store, lexicon }: ToolContext, query: string) {
     const sameWord = mandarin.some((word) => searchKey(word) === searchKey(stripHanMarks(han)));
     return !sameWord && senses.some(({ definition }) => isDefinedAs(definition, term));
   };
-  const same = hits.filter(isSame).map(({ id }) => id);
-  return { same, mentioned: same.length > 0 ? [] : hits.map(({ id }) => id) };
+  const term = hits[0]?.term ?? '';
+  const ids = hits.filter(isSame).map(({ id }) => id);
+  if (term !== searchText(query.trim())) {
+    return { same: [], mentioned: [], simpler: ids, term, plainer: isPlainer(query, term) };
+  }
+  const mentioned = ids.length > 0 ? [] : hits.map(({ id }) => id);
+  return { same: ids, mentioned, simpler: [], term, plainer: false };
 }
 
 /**
@@ -214,19 +224,24 @@ async function byMandarin({ store, lexicon }: ToolContext, query: string) {
  */
 async function suggestByHan(context: ToolContext, query: string): Promise<Suggested> {
   const { store } = context;
-  const [phrase, { same, mentioned }, part] = await Promise.all([
+  const [phrase, { same, mentioned, simpler, term, plainer }, part] = await Promise.all([
     attest(context, query),
     byMandarin(context, query),
     store.search({ query, scope: 'headword', limit: SUGGESTIONS, offset: 0, includeExtended: false }),
   ]);
-  if (phrase && (phrase.kind === 'quoted' || same.length === 0)) {
+  if (phrase && (phrase.kind === 'quoted' || same.length + simpler.length === 0)) {
     // 例句這樣寫，同時也是華語詞的（煮飯）：對應的台語詞也列
     const reason = phrase.kind === 'negation' ? 'negation' : 'part';
-    return { suggested: await listed(context, [reason, phrase.parts], ['mandarin', same]), phrase };
+    const groups = [
+      [reason, phrase.parts],
+      ['mandarin', same],
+      ['simpler', plainer ? simpler : []],
+    ] as const;
+    return { suggested: await listed(context, ...groups), phrase, term };
   }
-  const link = same.length === 0 ? await linkedEntries(context, query) : null;
+  const link = same.length === 0 && !plainer ? await linkedEntries(context, query) : null;
   // 已經知道是什麼詞，就不必再猜聲音
-  const known = same.length + mentioned.length > 0 || link !== null;
+  const known = same.length + mentioned.length > 0 || plainer || link !== null;
   const sounds = known ? [] : soundsLike(context, query, isLikely).map(({ id }) => id);
   const longer = part.hits.flatMap((h) => h.id ?? []);
   return {
@@ -234,10 +249,12 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
       context,
       ['mandarin', same],
       ['linked', link?.ids ?? []],
+      ['simpler', link ? [] : simpler],
       ['mentioned', mentioned],
       ['headword', longer],
       ['sound', sounds],
     ),
+    term,
     ...(link && { evidence: link.evidence }),
   };
 }
@@ -295,6 +312,7 @@ const SUGGESTION_TITLE: Record<Suggestion['reason'], string> = {
   negation: '辭典收的是這幾個：',
   spoken: '可能是好幾個詞連在一起。依序拆開，讀音相同的詞（同音的不只一個，請依意思確認）：',
   mandarin: '如果查的是華語詞，對應的台語詞是：',
+  simpler: '',
   mentioned: '釋義裡提到這個詞的（不一定是同一個意思，請看釋義）：',
   linked: '擴充詞庫對到的教育部詞條（意思相符的話，用這裡的寫法）：',
   headword: '詞目裡包含這幾個字的：',
@@ -364,13 +382,17 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       const ids = unexplained.flatMap(({ listedUnder = [] }) => listedUnder.map(({ id }) => id));
       advised = { suggested: await listed(context, ['kin', ids]) };
     }
-    const { suggested, phrase, evidence = '' } = advised;
+    const { suggested, phrase, evidence = '', term = '' } = advised;
     const suggestions = suggested.map(({ entry }) => present.brief(entry));
     const groups = Object.entries(SUGGESTION_TITLE).flatMap(([reason, title]) => {
       const list = suggestions.filter((_, i) => suggested[i]?.reason === reason);
-      return list.length > 0 ? [{ title, list }] : [];
+      const shown = title || `辭典的對應華語沒有「${query}」。「${term}」的台語是下面這幾個，意思相符才用：`;
+      return list.length > 0 ? [{ title: shown, list }] : [];
     });
-    const why = groups.map(({ title, list }) => `${title}${list.map((e) => e.han).join('、')}。`);
+    // 諺語的詞目自己就有句號
+    const why = groups.map(({ title, list }) =>
+      `${title}${list.map((e) => e.han).join('、')}。`.replace(/(?<=[。！？])。$/u, ''),
+    );
     // 下一步該怎麼做。有些 AI 工具只看結構化資料，所以每一句都同時放進 meta.notice
     const bySound = suggested.some(({ reason }) => reason === 'sound');
     const advice = [

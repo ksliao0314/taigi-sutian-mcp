@@ -255,6 +255,28 @@ describe('查無結果不是錯誤', () => {
     }
   });
 
+  test('去掉「很」「吧」才對得到的華語詞：說明是哪個詞的台語，不說就是查的那個詞', async () => {
+    for (const [query, term, han] of [
+      ['很累', '累', '忝'],
+      ['網吧', '網', '網'],
+    ] as const) {
+      const { data, text } = await lookup(query);
+      expect(data.meta.notice).not.toContain('對應的台語詞是');
+      expect(text).toContain(`辭典的對應華語沒有「${query}」。「${term}」的台語是下面這幾個，意思相符才用：`);
+      expect(data.suggestions[0].han).toContain(han);
+    }
+  });
+
+  test('諺語自己有句號時，不再加一個', async () => {
+    const { data } = await lookup('戲尾');
+    expect(data.meta.notice).toContain('好酒沉甕底，好戲佇戲尾。');
+    expect(data.meta.notice).not.toContain('。。');
+  });
+
+  test.each(['A賽', 'a賽', 'Ａ賽', 'ａ賽'])('對照表的英文字母不分大小寫、全形半形：%s', async (query) => {
+    expect((await lookup(query)).data.results[0]).toMatchObject({ han: '會使' });
+  });
+
   test('沒有釋義的詞目：說它是哪個詞的反義詞，並附上那個詞條', async () => {
     const { data, text } = await lookup('好食');
     expect(data.results[0]).toMatchObject({ id: 18210, gloss: null });

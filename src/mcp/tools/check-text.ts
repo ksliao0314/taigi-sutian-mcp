@@ -1,6 +1,8 @@
 import * as z from 'zod/v4';
+import { annotateHan } from '../../core/annotate.ts';
 import { checkText, type Suggestion } from '../../core/check.ts';
 import type { Lexicon } from '../../core/lexicon.ts';
+import type { Register } from '../../core/reading.ts';
 import { parseText } from '../../core/subtitle.ts';
 import { stripHanMarks } from '../../core/text.ts';
 import { formatFooter, formatReading, formatSource } from '../format.ts';
@@ -91,8 +93,10 @@ const output = z.object({
           tl: z.string().nullable().describe('臺羅拼音；呼叫端自己的用字查不到辭典時為 null'),
           registers: z
             .array(z.enum(['', '文', '白', '俗']))
-            .describe('每個成分的讀音是文讀、白讀、俗讀，或官方沒有標；順序與 entries 相同'),
-          entries: z.array(entryBriefSchema).describe('辭典詞條；由多個詞組成時每個成分一筆'),
+            .describe('tl 裡每個詞的讀音是文讀、白讀、俗讀，或官方沒有標'),
+          entries: z
+            .array(entryBriefSchema)
+            .describe('辭典詞條；由多個詞組成時每個成分一筆，只換了其中一個字的只有那個字'),
         }),
       ),
       note: z.string().nullable(),
@@ -158,17 +162,22 @@ function meanings(lexicon: Lexicon, suggestions: readonly Suggestion[]): string 
   return listed.length > 0 ? `辭典釋義　${listed.join('　')}` : null;
 }
 
-function formatSuggestion(lexicon: Lexicon, { han, parts }: Suggestion): string {
-  const words = parts.map(({ owner }) => stripHanMarks(lexicon.entry(owner).han));
-  // 只換了其中幾個字的（是不是 → 是毋是），讀音只有那幾個字的，所以寫明是哪個字
-  const partial = [...words.join('')].length < [...han].length;
-  const reading = parts
-    .map(
-      ({ tl, register }, i) =>
-        `${partial ? `${words[i]} ` : ''}${formatReading({ tl, register, note: null })}`,
-    )
+/**
+ * 整個建議怎麼唸，一個詞一個讀音；查不到的是空的。
+ * 只換了其中幾個字的（是不是 → 是毋是），parts 只有那幾個字（毋），其他字的讀音照漢字標音的做法補上
+ */
+function readings(lexicon: Lexicon, { han, parts }: Suggestion): { tl: string; register: Register }[] {
+  const covered = parts.map(({ owner }) => stripHanMarks(lexicon.entry(owner).han)).join('');
+  if (parts.length === 0 || [...covered].length >= [...han].length) return parts;
+  const words = annotateHan(lexicon, han).lines.flat();
+  return words.flatMap((word) => (typeof word === 'string' ? [] : [word.reading]));
+}
+
+function formatSuggestion(lexicon: Lexicon, suggestion: Suggestion): string {
+  const reading = readings(lexicon, suggestion)
+    .map(({ tl, register }) => formatReading({ tl, register, note: null }))
     .join(' ');
-  return reading ? `${han}（${reading}）` : han;
+  return reading ? `${suggestion.han}（${reading}）` : suggestion.han;
 }
 
 function formatFinding(lexicon: Lexicon, f: FindingOutput, suggestions: readonly Suggestion[]): string {
@@ -216,12 +225,15 @@ export const checkTextTool: ToolDefinition<z.infer<typeof input>, Output> = {
       customTerms: custom_terms,
     });
     const present = await presenter(context);
-    const suggestion = ({ han, parts }: Suggestion) => ({
-      han,
-      tl: parts.length > 0 ? parts.map((p) => p.tl).join(' ') : null,
-      registers: parts.map((p) => p.register),
-      entries: parts.map((p) => present.brief(lexicon.entry(p.owner))),
-    });
+    const suggestion = (suggested: Suggestion) => {
+      const spoken = readings(lexicon, suggested);
+      return {
+        han: suggested.han,
+        tl: spoken.length > 0 ? spoken.map((r) => r.tl).join(' ') : null,
+        registers: spoken.map((r) => r.register),
+        entries: suggested.parts.map((p) => present.brief(lexicon.entry(p.owner))),
+      };
+    };
     const listed = all.slice(offset, offset + max_findings);
     const findings = listed.map(({ alsoMandarin, suggestions, ...f }) => {
       const occurrences =

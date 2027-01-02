@@ -20,6 +20,14 @@ export function hanKey(han: string): string {
     .toLowerCase();
 }
 
+/** 句子頭尾的標點，和把整句括起來的引號：「吃飯！」查「吃飯」。只有標點時原樣傳回 */
+export function trimPunctuation(text: string): string {
+  const bare = text
+    .replace(/^[「『“"](.*)[」』”"]$/su, '$1')
+    .replace(/^[\s，。！？、；：…,.!?;:~～]+|[\s，。！？、；：…,.!?;:~～]+$/gu, '');
+  return bare === '' ? text : bare;
+}
+
 /** 全形的英文字母、數字與連字號轉成半形。其他標點不動：諺語詞目裡有全形逗號 */
 export function halfWidth(text: string): string {
   return text

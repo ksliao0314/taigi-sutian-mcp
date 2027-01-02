@@ -214,6 +214,13 @@ describe('用華語找台語', () => {
     expect(data.meta.notice).not.toContain('改用');
   });
 
+  test.each(['喜歡。', '「喜歡？」', ' 喜歡！'])('句子頭尾的標點不影響：%s', async (query) => {
+    const bare = await call('taigi_search', { query: '喜歡', scope: 'mandarin' });
+    const { data } = await call('taigi_search', { query, scope: 'mandarin' });
+    expect(data.results).toEqual(bare.data.results);
+    expect(data.results.length).toBeGreaterThan(0);
+  });
+
   test('整句查不到時拆成詞來找，說明拆成哪幾個', async () => {
     const { data } = await search('廁所在哪裡', { scope: 'mandarin' });
     expect(data.meta.notice).toContain('改用「廁所」、「在」、「哪裡」找');

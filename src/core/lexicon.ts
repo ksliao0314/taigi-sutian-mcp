@@ -80,6 +80,11 @@ export interface LexiconFile {
    * 由辭典例句統計，只列幾乎都唸同一個音的
    */
   nearby: [char: string, tl: string, after: string, before: string][];
+  /**
+   * 漢字標音用：例句裡這幾個字多半不是這個詞的多字詞目。「有通」ū-thong 是一個詞（行得通），
+   * 但例句的「有通食」都唸 ū thang，所以句子裡拆開來看
+   */
+  apart: string[];
   /** 對應華語 → 詞條，官方「詞彙比較」的十個腔調裡有幾個這樣說 */
   survey: [mandarin: string, entryId: number, dialects: number][];
   /** 這裡排不出順序、或對應華語裡沒有的華語詞 → 詞條編號，依序（和用華語找台語相同） */
@@ -194,6 +199,11 @@ export class Lexicon {
         ]),
       ),
   );
+  /** 英文字母大小寫、全形半形，「台」「臺」都算同一種寫法：A賽、a賽、Ａ賽 */
+  readonly #variantKeys = lazy(
+    (): ReadonlyMap<string, Variant> =>
+      new Map([...this.variants].map(([written, variant]) => [searchText(written), variant])),
+  );
   readonly #spelled = lazy(
     (): ReadonlyMap<string, Spelled> =>
       new Map(
@@ -225,6 +235,7 @@ export class Lexicon {
     }
     return nearby;
   });
+  readonly #apart = lazy((): ReadonlySet<string> => new Set(this.#file.apart));
   /** 順序照例句調整過的華語詞 → 詞條位置 */
   readonly #usage = lazy(() => {
     const position = this.#indexOfId();
@@ -255,7 +266,7 @@ export class Lexicon {
     const mandarin = lazy(
       () => new LongestMatch(without(new Map([...this.#glosses(), ...this.#usage()]), file.shared)),
     );
-    const variant = lazy(() => new LongestMatch(this.variants));
+    const variant = lazy(() => new LongestMatch(this.#variantKeys()));
     const spelled = lazy(() => new LongestMatch(this.spelled));
     this.scan = {
       get headword() {
@@ -297,6 +308,11 @@ export class Lexicon {
   get variants(): ReadonlyMap<string, Variant> {
     return this.#variants();
   }
+
+  /** 對照表裡的這種寫法 */
+  variantOf(written: string): Variant | undefined {
+    return this.#variantKeys().get(searchText(written));
+  }
   /** 對照表以外、華語裡夾台語時找得出來的寫法 → 詞條編號 */
   get spelled(): ReadonlyMap<string, Spelled> {
     return this.#spelled();
@@ -326,7 +342,7 @@ export class Lexicon {
 
   /** 網路上常拿來代替正字的單字，照對照表當成那個正字來讀：呷 → 食、麥 → 莫、黑 → 烏 */
   usualReadings(char: string): QuerySyllable[] {
-    const variant = this.variants.get(char);
+    const variant = this.variantOf(char);
     const targets = [
       ...(variant?.targets.map(({ tl }) => ({ tl, type: variant.type })) ?? []),
       ...(this.borrowed.targets.get(char) ?? []),
@@ -446,6 +462,17 @@ export class Lexicon {
     const chosen = list.findIndex((r) => r.tl.toLowerCase() === tl.toLowerCase());
     if (chosen > 0) list.unshift(...list.splice(chosen, 1));
     return list;
+  }
+
+  /** 只出現在附錄的寫法：姓氏、地名、車站、節氣 */
+  isAppendix(key: string): boolean {
+    const appendix = this.#file.types.indexOf('附錄');
+    return this.byHan(key).every((owner) => this.#file.entries[owner]?.[2] === appendix);
+  }
+
+  /** 句子裡遇到這幾個字，多半不是這個詞目（LexiconFile.apart） */
+  isApart(key: string): boolean {
+    return this.#apart().has(key);
   }
 
   /** 教育部收錄的異用字相同的詞條位置 */

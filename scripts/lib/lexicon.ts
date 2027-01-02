@@ -1,6 +1,6 @@
 /** 產生記憶體詞表 lexicon.json 的內容。只重新排列，不改動文字。 */
 
-import { splitWords } from '../../src/core/annotate.ts';
+import { splitLine, splitWords } from '../../src/core/annotate.ts';
 import { context, neighbour } from '../../src/core/borrowed.ts';
 import { checkText, MAX_SUGGESTIONS } from '../../src/core/check.ts';
 import type { ExtendedFile, RawExtended } from '../../src/core/extended.ts';
@@ -67,8 +67,9 @@ export function buildLexicon(
   const listed = listedTerms(moe, terms);
   const file: LexiconFile = {
     shared: sharedWords(moe, gloss, listed),
-    usual: usualReadings(moe),
-    nearby: nearbyReadings(moe),
+    usual: [],
+    nearby: [],
+    apart: [],
     survey: terms
       .filter((t) => t.kind === 'gloss' && t.dialects > 0)
       .map((t) => [t.key, t.entryId, t.dialects]),
@@ -101,6 +102,10 @@ export function buildLexicon(
       seen: { chars: [], words: [] },
     },
   };
+  file.apart = apartWords(file, pinyin, moe.examples);
+  const apart = new Set(file.apart);
+  file.usual = usualReadings(moe, moe.examples, apart);
+  file.nearby = nearbyReadings(moe, moe.examples, apart);
   file.borrowed = borrowedChars(file, pinyin, moe.examples);
   // 要用到上一行算好的「每個字在例句裡出現幾次」
   file.singles = singleWords(file, pinyin, moe.examples);
@@ -359,8 +364,12 @@ interface Heard {
   chosen: number;
 }
 
-/** 例句的漢字與拼音逐音節對齊，對不齊的句子不用；讀音不在詞條裡的詞略過 */
-function* heardWords(moe: MoeData, examples: readonly ExampleRow[]): Generator<Heard> {
+/** 例句的漢字與拼音逐音節對齊，對不齊的句子不用；讀音不在詞條裡的詞略過。apart 是要拆開來看的詞目 */
+function* heardWords(
+  moe: MoeData,
+  examples: readonly ExampleRow[],
+  apart: ReadonlySet<string> = new Set(),
+): Generator<Heard> {
   const readings = new Map<string, Choice[]>();
   for (const { id, han, readings: list } of [...moe.entries.values()].sort((a, b) => a.ord - b.ord)) {
     if (list.length === 0) continue;
@@ -372,12 +381,9 @@ function* heardWords(moe: MoeData, examples: readonly ExampleRow[]): Generator<H
   const headwords = new LongestMatch(readings);
   for (const example of examples) {
     const { han, tl } = example;
-    const spoken = tl
-      .split(/[\s\p{P}]+/u)
-      .filter(Boolean)
-      .map((t) => keyTonal(parseWord(t, { acceptPoj: false }) ?? []));
+    const spoken = syllablesOf(tl);
     const chars = [...han].map(searchText);
-    const words = splitWords(chars, headwords, () => true).map(({ from, to, key }) => ({
+    const words = splitWords(chars, headwords, (key) => !apart.has(key)).map(({ from, to, key }) => ({
       from,
       to,
       key: key ?? '',
@@ -401,6 +407,44 @@ function* heardWords(moe: MoeData, examples: readonly ExampleRow[]): Generator<H
       };
     }
   }
+}
+
+/** 例句的拼音，一個空格或標點隔開的一段算一個 */
+const syllablesOf = (tl: string): string[] =>
+  tl
+    .split(/[\s\p{P}]+/u)
+    .filter(Boolean)
+    .map((t) => keyTonal(parseWord(t, { acceptPoj: false }) ?? []));
+
+/**
+ * 標音時要拆開來看的多字詞目：分詞選了它，例句唸的卻多半是別的音，至少 APART 次。
+ * 附錄（車站、節氣）在例句裡從來不這樣唸的，一次就算：「十分」是一個車站，例句的「十分」都是十個分數。
+ */
+export function apartWords(file: LexiconFile, pinyin: PinyinFile, examples: readonly ExampleRow[]): string[] {
+  const lexicon = new Lexicon(file, pinyin);
+  const counts = new Map<string, { same: number; other: number }>();
+  for (const { han, tl } of examples) {
+    const chars = [...han];
+    const spoken = syllablesOf(tl);
+    const isHan = chars.map((char) => /[\p{Script=Han}\p{Co}]/u.test(char));
+    // 一個漢字對一個音節的句子才對得準，只有十幾句不是
+    if (isHan.filter(Boolean).length !== spoken.length) continue;
+    const before = (at: number) => isHan.slice(0, at).filter(Boolean).length;
+    for (const { from, to, key } of splitLine(lexicon, chars)) {
+      if (key === null || to - from < 2) continue;
+      const heard = spoken.slice(before(from), before(to)).join('-');
+      const count = counts.get(key) ?? { same: 0, other: 0 };
+      const isSame = lexicon.readingsOf(key).some(({ tl: own }) => syllablesOf(own).join('-') === heard);
+      count[isSame ? 'same' : 'other']++;
+      counts.set(key, count);
+    }
+  }
+  return [...counts]
+    .filter(([key, { same, other }]) => {
+      return other > same && other >= (lexicon.isAppendix(key) ? 1 : APART);
+    })
+    .map(([key]) => key)
+    .sort();
 }
 
 /** 每個例句用到哪些詞條：寫法與讀音都對得上的才算，對不齊的句子沒有 */
@@ -435,9 +479,13 @@ function* findUsed(moe: MoeData, examples: readonly ExampleRow[]): Generator<[Ex
  * 每個詞目在例句裡最常用的讀音；最常用的就是第一個讀音時不列。
  * examples 可以只給一部分，供驗證時留下沒看過的句子。
  */
-export function usualReadings(moe: MoeData, examples = moe.examples): LexiconFile['usual'] {
+export function usualReadings(
+  moe: MoeData,
+  examples = moe.examples,
+  apart?: ReadonlySet<string>,
+): LexiconFile['usual'] {
   const counts = new Map<string, { choices: readonly Choice[]; count: number[] }>();
-  for (const { key, choices, chosen } of heardWords(moe, examples)) {
+  for (const { key, choices, chosen } of heardWords(moe, examples, apart)) {
     const known = counts.get(key) ?? { choices, count: choices.map(() => 0) };
     known.count[chosen] = (known.count[chosen] ?? 0) + 1;
     counts.set(key, known);
@@ -449,6 +497,9 @@ export function usualReadings(moe: MoeData, examples = moe.examples): LexiconFil
   });
 }
 
+/** 例句至少幾次唸成別的音，才算不是這個詞 */
+const APART = 2;
+
 /** 同一組前後字在例句裡至少要出現幾次、其中多少比例唸同一個音，才拿來決定讀音 */
 export const NEARBY = { times: 2, share: 0.9 };
 
@@ -459,11 +510,12 @@ export const NEARBY = { times: 2, share: 0.9 };
 export function nearbyReadings(
   moe: MoeData,
   examples = moe.examples,
+  apart?: ReadonlySet<string>,
   { times, share } = NEARBY,
 ): LexiconFile['nearby'] {
   type Side = Map<string, number[]>;
   const chars = new Map<string, { choices: readonly Choice[]; after: Side; before: Side }>();
-  for (const { key, before, after, choices, chosen } of heardWords(moe, examples)) {
+  for (const { key, before, after, choices, chosen } of heardWords(moe, examples, apart)) {
     if ([...key].length !== 1 || new Set(choices.map((c) => c.key)).size < 2) continue;
     const known = chars.get(key) ?? { choices, after: new Map(), before: new Map() };
     chars.set(key, known);
