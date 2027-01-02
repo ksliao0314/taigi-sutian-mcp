@@ -3,7 +3,7 @@
   "name": "io.github.ksliao0314/taigi-sutian-mcp",
   "title": "Taigi Dictionary (台語正字查詢)",
   "description": "Look up and check written Taiwanese (Taigi) in Taiwan's Ministry of Education dictionary",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "websiteUrl": "https://taigi.taiwandreamer.com.tw/en",
   "repository": {
     "url": "https://github.com/ksliao0314/taigi-sutian-mcp",

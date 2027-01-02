@@ -184,4 +184,5 @@ npm test
 | 登入、用量上限、保存哪些資料 | [11-accounts.md](docs/11-accounts.md) |
 | 怎麼持續改進而不靠人逐項判斷 | [12-optimization.md](docs/12-optimization.md) |
 | 登錄到 MCP 目錄 | [13-listing.md](docs/13-listing.md) |
+| 每一種用法考幾分 | [14-coverage.md](docs/14-coverage.md) |
 | 給 AI 開發代理的規則 | [CLAUDE.md](CLAUDE.md) |

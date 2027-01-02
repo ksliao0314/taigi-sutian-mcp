@@ -53,6 +53,8 @@ import {
 const MAX_LIMIT = 20;
 /** 拆開來列的詞條，還要列聲音相近的時候最多幾個 */
 const MAX_PIECES = 3;
+/** 華語的說法最多幾個字。更長的是整句話，拆開來的前幾個字沒有用處，要用 taigi_search 找 */
+const MAX_SAYING = 8;
 
 const input = inputObject({
   query: queryString(
@@ -331,12 +333,14 @@ const otherParts = (query: string, wording: ExamplePhrase | null) =>
  * 拆得開的列每一段怎麼說；例句的華語翻譯裡就有的，附上那幾句
  */
 async function byPieces({ store, entryUrlTemplate }: ToolContext, query: string) {
+  if ([...query].length > MAX_SAYING) return null;
   const { hits, relaxed, placed, sentences } = await store.search({
     query,
     scope: 'mandarin',
     limit: SUGGESTIONS,
     offset: 0,
     includeExtended: false,
+    snippets: false,
   });
   const said = sentences.filter((s) => mandarinText(s.mandarin ?? '').includes(mandarinText(query.trim())));
   // 只有一句的，可能是前後兩個詞剛好接起來（耍「賴打」滾）
@@ -372,7 +376,14 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
   const [attested, { same, mentioned, simpler, term, plainer, wording }, part] = await Promise.all([
     attest(context, query),
     byMandarin(context, query),
-    store.search({ query, scope: 'headword', limit: SUGGESTIONS, offset: 0, includeExtended: false }),
+    store.search({
+      query,
+      scope: 'headword',
+      limit: SUGGESTIONS,
+      offset: 0,
+      includeExtended: false,
+      snippets: false,
+    }),
   ]);
   const sure = attested?.kind === 'quoted' || attested?.kind === 'plain' || attested?.kind === 'negation';
   const borrowed =
@@ -403,11 +414,15 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
       evidence: otherWording(query, wording) + (split?.evidence ?? ''),
     };
   }
-  const link = same.length === 0 && !plainer ? await linkedEntries(context, query) : null;
   // 已經知道是什麼詞，就不必再猜聲音
-  const listable = same.length > 0 || plainer || link !== null || wording !== null;
+  const found = same.length > 0 || plainer;
+  const [link, pieced] = await Promise.all([
+    found ? null : linkedEntries(context, query),
+    found || wording ? null : byPieces(context, query),
+  ]);
+  const listable = found || link !== null || wording !== null;
   const known = listable || mentioned.length > 0;
-  const split = listable ? null : await byPieces(context, query);
+  const split = listable ? null : pieced;
   const sounds = known || split?.isSaid ? [] : soundsLike(context, query, isLikely).map(({ id }) => id);
   const longer = part.hits.flatMap((h) => h.id ?? []);
   const pieces = (split?.ids ?? []).slice(0, sounds.length > 0 ? MAX_PIECES : undefined);

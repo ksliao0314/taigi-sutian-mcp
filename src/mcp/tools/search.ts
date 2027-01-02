@@ -23,7 +23,7 @@ const input = inputObject({
   scope: choice('scope', ['mandarin', 'headword', 'definition', 'example', 'all'])
     .default('all')
     .describe(
-      'mandarin 用華語找台語；headword 詞目與異用字；definition 釋義；example 例句漢字；all 以上全部。只輸入一個字時，只能用 mandarin 或 headword',
+      'mandarin 用華語找台語；headword 詞目與異用字；definition 釋義；example 例句漢字；all 以上全部。只輸入一個字時，只找得到 mandarin 與 headword 的',
     ),
   limit: integer('limit', 1, 50).default(10).describe('最多回幾筆'),
   offset: integer('offset', 0, 1_000_000).default(0).describe('略過前幾筆，翻頁用'),
@@ -104,7 +104,8 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
   output,
   async run({ query: typed, scope, limit, offset, include_extended }, context) {
     const query = unwrapQuestion(trimPunctuation(typed));
-    if (scope !== 'headword' && scope !== 'mandarin' && !hasBigram(query)) {
+    // 釋義與例句的索引是兩個字一組。沒有指定範圍的照樣找對應華語與詞目
+    if ((scope === 'definition' || scope === 'example') && !hasBigram(query)) {
       throw new InputError(
         `「${query}」太短，搜尋釋義與例句至少要連續兩個字。只查一個字時，請把 scope 設為 headword（詞目）或 mandarin（華語）。`,
       );

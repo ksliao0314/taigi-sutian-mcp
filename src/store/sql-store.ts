@@ -357,7 +357,7 @@ export class SqlDictStore implements DictStore {
   }
 
   async search(options: SearchQuery): Promise<SearchResult> {
-    const { query, scope, limit, offset, includeExtended } = options;
+    const { query, scope, limit, offset, includeExtended, snippets = true } = options;
     // 學科術語是教育部的對譯，一律查；includeExtended 管的是教育部以外的詞庫
     const wanted = (hit: { sourceId: string }) => includeExtended || this.#isMoe(hit.sourceId);
     const fields = FIELDS_OF_SCOPE[scope];
@@ -507,6 +507,7 @@ export class SqlDictStore implements DictStore {
     const found = await this.#withSnippets(
       page.filter((item) => Array.isArray(item)),
       trimmed,
+      snippets,
     );
     const hits = page.flatMap((item) => (Array.isArray(item) ? (found.shift() ?? []) : item));
     return {
@@ -659,8 +660,12 @@ export class SqlDictStore implements DictStore {
     return results.map(groupTexts);
   }
 
-  async #withSnippets(page: readonly [number, Ranked][], query: string): Promise<SearchHit[]> {
-    const own = page.filter(([, hit]) => !hit.shared);
+  async #withSnippets(
+    page: readonly [number, Ranked][],
+    query: string,
+    wanted: boolean,
+  ): Promise<SearchHit[]> {
+    const own = wanted ? page.filter(([, hit]) => !hit.shared) : [];
     const fields = [...new Set(own.map(([, hit]) => hit.field))];
     const texts = await this.#texts(
       fields.map((field) => ({ field, ids: own.filter(([, h]) => h.field === field).map(([id]) => id) })),

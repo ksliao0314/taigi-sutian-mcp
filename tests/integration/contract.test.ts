@@ -330,12 +330,25 @@ test.skipIf(onWorker)('每次呼叫的讀取列數在預算內（docs/06-archite
     (query) => [
       ['taigi_lookup', { query, limit: 20 }],
       ['taigi_search', { query, scope: 'headword', limit: 50 }],
+      ['taigi_search', { query, limit: 50 }],
     ],
   );
-  for (const [name, args] of [...CALLS, ...heavy]) {
+  // 問句、附上的拼音、漢羅、一次好幾個詞、連著寫的拼音：拆開來查好幾次，也要在預算內
+  const shapes: typeof CALLS = [
+    ['taigi_lookup', { query: '「毋通（m̄-thang）」怎麼唸', limit: 20 }],
+    ['taigi_lookup', { query: '我 beh 去 tshī-tiûnn 買菜', limit: 20 }],
+    ['taigi_lookup', { query: 'guábehkhìtshītiûnn', limit: 20 }],
+    ['taigi_lookup', { query: '這個要怎麼說才好', limit: 20 }],
+    ['taigi_lookup', { query: '當初阿爸好心共無地去的阿叔收留，予伊暫時蹛佇阮兜', limit: 20 }],
+    ['taigi_search', { query: '「我們家的人都很喜歡吃飯」台語怎麼說', limit: 50 }],
+    ['taigi_sound_match', { query: '母湯、拍謝、歐北講、揪甘心、凍未條', limit: 20 }],
+    ['taigi_sound_match', { query: 'guá beh khì tshī-tiûnn bé tshài tsú pn̄g', limit: 20 }],
+  ];
+  for (const [name, args] of [...CALLS, ...heavy, ...shapes]) {
     runner.reset();
     await counted.call(name, args);
     expect(runner.rows, JSON.stringify([name, args])).toBeLessThanOrEqual(budget[name] ?? 0);
+    expect(runner.roundTrips, JSON.stringify([name, args])).toBeLessThanOrEqual(15);
   }
   await counted.close();
 });

@@ -442,11 +442,22 @@ describe('翻頁與結尾', () => {
   });
 });
 
+test('只有一個字、沒有指定範圍，照樣找對應華語與詞目', async () => {
+  for (const [query, first] of [
+    ['餓', '枵'],
+    ['毋', '毋'],
+    ['给', '予'],
+  ] as const) {
+    const { isError, data } = await search(query);
+    expect(isError).toBe(false);
+    expect(data.results[0].han).toBe(first);
+  }
+});
+
 describe('輸入不合法', () => {
   test.each<[string, Record<string, unknown>, string]>([
     ['單字搜尋釋義', { query: '食', scope: 'definition' }, '至少要連續兩個字'],
     ['單字搜尋例句', { query: '食', scope: 'example' }, '至少要連續兩個字'],
-    ['單字搜尋全部', { query: '食' }, 'scope 設為 headword'],
     ['範圍不對', { query: '歹勢', scope: 'mandrin' }, 'scope 只能是'],
     ['limit 超出範圍', { query: '歹勢', limit: 0 }, 'limit 必須是 1 到 50 的整數'],
     ['offset 是負數', { query: '歹勢', offset: -1 }, 'offset 必須是'],

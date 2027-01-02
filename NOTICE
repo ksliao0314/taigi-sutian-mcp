@@ -111,6 +111,12 @@ taigi-sutian-mcp 使用的第三方資料與授權
    白話字換成臺羅。
 
 
+簡體字與繁體字的對照（src/core/simplified.ts、tests/golden/simplified.txt）取自 OpenCC
+（Apache License 2.0，https://github.com/BYVoid/OpenCC），經 npm 套件 opencc-data 取得，
+由 scripts/make-simplified.ts 篩選、改成臺灣的字形後產生。
+授權條款全文：https://www.apache.org/licenses/LICENSE-2.0
+
+
 建置時用 pinyin-pro（MIT 授權，Copyright (c) 2022-present zh-lx，https://github.com/zh-lx/pinyin-pro）
 產生漢字與華語拼音的對照表 build/hanzi-pinyin.json。
 

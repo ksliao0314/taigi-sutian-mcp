@@ -81,6 +81,8 @@ export interface SearchQuery {
   offset: number;
   /** 是否包含教育部以外的擴充詞庫；排在全部教育部詞條之後。教育部學科術語的對譯一律會查 */
   includeExtended: boolean;
+  /** 只要知道是哪些詞條時設成 false，不讀命中處的文字，少一次往返 */
+  snippets?: boolean;
 }
 
 /** 學科術語或擴充詞庫的一筆；漢字與讀音都和某個教育部詞條相同時，moeEntryId 是那個詞條 */
