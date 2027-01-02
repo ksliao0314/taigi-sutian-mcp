@@ -200,7 +200,7 @@ async function listed(
 }
 
 /**
- * 當成華語詞查：same 是對應的台語詞；沒有的話，mentioned 是釋義裡提到它的詞條。
+ * 當成華語詞查：same 是對應的台語詞；mentioned 是其他釋義裡提到它的詞條。
  * 「金門」只在「蘆黍」的釋義裡出現（金門、澎湖種植很多），不能說蘆黍就是金門的台語。
  * simpler 是查詢本身沒有、去掉「很」「好」「了」之類的字才對到的：「好餓」的「餓」是枵，但「網吧」不是「網」。
  * term 是對到的華語詞；去掉的字不會認錯時（很累），plainer 是 true。wording 是辭典例句多半怎麼寫它
@@ -218,9 +218,11 @@ async function byMandarin({ store, lexicon }: ToolContext, query: string) {
   const term = hits[0]?.term ?? '';
   const ids = hits.filter(isSame).map(({ id }) => id);
   if (term !== mandarinKey(query.trim())) {
-    return { same: [], mentioned: [], simpler: ids, term, plainer: isPlainer(query, term), wording };
+    // 什麼都沒對到時，不算「去掉的字不會認錯」（「有點」整個都是程度副詞）
+    const plainer = term !== '' && isPlainer(query, term);
+    return { same: [], mentioned: [], simpler: ids, term, plainer, wording };
   }
-  const mentioned = ids.length > 0 ? [] : hits.map(({ id }) => id);
+  const mentioned = hits.flatMap(({ id }) => (ids.includes(id) ? [] : id));
   return { same: ids, mentioned, simpler: [], term, plainer: false, wording };
 }
 
@@ -248,13 +250,20 @@ function spelledWithin({ lexicon }: ToolContext, query: string, minConfidence: C
   });
   return {
     ids: [...new Set(targets.map(({ owner }) => lexicon.entry(owner).id))],
-    evidence: `「${query}」不是單一詞目，裡面的${spelled.join('，')}。其他的詞請拆開來另外查。`,
+    isSure: known.some(({ confidence }) => confidence !== 'low'),
+    evidence: known.some(({ found }) => found === query)
+      ? `${spelled.join('，')}。`
+      : `「${query}」不是單一詞目，裡面的${spelled.join('，')}。其他的詞請拆開來另外查。`,
   };
 }
 
 /** 台語也可以這樣寫，但例句裡的華語說法多半用別的寫法（做事 → 做代誌） */
+const isOther = (query: string, wording: ExamplePhrase | null): wording is ExamplePhrase =>
+  wording !== null && searchKey(wording.han) !== searchKey(query);
 const otherWording = (query: string, wording: ExamplePhrase | null) =>
-  wording && searchKey(wording.han) !== searchKey(query) ? exampleWording(query, wording) : '';
+  isOther(query, wording) ? exampleWording(query, wording) : '';
+const otherParts = (query: string, wording: ExamplePhrase | null) =>
+  isOther(query, wording) ? wording.parts : [];
 
 /** 辭典的華語文字裡有這個說法，但沒有詞條對應（看起來）：它是華語，不是借音字，拆開來列每一段怎麼說 */
 async function byPieces({ store }: ToolContext, query: string) {
@@ -290,7 +299,7 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
   const sure = attested?.kind === 'quoted' || attested?.kind === 'plain' || attested?.kind === 'negation';
   const borrowed =
     attested?.kind === 'quoted' ? null : spelledWithin(context, query, sure ? 'medium' : 'low');
-  if (borrowed) {
+  if (borrowed && (borrowed.isSure || same.length === 0)) {
     return { suggested: await listed(context, ['spelled', borrowed.ids]), evidence: borrowed.evidence };
   }
   const unsure = attested?.kind === 'apart' ? attested : null;
@@ -300,8 +309,11 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
     const reason = phrase.kind === 'negation' ? 'negation' : 'part';
     const groups = [
       [reason, phrase.parts],
+      ['written', otherParts(query, wording)],
       ['mandarin', same],
       ['simpler', plainer ? simpler : []],
+      // 每個詞都有收，但查的也可能是華語詞（一點 → 淡薄）
+      ['mentioned', phrase.kind === 'plain' ? mentioned : []],
     ] as const;
     return {
       suggested: await listed(context, ...groups),
@@ -311,8 +323,6 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
     };
   }
   const link = same.length === 0 && !plainer ? await linkedEntries(context, query) : null;
-  // 例句多半這樣寫的（吃飯 → 食飯），列拆開來的詞
-  const written = wording && same.length === 0 ? await attest(context, wording.han) : null;
   // 已經知道是什麼詞，就不必再猜聲音
   const known = same.length + mentioned.length > 0 || plainer || link !== null || wording !== null;
   const split = known ? null : await byPieces(context, query);
@@ -324,12 +334,14 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
   return {
     suggested: await listed(
       context,
+      // 例句多半這樣寫的（吃飯 → 食飯），列裡面的每一個詞
+      ['written', wording?.parts ?? []],
       ['mandarin', same],
-      ['written', written?.parts ?? []],
       ['linked', link?.ids ?? []],
       ['simpler', link ? [] : simpler],
       ['headword', split?.isLoose ? longer : []],
       ['pieces', pieces],
+      ['spelled', borrowed?.ids ?? []],
       ['mentioned', mentioned],
       ['part', (apart?.parts ?? []).slice(0, MAX_PIECES)],
       ['headword', longer],
@@ -337,7 +349,11 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
     ),
     phrase: apart,
     term,
-    evidence: exampleWording(query, wording) + (link?.evidence ?? '') + (split?.evidence ?? ''),
+    evidence:
+      exampleWording(query, wording) +
+      (link?.evidence ?? '') +
+      (split?.evidence ?? '') +
+      (borrowed?.evidence ?? ''),
   };
 }
 
@@ -369,20 +385,24 @@ async function suggestOfficial(
   // 教育部自己就這樣寫，不必再找別的寫法。擴充詞庫當成一個詞收（日本），不列拆開來的
   if (phrase?.kind === 'quoted') {
     return {
-      suggested: await listed(context, ['mandarin', same]),
+      suggested: await listed(
+        context,
+        ['written', otherParts(query, wording)],
+        ['mandarin', same],
+        ['mentioned', same.length > 0 ? mentioned : []],
+      ),
       phrase,
       evidence: otherWording(query, wording),
     };
   }
-  const written = wording && same.length === 0 ? await attest(context, wording.han) : null;
   return {
     evidence: exampleWording(query, wording),
     suggested: await listed(
       context,
       ['negation', phrase?.kind === 'negation' ? phrase.parts : []],
       ['meaning', officialSpellings(context, words)],
+      ['written', wording?.parts ?? []],
       ['mandarin', same],
-      ['written', written?.parts ?? []],
       ['mentioned', mentioned],
     ),
     phrase: same.length === 0 ? phrase : null,

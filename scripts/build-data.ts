@@ -250,11 +250,11 @@ function writeDatabase(
   const shown = usageExamples(moe, terms);
   for (const t of terms) mandarin(t.key, t.seq, t.entryId, t.kind, t.dialects, shown.get(t) ?? null);
   const listed = new Set(terms.map(({ key }) => key));
-  const phrase = inserter('example_phrase', 4);
+  const phrase = inserter('example_phrase', 6);
   for (const p of examplePhrases(moe, terms)) {
-    phrase(p.key, p.han, p.times, p.sentences);
+    phrase(p.key, p.han, p.times, p.sentences, JSON.stringify(p.parts), p.example);
     // 例句的寫法剛好是詞目（這個 → 這个）：直接列那個詞條
-    if (p.entry && !listed.has(p.key)) mandarin(p.key, 1, p.entry.id, 'usage', 0, p.entry.example);
+    if (p.isEntry && !listed.has(p.key)) mandarin(p.key, 1, p.parts[0] ?? null, 'usage', 0, p.example);
   }
   const spelling = inserter('variant', 7);
   const target = inserter('variant_target', 5);

@@ -45,8 +45,12 @@ export interface ExamplePhrase {
   times: number;
   /** 華語詞出現在幾句 */
   sentences: number;
-  /** 寫法剛好是詞目時，這些句子最常用的那個詞條，和佐證的例句裡最短的一句（第幾句，從 1 起算） */
-  entry: { id: number; example: number } | null;
+  /** 依序是哪幾個詞條：每個詞在這些句子裡最常用的那一個。對不到詞條的字略過 */
+  parts: number[];
+  /** 寫法剛好是一個詞目 */
+  isEntry: boolean;
+  /** 佐證的例句裡最短的一句（第幾句，從 1 起算） */
+  example: number;
 }
 
 /** 一句例句裡連續的幾個詞；標點隔開的不算連續 */
@@ -142,20 +146,37 @@ export function examplePhrases(
     );
 
   const order = new Map(moe.examples.map((example, i) => [example, i + 1]));
-  const entryOf = (han: string, places: readonly number[]): ExamplePhrase['entry'] => {
-    const uses = new Map<number, ExampleRow[]>();
-    for (const i of places) {
-      const { used = [], example } = rows[i] ?? {};
-      for (const id of used) {
-        const entry = moe.entries.get(id);
-        if (!example || !entry || searchKey(entry.han) !== searchKey(han)) continue;
-        uses.set(id, [...(uses.get(id) ?? []), example]);
+  const hanOf = (id: number) => searchKey(moe.entries.get(id)?.han ?? '');
+  const describe = (han: string, places: readonly number[]) => {
+    const keys = [...han].map(searchKey);
+    const mostUsed = (word: string) => {
+      const uses = new Map<number, number>();
+      for (const i of places) {
+        for (const id of rows[i]?.used ?? []) if (hanOf(id) === word) uses.set(id, (uses.get(id) ?? 0) + 1);
       }
+      return [...uses].sort(([a, x], [b, y]) => y - x || a - b)[0]?.[0];
+    };
+    const parts: number[] = [];
+    let words = 0;
+    for (let from = 0; from < keys.length; words++) {
+      let step = 1;
+      // 最長的那個詞目在這些句子裡沒有用到的，換短一點的（「做代誌」是「做＋代誌」）
+      for (const length of headwords.lengths(keys, from)) {
+        const id = mostUsed(keys.slice(from, from + length).join(''));
+        if (id === undefined) continue;
+        if (!parts.includes(id)) parts.push(id);
+        step = length;
+        break;
+      }
+      from += step;
     }
-    const [most] = [...uses].sort(([a, x], [b, y]) => y.length - x.length || a - b);
-    if (!most) return null;
-    const shortest = most[1].reduce((a, b) => (b.mandarin.length < a.mandarin.length ? b : a));
-    return { id: most[0], example: order.get(shortest) ?? 0 };
+    const isEntry = words === 1 && parts.length === 1;
+    const written = places.flatMap((i) => {
+      const { example, written, used } = rows[i] ?? {};
+      return example && written?.has(han) && (!isEntry || used?.has(parts[0] ?? 0)) ? [example] : [];
+    });
+    const shortest = written.reduce((a, b) => (b.mandarin.length < a.mandarin.length ? b : a));
+    return { parts, isEntry, example: order.get(shortest) ?? 0 };
   };
 
   const out: ExamplePhrase[] = [];
@@ -193,7 +214,7 @@ export function examplePhrases(
       .sort(([a], [b]) => [...b].length - [...a].length);
     if (!best) continue;
     const [han, from] = best;
-    out.push({ key, han, times: from.length, sentences: total, entry: entryOf(han, places) });
+    out.push({ key, han, times: from.length, sentences: total, ...describe(han, places) });
   }
   // 這樣寫的句子多半是在說長一點的說法：「這件」不是「代誌」，「這件事」才是「這件代誌」
   const times = new Map<string, number>();

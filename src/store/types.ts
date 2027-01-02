@@ -121,6 +121,8 @@ export interface ExamplePhrase {
   /** sentences 句裡有幾句這樣寫 */
   times: number;
   sentences: number;
+  /** 依序是哪幾個詞條 */
+  parts: number[];
 }
 
 export interface SearchResult {

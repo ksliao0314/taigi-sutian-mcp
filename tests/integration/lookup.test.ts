@@ -238,6 +238,20 @@ describe('查無結果不是錯誤', () => {
     expect((await lookup(query)).data.meta.notice).not.toContain('意思相');
   });
 
+  test('簡體字寫的台語詞一樣查得到', async () => {
+    expect((await lookup('欢喜')).data.results[0]).toMatchObject({ han: '歡喜' });
+    expect((await lookup('吃饭')).data.suggestions[0]).toMatchObject({ han: '食' });
+  });
+
+  test.each([
+    ['有點', ['有', '點']],
+    ['住在', ['蹛']],
+    ['他的', ['伊', '的']],
+  ])('很常見的華語說法「%s」：有建議，不說查不到', async (query, first) => {
+    const { data } = await lookup(query);
+    expect(data.suggestions.map((s: { han: string }) => s.han).slice(0, first.length)).toEqual(first);
+  });
+
   test.each([
     ['母湯按', '母湯', '毋通', '是俗寫，正字是'],
     ['安捏講', '安捏', '按呢', '是俗寫，正字是'],

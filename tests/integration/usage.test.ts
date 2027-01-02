@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, test } from 'vitest';
 import { loadDictionary } from '../../scripts/build-data.ts';
 import { type ExamplePhrase, examplePhrases, PHRASE } from '../../scripts/lib/phrases.ts';
 import { buildMandarinTerms, type MandarinTerm, usageExam, usageExamples } from '../../scripts/lib/terms.ts';
+import { simplifiedChars } from '../../src/core/simplified.ts';
 import { mandarinText, searchKey } from '../../src/core/text.ts';
 
 let source: ReturnType<typeof loadDictionary>;
@@ -228,8 +229,8 @@ describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來'
         '仔細→斟酌',
         '伯→伯仔',
         '來往→來往',
-        '傢夥→箍',
         '兇→歹',
+        '家夥→箍',
         '內心→心內',
         '出門→出去',
         '勝過→贏',
@@ -344,6 +345,17 @@ test('照例句補進來、提前的，每一列都有一句例句當依據', ()
   }
 });
 
+test('會換成繁體的字，辭典裡一個都沒有，所以不會改到台語的用字', () => {
+  const { entries, examples, senses } = source.moe;
+  const used = new Set([
+    ...[...entries.values()].map((e) => e.han).join(''),
+    ...examples.map((x) => x.han + x.mandarin).join(''),
+    ...senses.map((s) => s.definition).join(''),
+  ]);
+  expect(simplifiedChars().length).toBeGreaterThan(1500);
+  expect(simplifiedChars().filter((char) => used.has(char))).toEqual([]);
+});
+
 describe('沒有單一詞條可以對應的華語說法，例句多半怎麼寫', () => {
   let phrases: ExamplePhrase[];
   beforeAll(() => {
@@ -384,12 +396,18 @@ describe('沒有單一詞條可以對應的華語說法，例句多半怎麼寫'
     }
   });
 
-  test('寫法剛好是詞目的，指到那個詞條和一句佐證', () => {
-    const linked = phrases.filter((p) => p.entry);
-    expect(linked.length).toBeGreaterThan(50);
-    for (const { key, han, entry } of linked) {
-      expect(searchKey(source.moe.entries.get(entry?.id ?? 0)?.han ?? ''), key).toBe(searchKey(han));
-      const example = source.moe.examples[(entry?.example ?? 0) - 1];
+  test('每一列都指到寫法裡的詞條，和一句佐證', () => {
+    const hanOf = (id: number) => searchKey(source.moe.entries.get(id)?.han ?? '');
+    expect(phrases.filter((p) => p.isEntry).length).toBeGreaterThan(50);
+    for (const { key, han, isEntry, parts, example: nth } of phrases) {
+      if (isEntry) expect(hanOf(parts[0] ?? 0), key).toBe(searchKey(han));
+      // 依序是寫法裡的每一個詞
+      let at = 0;
+      for (const part of parts.map(hanOf)) {
+        at = searchKey(han).indexOf(part, at) + part.length;
+        expect(at, `${key} ${part}`).toBeGreaterThanOrEqual(part.length);
+      }
+      const example = source.moe.examples[nth - 1];
       expect(mandarinText(example?.mandarin ?? ''), key).toContain(key);
       expect(example?.han, key).toContain(han);
     }

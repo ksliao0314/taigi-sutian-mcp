@@ -146,6 +146,13 @@ const surveyed = all('SELECT entry_id AS id, term AS t FROM dialect_term').map((
   id: Number(r.id),
   terms: surveyTerms(String(r.t)),
 }));
+/** 沒有單一詞條可以對應的說法（他已經）：例句多半怎麼寫，寫法裡的每一個詞也列 */
+const phrased = new Map(
+  all('SELECT term_key, parts FROM example_phrase').map((r) => [
+    String(r.term_key),
+    JSON.parse(String(r.parts)) as number[],
+  ]),
+);
 const SCOPES: [SearchScope, readonly (keyof typeof corpus)[]][] = [
   ['mandarin', ['gloss', 'def', 'exm']],
   ['headword', ['han']],
@@ -183,6 +190,7 @@ describe('搜尋', () => {
       if (fields.includes('gloss')) {
         for (const { id, terms } of surveyed) if (terms.includes(mandarinKey(query))) expected.add(id);
         for (const { id, term } of translated) if (term === mandarinKey(query)) expected.add(id);
+        for (const id of phrased.get(mandarinKey(query)) ?? []) expected.add(id);
       }
       if (fields.includes('han')) {
         for (const { id, han } of translated) if (han === searchKey(query)) expected.add(id);

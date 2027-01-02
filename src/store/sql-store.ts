@@ -86,6 +86,7 @@ const MATCHED_IN: Record<Field, MatchedIn> = {
  * shared 是擴充詞庫的華語指到的教育部詞條；char 是「單字不成詞者」，不能單獨用，所以排在包含查詢字串的詞後面
  */
 const EXACT_TIER = {
+  phrase: 0,
   gloss: 1,
   common: 1,
   usage: 1,
@@ -227,12 +228,20 @@ const surveyStatement = (terms: readonly string[]): Statement => ({
 
 /** 沒有單一詞條可以對應的華語說法，例句多半怎麼寫；只看查詢本身，不看換過的說法 */
 const phraseStatement = ([term = '']: readonly string[]): Statement => ({
-  sql: 'SELECT han, times, sentences FROM example_phrase WHERE term_key = ?',
+  sql: `SELECT p.han AS han, p.times AS times, p.sentences AS sentences, p.parts AS parts, x.mandarin AS said
+        FROM example_phrase p LEFT JOIN example x ON x.id = p.example_id WHERE p.term_key = ?`,
   params: [term],
 });
 
 const toPhrase = (row: SqlRow | undefined): ExamplePhrase | null =>
-  row ? { han: String(row.han), times: Number(row.times), sentences: Number(row.sentences) } : null;
+  row
+    ? {
+        han: String(row.han),
+        times: Number(row.times),
+        sentences: Number(row.sentences),
+        parts: JSON.parse(String(row.parts)) as number[],
+      }
+    : null;
 
 /** 排進結果的一筆。term 是實際命中的華語詞；shared 是擴充詞庫指到這個詞條的那一筆 */
 interface Ranked {
@@ -360,7 +369,7 @@ export class SqlDictStore implements DictStore {
       trimmed,
     );
     const alternatives = byMandarin ? simpler(trimmed) : [];
-    const { terms, surveys, phrase, names, extended, common } = await this.#exactMatches(
+    const { terms, surveys, phrase, phraseSaid, names, extended, common } = await this.#exactMatches(
       trimmed,
       alternatives,
       plans,
@@ -371,6 +380,10 @@ export class SqlDictStore implements DictStore {
       },
     );
     const own = mandarinKey(trimmed);
+    // 例句多半怎麼寫（他的 → 伊的），先列那幾個詞。有合適的詞條時不會有這一項
+    phrase?.parts.forEach((id, ord) => {
+      offer(id, { ord, tier: EXACT_TIER.phrase, field: 'gloss', said: phraseSaid });
+    });
     for (const { id, ord, kind, term, said } of terms) {
       if (term === own) offer(id, { ord, tier: EXACT_TIER[kind], field: FIELD_OF_KIND[kind], said });
     }
@@ -389,7 +402,9 @@ export class SqlDictStore implements DictStore {
     const others = words.filter((hit) => !official(hit));
 
     // 查詢本身就是詞的，看詞條就好；不是的（整句話、「好喝」），附上最像的例句
-    const isWord = translations.length > 0 || [...best.values()].some(({ tier }) => tier <= EXACT_TIER.term);
+    const isWord =
+      translations.length > 0 ||
+      [...best.values()].some(({ tier }) => tier > EXACT_TIER.phrase && tier <= EXACT_TIER.term);
     let relaxed: string[] = [];
     let placed: SearchResult['placed'] = 'only';
     if (translations.length > 0) {
@@ -517,11 +532,12 @@ export class SqlDictStore implements DictStore {
     const surveys = wanted.byMandarin ? groupSurveyed(next()) : new Map<string, SurveyedWord[]>();
     const [said] = wanted.byMandarin ? next() : [];
     const phrase = toPhrase(said);
+    const phraseSaid = said ? String(said.said ?? '') : undefined;
     const names = wanted.byName ? [...next(), ...next()].map(isPosting) : [];
     const extended = wanted.extended.map((by) => ({ by, hits: groupExtended(next()) }));
     /** 常見的字組各在幾個詞條出現；不在裡面的就是少見的 */
     const common = new Map(next().map((r) => [`${r.field} ${r.gram}`, Number(r.entries)]));
-    return { terms, surveys, phrase, names, extended, common };
+    return { terms, surveys, phrase, phraseSaid, names, extended, common };
   }
 
   /** 對應華語沒有整串時，拆成幾個查得到的華語詞。isWritten 是辭典的文字裡有整串 */
