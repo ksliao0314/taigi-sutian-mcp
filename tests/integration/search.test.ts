@@ -177,7 +177,7 @@ describe('用華語找台語', () => {
 
   test('沒有單一詞條可以對應的說法，說明例句多半怎麼寫；只在第一頁說', async () => {
     const { data, text } = await search('放在', { scope: 'mandarin' });
-    const said = '辭典例句的華語翻譯有「放在」的 27 句，台語有 18 句寫「囥佇」。';
+    const said = '辭典例句的華語翻譯有「放在」的 30 句，台語有 19 句寫「囥佇」。';
     expect(data.meta.notice).toContain(said);
     expect(text).toContain(said);
     const next = await search('放在', { scope: 'mandarin', offset: 10 });
@@ -233,7 +233,7 @@ describe('用華語找台語', () => {
 
   test.each([
     ['水太燙', ['水', '傷', '燙']],
-    ['這個太貴了', ['這', '傷', '貴']],
+    ['這個太貴了', ['這个', '傷', '貴']],
     ['他最高', ['伊', '上', '懸']],
   ])('全是單字的短句也拆開來找：%s', async (query, expected) => {
     const { data } = await search(query, { scope: 'mandarin', limit: 20 });

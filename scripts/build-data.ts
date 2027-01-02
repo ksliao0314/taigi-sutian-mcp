@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { packExtended } from '../src/core/extended.ts';
 import { surveyTerms } from '../src/core/mandarin.ts';
-import { searchKey, searchText } from '../src/core/text.ts';
+import { mandarinKey, searchKey } from '../src/core/text.ts';
 import { SERVER_INFO } from '../src/mcp/server.ts';
 import { type GlossData, loadMandarinGloss } from './adapters/chhoetaigi-moe.ts';
 import {
@@ -249,8 +249,13 @@ function writeDatabase(
   const mandarin = inserter('mandarin_term', 6);
   const shown = usageExamples(moe, terms);
   for (const t of terms) mandarin(t.key, t.seq, t.entryId, t.kind, t.dialects, shown.get(t) ?? null);
+  const listed = new Set(terms.map(({ key }) => key));
   const phrase = inserter('example_phrase', 4);
-  for (const p of examplePhrases(moe, terms)) phrase(p.key, p.han, p.times, p.sentences);
+  for (const p of examplePhrases(moe, terms)) {
+    phrase(p.key, p.han, p.times, p.sentences);
+    // 例句的寫法剛好是詞目（這個 → 這个）：直接列那個詞條
+    if (p.entry && !listed.has(p.key)) mandarin(p.key, 1, p.entry.id, 'usage', 0, p.entry.example);
+  }
   const spelling = inserter('variant', 7);
   const target = inserter('variant_target', 5);
   variants.forEach((v, i) => {
@@ -275,7 +280,7 @@ function writeDatabase(
         r.keyTonal,
         r.keyToneless,
         e.mandarin,
-        e.mandarinKey ?? (e.mandarin && searchText(e.mandarin)),
+        e.mandarinKey ?? (e.mandarin && mandarinKey(e.mandarin)),
         e.gloss ?? null,
         e.moeEntryId,
       );

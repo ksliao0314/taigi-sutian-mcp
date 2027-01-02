@@ -139,8 +139,8 @@ export interface SearchResult {
   extendedFrom: number;
   /** 查詢本身找不到、改用別的華語詞才找到時，是那些詞；否則是空的 */
   relaxed: string[];
-  /** 查詢本身只在釋義之類的地方找到，relaxed 是另外加找的說法，排在後面 */
-  partial: boolean;
+  /** 用 relaxed 找的排在哪裡：查詢本身也在釋義之類的地方找得到時，排在那些的前面或後面；都找不到就只有它們 */
+  placed: 'only' | 'before' | 'after';
 }
 
 /** 一句例句，和它所在的詞條 */
@@ -157,6 +157,12 @@ export interface MandarinHit {
   term: string;
   /** 只在釋義裡有這個詞，不一定是同一個意思 */
   inDefinition: boolean;
+}
+
+export interface MandarinMatch {
+  hits: MandarinHit[];
+  /** 辭典例句多半怎麼寫查詢本身；沒有把握時是 null */
+  phrase: ExamplePhrase | null;
 }
 
 export interface Meta {
@@ -177,8 +183,8 @@ export interface DictStore {
   findByReading(by: 'tonal' | 'toneless', key: string, limit: number): Promise<Entry[]>;
   /** 學科術語與擴充詞庫裡查詢鍵完全相同的詞，學科術語在前。讀取列數：至多 61。 */
   findExtended(by: ExtendedKey, key: string): Promise<ExtendedHit[]>;
-  /** 華語詞（對應華語或釋義裡的短語）完全相同的詞條；沒有時改用去掉「很」「了」的說法。讀取列數：至多 limit × 7。 */
-  findByMandarin(term: string, limit: number): Promise<MandarinHit[]>;
+  /** 華語詞（對應華語或釋義裡的短語）完全相同的詞條；沒有時改用去掉「很」「了」的說法。讀取列數：至多 limit × 7，加 1。 */
+  findByMandarin(term: string, limit: number): Promise<MandarinMatch>;
   /**
    * 原文裡有這串字的例句，至多 limit 句，一次往返。text 是連續的漢字，至少兩個字；
    * 「台」「臺」視為不同的字。讀取列數：至多 3,000。

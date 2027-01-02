@@ -4,7 +4,7 @@
  */
 import { Matcher, type Word } from './match.ts';
 import type { Reading } from './reading.ts';
-import { searchKey, searchText } from './text.ts';
+import { mandarinText, searchKey } from './text.ts';
 import { parseSyllable, type Syllable } from './tl.ts';
 
 export type RawExtended = [
@@ -166,10 +166,10 @@ export class ExtendedLexicon {
     };
   }
 
-  /** 對應華語是否包含這串字。hint 必須先經過 searchText。 */
+  /** 對應華語是否包含這串字。hint 必須先經過 mandarinText。 */
   means(owner: number, hint: string): boolean {
     return this.#fields(owner)
       .slice(5)
-      .some((term) => searchText(term).includes(hint));
+      .some((term) => mandarinText(term).includes(hint));
   }
 }

@@ -7,7 +7,7 @@ import type { ExtEntry, ExtendedLexicon } from './extended.ts';
 import type { Lexicon, Variant } from './lexicon.ts';
 import { HAS_BOPOMOFO, readBopomofo, readInline, readLoose } from './loose.ts';
 import type { Hit } from './match.ts';
-import { hasHan, searchText } from './text.ts';
+import { hasHan, mandarinText } from './text.ts';
 import { hasToneInfo, parseWord, toneless, toTl } from './tl.ts';
 
 /** 意思與提示相符時，排序分數減去的量 */
@@ -205,7 +205,7 @@ export function extendedMatch(
 
 /** 擴充詞庫的詞在教育部辭典裡可能的寫法：帶調讀音完全相同，或聲音相近而且華語意思相同。回傳詞條位置 */
 export function officialMatches(lexicon: Lexicon, { readings, mandarin }: ExtEntry): number[] {
-  const meanings = mandarin.map(searchText);
+  const meanings = mandarin.map(mandarinText);
   const owners = readings.flatMap(({ tl }) => {
     const input = readSoundInput(lexicon, tl);
     if (!('syllables' in input) || input.count > MAX_SYLLABLES) return [];
@@ -221,7 +221,7 @@ export function officialMatches(lexicon: Lexicon, { readings, mandarin }: ExtEnt
 
 /** 提示可以寫好幾個意思，任何一個相符就算 */
 function hintTerms(hint: string): string[] {
-  return searchText(hint)
+  return mandarinText(hint)
     .split(/[\p{P}\p{S}\p{Z}\s]+/u)
     .filter(Boolean);
 }

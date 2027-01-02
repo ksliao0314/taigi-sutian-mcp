@@ -109,7 +109,9 @@ export const soundMatchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeo
     const result = soundMatch(lexicon, read, { limit, hint, segment: segment === 'auto', linked });
     // 寫法本來就沒有問題的（食飯），照聲音找會找到別的詞（示範），先說清楚
     const attested = !result.variant && lexicon.byHan(query).length === 0 ? attest(context, query) : null;
-    const [present, phrase] = await Promise.all([presenter(context), attested]);
+    const [present, found] = await Promise.all([presenter(context), attested]);
+    // 分不出是不是借音字的，這裡列的就是聲音像的詞，不必再說
+    const phrase = found?.kind === 'apart' ? null : found;
     const candidate = (c: SoundCandidate): Candidate => {
       const { tl, register } = lexicon.reading(c.owner, c.reading);
       return {

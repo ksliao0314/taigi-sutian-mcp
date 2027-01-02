@@ -1,5 +1,5 @@
 /** 建立二字組倒排表的內容（docs/02-data.md 第 4 節）。 */
-import { bigrams, searchKey, searchText, unigrams } from '../../src/core/text.ts';
+import { bigrams, mandarinText, searchKey, searchText, unigrams } from '../../src/core/text.ts';
 import type { GlossData } from '../adapters/chhoetaigi-moe.ts';
 import type { MoeData } from '../adapters/types.ts';
 
@@ -30,14 +30,14 @@ export function buildGramIndex(moe: MoeData, gloss: GlossData | null): GramIndex
       add('han', e.id, unigrams(key));
     }
   }
-  for (const s of moe.senses) add('def', s.entryId, bigrams(searchText(s.definition)));
+  for (const s of moe.senses) add('def', s.entryId, bigrams(mandarinText(s.definition)));
   for (const x of moe.examples) {
     add('ex', x.entryId, bigrams(searchText(x.han)));
-    add('exm', x.entryId, bigrams(searchText(x.mandarin)));
+    add('exm', x.entryId, bigrams(mandarinText(x.mandarin)));
   }
   for (const [entryId, terms] of gloss?.terms ?? []) {
     for (const term of terms) {
-      const text = searchText(term);
+      const text = mandarinText(term);
       add('gloss', entryId, bigrams(text));
       add('gloss', entryId, unigrams(text));
     }

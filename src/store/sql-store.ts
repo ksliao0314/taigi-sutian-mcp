@@ -2,15 +2,24 @@
 import { type ExtEntry, extendedReadings } from '../core/extended.ts';
 import { isPlainer, pieces, simpler, split } from '../core/mandarin.ts';
 import { gramWeights, pickSimilar } from '../core/similar.ts';
-import { bigrams, excerpt, searchKey, searchText, stripHanMarks } from '../core/text.ts';
+import {
+  bigrams,
+  excerpt,
+  mandarinKey,
+  mandarinText,
+  searchKey,
+  searchText,
+  stripHanMarks,
+} from '../core/text.ts';
 import type {
   DictStore,
   Entry,
   EntryDoc,
   ExampleHit,
+  ExamplePhrase,
   ExtendedHit,
   ExtendedKey,
-  MandarinHit,
+  MandarinMatch,
   MatchedIn,
   Meta,
   SearchHit,
@@ -196,7 +205,8 @@ function sentenceStatement(
   return { sql: PICK_SENTENCES, params: [JSON.stringify(grams), SENTENCE_ENTRIES] };
 }
 
-const normalize = (field: Field, text: string) => (field === 'han' ? searchKey(text) : searchText(text));
+const normalize = (field: Field, text: string) =>
+  field === 'han' ? searchKey(text) : field === 'ex' ? searchText(text) : mandarinText(text);
 const isPosting = (row: SqlRow): Posting => ({ id: Number(row.id), ord: Number(row.ord) });
 
 /** 華語詞完全相同的詞條 */
@@ -220,6 +230,9 @@ const phraseStatement = ([term = '']: readonly string[]): Statement => ({
   sql: 'SELECT han, times, sentences FROM example_phrase WHERE term_key = ?',
   params: [term],
 });
+
+const toPhrase = (row: SqlRow | undefined): ExamplePhrase | null =>
+  row ? { han: String(row.han), times: Number(row.times), sentences: Number(row.sentences) } : null;
 
 /** 排進結果的一筆。term 是實際命中的華語詞；shared 是擴充詞庫指到這個詞條的那一筆 */
 interface Ranked {
@@ -298,15 +311,19 @@ export class SqlDictStore implements DictStore {
     return entries;
   }
 
-  async findByMandarin(term: string, limit: number): Promise<MandarinHit[]> {
-    const terms = [searchText(term.trim()), ...simpler(term)];
-    const [found = []] = await this.#batch([termStatement(terms, limit)]);
+  async findByMandarin(term: string, limit: number): Promise<MandarinMatch> {
+    const terms = [mandarinKey(term.trim()), ...simpler(term)];
+    const [found = [], [said] = []] = await this.#batch([
+      termStatement(terms, limit),
+      phraseStatement(terms),
+    ]);
     const rows = found.map(isTermRow);
     const match = terms.find((t) => rows.some((r) => r.term === t));
-    return rows
+    const hits = rows
       .filter((r) => r.term === match)
       .sort((a, b) => a.ord - b.ord)
       .map((r) => ({ id: r.id, term: r.term, inDefinition: r.kind === 'def' }));
+    return { hits, phrase: toPhrase(said) };
   }
 
   async findExtended(by: ExtendedKey, key: string): Promise<ExtendedHit[]> {
@@ -353,7 +370,7 @@ export class SqlDictStore implements DictStore {
         extended: EXTENDED_OF_SCOPE[scope],
       },
     );
-    const own = searchText(trimmed);
+    const own = mandarinKey(trimmed);
     for (const { id, ord, kind, term, said } of terms) {
       if (term === own) offer(id, { ord, tier: EXACT_TIER[kind], field: FIELD_OF_KIND[kind], said });
     }
@@ -374,7 +391,7 @@ export class SqlDictStore implements DictStore {
     // 查詢本身就是詞的，看詞條就好；不是的（整句話、「好喝」），附上最像的例句
     const isWord = translations.length > 0 || [...best.values()].some(({ tier }) => tier <= EXACT_TIER.term);
     let relaxed: string[] = [];
-    let partial = false;
+    let placed: SearchResult['placed'] = 'only';
     if (translations.length > 0) {
       // 學科術語有這個詞，就不再換別的說法找
     } else if (best.size === 0) {
@@ -396,11 +413,11 @@ export class SqlDictStore implements DictStore {
         offer(id, { ord, tier: SIMPLER_TIER, field: FIELD_OF_KIND[kind], term: found, said });
       }
       if (found) relaxed = [found];
-      partial = found !== undefined;
+      if (found) placed = 'after';
     }
 
     // 查詢本身找不到、改用別的說法時，對應華語也找包含那個說法的：「很累」→「累」→ 對應華語是「疲累」的忝
-    const wider = partial ? [] : relaxed.flatMap((term) => planFields(['gloss'], term));
+    const wider = placed === 'after' ? [] : relaxed.flatMap((term) => planFields(['gloss'], term));
     const weights = byMandarin && !isWord && offset === 0 ? gramWeights(trimmed, common) : new Map();
     const { matches, complete, sentences } = await this.#containing(
       wider.length > 0 ? [...plans.filter(({ field }) => field !== 'gloss'), ...wider] : plans,
@@ -413,15 +430,20 @@ export class SqlDictStore implements DictStore {
     }
     // 換了說法還是只有原本的字串找得到（例句裡的整句話），就不說換過
     if (![...best.values()].some(({ term }) => term)) relaxed = [];
-    partial &&= relaxed.length > 0;
+    if (relaxed.length === 0) placed = 'only';
 
     // 查詢本身沒有調查過，才看改用的說法有沒有
     const instead = relaxed.length > 0 ? relaxed : best.size === 0 ? alternatives : [];
     const surveyed = [own, ...instead].map((term) => surveys.get(term)).find(Boolean) ?? [];
 
-    if (best.size === 0 && words.length === 0 && byMandarin) {
-      const parts = await this.#byPieces(trimmed);
+    // 對應華語沒有這個詞：拆開來找（「吃飯」→ 吃、飯），排在只是釋義、例句剛好提到它的詞條（食菜）前面
+    const isMentioned = best.size > 0;
+    // 只有擴充詞庫對到的（吃飯 → 扒飯）也拆，接在它後面
+    const isWeak = ![...best.values()].some(({ tier }) => tier <= SIMPLER_TIER && tier !== EXACT_TIER.shared);
+    if (byMandarin && isWeak && relaxed.length === 0 && translations.length === 0) {
+      const parts = await this.#byPieces(trimmed, isMentioned);
       relaxed = parts.terms;
+      if ((isMentioned || words.length > 0) && relaxed.length > 0) placed = 'before';
       parts.rows.forEach(({ id, kind, term, said }, ord) => {
         offer(id, { ord, tier: SIMPLER_TIER, field: FIELD_OF_KIND[kind], term, said });
       });
@@ -449,7 +471,7 @@ export class SqlDictStore implements DictStore {
       extendedTotal: others.length,
       extendedFrom: listed.length,
       relaxed,
-      partial,
+      placed,
     };
   }
 
@@ -462,7 +484,7 @@ export class SqlDictStore implements DictStore {
   ) {
     const pairs = plans.filter((p) => p.grams.length > 1).flatMap((p) => p.grams.map((g) => [p.field, g]));
     const name = [searchKey(query), POSTING_ROWS];
-    const keys = [searchText(query), ...alternatives];
+    const keys = [mandarinKey(query), ...alternatives];
     const statements: Statement[] = [
       ...(wanted.byMandarin
         ? [termStatement(keys, TERM_ROWS), surveyStatement(keys), phraseStatement(keys)]
@@ -477,7 +499,7 @@ export class SqlDictStore implements DictStore {
           ]
         : []),
       ...wanted.extended.map((by) =>
-        extendedStatement(by, by === 'han' ? searchKey(query) : searchText(query)),
+        extendedStatement(by, by === 'han' ? searchKey(query) : mandarinKey(query)),
       ),
       ...(pairs.length > 0
         ? [
@@ -494,9 +516,7 @@ export class SqlDictStore implements DictStore {
     const terms = wanted.byMandarin ? next().map(isTermRow) : [];
     const surveys = wanted.byMandarin ? groupSurveyed(next()) : new Map<string, SurveyedWord[]>();
     const [said] = wanted.byMandarin ? next() : [];
-    const phrase = said
-      ? { han: String(said.han), times: Number(said.times), sentences: Number(said.sentences) }
-      : null;
+    const phrase = toPhrase(said);
     const names = wanted.byName ? [...next(), ...next()].map(isPosting) : [];
     const extended = wanted.extended.map((by) => ({ by, hits: groupExtended(next()) }));
     /** 常見的字組各在幾個詞條出現；不在裡面的就是少見的 */
@@ -504,13 +524,13 @@ export class SqlDictStore implements DictStore {
     return { terms, surveys, phrase, names, extended, common };
   }
 
-  /** 整串都找不到時，拆成幾個查得到的華語詞 */
-  async #byPieces(query: string): Promise<{ terms: string[]; rows: TermRow[] }> {
+  /** 對應華語沒有整串時，拆成幾個查得到的華語詞。isWritten 是辭典的文字裡有整串 */
+  async #byPieces(query: string, isWritten: boolean): Promise<{ terms: string[]; rows: TermRow[] }> {
     const candidates = pieces(query);
     if (candidates.length === 0) return { terms: [], rows: [] };
     const [found = []] = await this.#batch([termStatement(candidates, PIECE_ROWS)]);
     const rows = found.map(isTermRow);
-    const terms = split(query, new Set(rows.map((r) => r.term)));
+    const terms = split(query, new Set(rows.map((r) => r.term)), isWritten);
     // 長的先列：「量子電腦」最有用的是「電腦」。每一段輪流列，第一頁才看得到每一段怎麼說
     const lists = [...terms]
       .sort((a, b) => [...b].length - [...a].length)
@@ -608,7 +628,10 @@ export class SqlDictStore implements DictStore {
         extended: null,
         snippetSource: null,
         matchedIn: MATCHED_IN[field],
-        snippet: whole && text ? stripHanMarks(text) : excerpt(text || (said ?? ''), pattern),
+        snippet:
+          whole && text
+            ? stripHanMarks(text)
+            : excerpt(text || (said ?? ''), pattern, undefined, (t) => normalize(field, t)),
       };
     });
   }

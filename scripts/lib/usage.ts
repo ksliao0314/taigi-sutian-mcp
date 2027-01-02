@@ -4,7 +4,7 @@
  */
 import { LongestMatch } from '../../src/core/longest.ts';
 import { isPlainer, simpler } from '../../src/core/mandarin.ts';
-import { searchKey, searchText } from '../../src/core/text.ts';
+import { mandarinKey, mandarinText, searchKey, searchText } from '../../src/core/text.ts';
 import type { ExampleRow, MoeData } from '../adapters/types.ts';
 import { usedEntries } from './lexicon.ts';
 
@@ -45,16 +45,47 @@ export interface TermUsage {
 /** 華語詞 → 有連結的詞條；gloss 表示這個華語詞就是它的對應華語，sense 是出現在第幾個釋義（0 是沒有） */
 export type Links = ReadonlyMap<string, ReadonlyMap<number, { gloss: boolean; sense: number }>>;
 
+/**
+ * 一句華語翻譯，用來找裡面查得到的華語詞。異體字在兩個字以上的詞裡互通得比較寬（凶惡、兇惡），
+ * 只有一個字的比較嚴（凶、兇意思不同，見 mandarinKey），所以一句有兩種比對形式。
+ */
+class Sentence {
+  readonly #known: LongestMatch;
+  readonly #chars: readonly string[];
+  readonly #alone: readonly string[];
+
+  constructor(text: string, known: LongestMatch) {
+    this.#known = known;
+    this.#chars = [...mandarinText(text)];
+    this.#alone = [...searchText(text)].map(mandarinKey);
+  }
+
+  /** 從 at 開始的華語詞，長的在前 */
+  #from(at: number): string[] {
+    const longer = [...this.#known.lengths(this.#chars, at)].filter((length) => length > 1);
+    const words = longer.map((length) => this.#chars.slice(at, at + length).join(''));
+    return [...this.#known.lengths(this.#alone, at)].includes(1) ? [...words, this.#alone[at] ?? ''] : words;
+  }
+
+  /** 每一處查得到的，不只最長的 */
+  *every(): Generator<string> {
+    for (let at = 0; at < this.#chars.length; at++) yield* this.#from(at);
+  }
+
+  /** 依序斷開，最長的優先；連同前後各一個字 */
+  *split(): Generator<[word: string, before: string, after: string]> {
+    for (let at = 0; at < this.#chars.length; ) {
+      const [word] = this.#from(at);
+      const end = at + (word === undefined ? 1 : [...word].length);
+      if (word !== undefined) yield [word, this.#chars[at - 1] ?? '', this.#chars[end] ?? ''];
+      at = end;
+    }
+  }
+}
+
 /** 一句華語翻譯裡查得到的華語詞，最長的優先 */
 export function mandarinWords(text: string, known: LongestMatch): Set<string> {
-  const chars = [...searchText(text)];
-  const words = new Set<string>();
-  for (let at = 0; at < chars.length; ) {
-    const length = known.at(chars, at);
-    if (length > 0) words.add(chars.slice(at, at + length).join(''));
-    at += length || 1;
-  }
-  return words;
+  return new Set([...new Sentence(text, known).split()].map(([word]) => word));
 }
 
 /**
@@ -64,6 +95,12 @@ export function mandarinWords(text: string, known: LongestMatch): Set<string> {
  */
 function backedLinks(links: Links): Map<string, Set<number>> {
   const backed = new Map<string, Set<number>>();
+  /** 比對形式 → 一個字的華語詞（凶 → 凶、兇） */
+  const alone = new Map<string, string[]>();
+  for (const term of links.keys()) {
+    if (term.length > 1) continue;
+    alone.set(mandarinText(term), [...(alone.get(mandarinText(term)) ?? []), term]);
+  }
   for (const [term, entries] of links) {
     const stated = [...entries]
       .filter(([, link]) => link.gloss || link.sense > 0)
@@ -75,10 +112,12 @@ function backedLinks(links: Links): Map<string, Set<number>> {
         if (to - from === chars.length) continue;
         const part = chars.slice(from, to).join('');
         const rest = chars.slice(0, from).join('') + chars.slice(to).join('');
-        if (!links.has(part) || NEGATION.test(rest) || chars[from - 1] === '的') continue;
-        const known = backed.get(part) ?? new Set<number>();
-        backed.set(part, known);
-        for (const entryId of stated) known.add(entryId);
+        if (NEGATION.test(rest) || chars[from - 1] === '的') continue;
+        for (const word of alone.get(part) ?? (links.has(part) ? [part] : [])) {
+          const known = backed.get(word) ?? new Set<number>();
+          backed.set(word, known);
+          for (const entryId of stated) known.add(entryId);
+        }
       }
     }
   }
@@ -97,15 +136,10 @@ function parts(term: string): string[] {
 const negative = (text: string) => NEGATION.test(text);
 
 /** 一句華語翻譯裡查得到的華語詞（最長的優先），連同每一處前後各一個字 */
-function wordsWithNeighbours(chars: readonly string[], known: LongestMatch): Map<string, [string, string][]> {
+function wordsWithNeighbours(sentence: Sentence): Map<string, [string, string][]> {
   const words = new Map<string, [string, string][]>();
-  for (let at = 0; at < chars.length; ) {
-    const length = known.at(chars, at);
-    if (length > 0) {
-      const word = chars.slice(at, at + length).join('');
-      words.set(word, [...(words.get(word) ?? []), [chars[at - 1] ?? '', chars[at + length] ?? '']]);
-    }
-    at += length || 1;
+  for (const [word, before, after] of sentence.split()) {
+    words.set(word, [...(words.get(word) ?? []), [before, after]]);
   }
   return words;
 }
@@ -177,18 +211,15 @@ export function exampleUsage(
     sentences++;
     bump(owned, example.entryId);
     for (const entryId of used) if (entryId !== example.entryId) bump(heard, entryId);
-    const chars = [...searchText(example.mandarin)];
+    const sentence = new Sentence(example.mandarin, known);
     /** 這一句裡每一段查得到的華語詞（不只最長的）連到的詞條 */
     const claimed = new Map<number, string[]>();
-    for (let at = 0; at < chars.length; at++) {
-      for (const length of known.lengths(chars, at)) {
-        const part = chars.slice(at, at + length).join('');
-        for (const entryId of links.get(part)?.keys() ?? []) {
-          claimed.set(entryId, [...(claimed.get(entryId) ?? []), part]);
-        }
+    for (const part of sentence.every()) {
+      for (const entryId of links.get(part)?.keys() ?? []) {
+        claimed.set(entryId, [...(claimed.get(entryId) ?? []), part]);
       }
     }
-    for (const [term, around] of wordsWithNeighbours(chars, known)) {
+    for (const [term, around] of wordsWithNeighbours(sentence)) {
       bump(said, term);
       const linked = links.get(term);
       let explained = false;

@@ -1,5 +1,5 @@
 /** 整句話沒有單一詞條可以對應時，從辭典例句挑出華語翻譯最像的幾句（docs/05-tools.md 第 2 節）。 */
-import { bigrams, searchText } from './text.ts';
+import { bigrams, mandarinText } from './text.ts';
 
 /** 例句一共分屬幾個詞條的概數，算字組有多少見用 */
 const ENTRIES = 9_000;
@@ -12,7 +12,7 @@ const REPEATED = 0.3;
 export function gramWeights(query: string, common: ReadonlyMap<string, number>): Map<string, number> {
   const weight = (gram: string) => Math.log(ENTRIES / (common.get(`exm ${gram}`) ?? RARE));
   // 只看有漢字的：拿拼音或英文的字母去比，挑出來的句子沒有關係
-  const grams = [...bigrams(searchText(query))].filter((gram) => /\p{Script=Han}/u.test(gram));
+  const grams = [...bigrams(mandarinText(query))].filter((gram) => /\p{Script=Han}/u.test(gram));
   return new Map(grams.map((gram) => [gram, weight(gram)]));
 }
 
@@ -24,7 +24,7 @@ export function pickSimilar<T extends { han: string; mandarin: string | null }>(
 ): T[] {
   const left = new Map(weights);
   const pool = sentences.flatMap((sentence) => {
-    const text = searchText(sentence.mandarin ?? '');
+    const text = mandarinText(sentence.mandarin ?? '');
     const grams = [...weights.keys()].filter((gram) => text.includes(gram));
     return grams.length > 0 ? [{ sentence, grams, length: text.length }] : [];
   });

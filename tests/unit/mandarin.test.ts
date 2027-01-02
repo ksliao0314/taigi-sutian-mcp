@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { isDefinedAs, pieces, simpler, split } from '../../src/core/mandarin.ts';
+import { isDefinedAs, phrases, pieces, simpler, split } from '../../src/core/mandarin.ts';
 
 test.each([
   ['不可以、不要。', '不要', true],
@@ -37,4 +37,27 @@ test('拆開來找：拼音與英文整串算一段，不拆成字母', () => {
     '唱',
     'ktv',
   ]);
+});
+
+test.each([
+  // 獨立成句的短語算
+  ['不可以、不要。', ['不可以', '不要'], []],
+  ['形容人很生氣的樣子。', ['很生氣'], ['人很生氣的樣子']],
+  // 引號裡的詞自己算一個，引號旁邊的半句不算
+  ['因為形狀像「布袋」，才有「布袋戲」之名。', ['布袋', '布袋戲'], ['才有', '之名']],
+  // 括號裡是補充
+  ['吃飯（書面語）。', ['吃飯'], ['書面語']],
+  // 列舉裡有一段是長句的，短的那幾段只是句子的一部分
+  ['臺灣、閩南、潮州等地區的民間俗文學。', [], ['臺灣', '閩南']],
+  // 反過來的意思
+  ['方位名。與「南」相對。', ['方位名'], ['南']],
+])('釋義裡的短語：「%s」', (definition, some, none) => {
+  const found = phrases(definition);
+  for (const phrase of some) expect(found.has(phrase), phrase).toBe(true);
+  for (const phrase of none) expect(found.has(phrase), phrase).toBe(false);
+});
+
+test('去掉說明用的字以後只剩一個字的不收；「比喻」本身是查得到的詞', () => {
+  expect(phrases('比喻。').has('比喻')).toBe(true);
+  expect(phrases('指頭。').has('頭')).toBe(false);
 });

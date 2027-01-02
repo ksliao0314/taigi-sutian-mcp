@@ -1,7 +1,8 @@
 import * as z from 'zod/v4';
-import { hasBigram, hasHan, stripHanMarks, trimPunctuation } from '../../core/text.ts';
-import type { ExampleHit, ExamplePhrase, SurveyedWord } from '../../store/types.ts';
+import { asTyped, hasBigram, hasHan, stripHanMarks, trimPunctuation } from '../../core/text.ts';
+import type { ExampleHit, SurveyedWord } from '../../store/types.ts';
 import { formatBrief, formatFooter } from '../format.ts';
+import { exampleWording } from '../phrase.ts';
 import { presenter } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, sourceSchema } from '../schemas.ts';
 import { isLikely, soundsLike } from '../sounds-like.ts';
@@ -72,13 +73,6 @@ function dialectSpread(surveyed: readonly SurveyedWord[]): string {
     .join('');
 }
 
-/** 沒有單一詞條可以對應的說法（「放在」），辭典例句多半怎麼寫 */
-function exampleWording(query: string, phrase: ExamplePhrase | null): string {
-  if (!phrase) return '';
-  const { han, times, sentences } = phrase;
-  return `辭典例句的華語翻譯有「${query.trim()}」的 ${sentences} 句，台語有 ${times} 句寫「${han}」。`;
-}
-
 /** 沒有單一詞條可以對應時（整句話、「好喝」），辭典裡最像的例句。意思不一定相同，要請呼叫端看過再參考 */
 function similarSentences(query: string, sentences: readonly ExampleHit[], urlTemplate: string): string {
   if (sentences.length === 0) return '';
@@ -120,7 +114,7 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         `「${query}」太短，搜尋釋義與例句至少要連續兩個字。只查一個字時，請把 scope 設為 headword（詞目）或 mandarin（華語）。`,
       );
     }
-    const { hits, surveyed, phrase, sentences, total, extendedTotal, extendedFrom, relaxed, partial } =
+    const { hits, surveyed, phrase, sentences, total, extendedTotal, extendedFrom, relaxed, placed } =
       await context.store.search({
         query,
         scope,
@@ -141,10 +135,12 @@ export const searchTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     });
     // 超過最後一頁時沒有更多了；沒有算出總數的，也一樣
     const truncated = results.length > 0 && (total === null || offset + results.length < total);
-    const words = relaxed.map((t) => `「${t}」`).join('、');
-    const how = partial
-      ? `對應華語沒有「${query}」這個詞，另外用${words}找的排在後面。`
-      : `沒有「${query}」這個詞，改用${words}找。`;
+    const words = relaxed.map((t) => `「${asTyped(query, t)}」`).join('、');
+    const how = {
+      only: `沒有「${query}」這個詞，改用${words}找。`,
+      before: `對應華語沒有「${query}」這個詞。先列用${words}找的，後面是釋義、例句裡提到它的，不一定是這個意思。`,
+      after: `對應華語沒有「${query}」這個詞，另外用${words}找的排在後面。`,
+    }[placed];
     const instead = words && `${how}請確認意思，需要時自己組合。`;
     const spread = offset === 0 ? dialectSpread(surveyed) + exampleWording(query, phrase) : '';
     const similar = similarSentences(query, sentences, context.entryUrlTemplate);

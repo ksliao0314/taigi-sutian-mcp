@@ -1,5 +1,5 @@
 /** 擴充詞庫的華語欄就是這個寫法，而且它的台語和某個教育部詞條的漢字、讀音都相同（剉冰 → 礤冰）。規格：docs/05-tools.md 第 1 節。 */
-import { searchText, stripHanMarks } from '../core/text.ts';
+import { mandarinKey, stripHanMarks } from '../core/text.ts';
 import type { ToolContext } from './tool.ts';
 
 /** 最多列幾個詞條 */
@@ -15,7 +15,7 @@ export interface Linked {
 /** 擴充詞庫把這個華語寫法對到哪些教育部詞條；沒有時是 null */
 export async function linkedEntries({ store, lexicon }: ToolContext, query: string): Promise<Linked | null> {
   const [hits, { sources }] = await Promise.all([
-    store.findExtended('mandarin', searchText(query)),
+    store.findExtended('mandarin', mandarinKey(query)),
     store.meta(),
   ]);
   const links = hits.flatMap(({ moeEntryId, sourceId }) => {

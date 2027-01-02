@@ -9,7 +9,7 @@ import { Lexicon, type LexiconFile, type Variant } from '../../src/core/lexicon.
 import { MAX_DISTANCE } from '../../src/core/match.ts';
 import { readSoundInput, soundMatch } from '../../src/core/sound.ts';
 import { parseText } from '../../src/core/subtitle.ts';
-import { searchText, stripHanMarks } from '../../src/core/text.ts';
+import { mandarinKey, searchText, stripHanMarks } from '../../src/core/text.ts';
 import { type Expected, rankOf, readGolden, romanized } from '../../tests/support/golden.ts';
 import { ceilings, type Signals } from './ceilings.ts';
 
@@ -302,7 +302,7 @@ export class Scorecard {
     const input = readSoundInput(this.#lexicon, q);
     if (!('text' in input)) throw new Error(q);
     // 和以音找字的工具一樣：辭典沒有的寫法，帶入擴充詞庫的對應
-    const ids = lexicon.byHan(q).length > 0 ? [] : (this.#material.linked.get(searchText(q)) ?? []);
+    const ids = lexicon.byHan(q).length > 0 ? [] : (this.#material.linked.get(mandarinKey(q)) ?? []);
     const linked = ids.flatMap((id) => lexicon.indexOf(id) ?? []);
     return soundMatch(lexicon, input, { limit: 10, hint, segment: true, linked });
   }

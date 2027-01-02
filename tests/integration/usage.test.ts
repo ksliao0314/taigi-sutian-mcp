@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, test } from 'vitest';
 import { loadDictionary } from '../../scripts/build-data.ts';
 import { type ExamplePhrase, examplePhrases, PHRASE } from '../../scripts/lib/phrases.ts';
 import { buildMandarinTerms, type MandarinTerm, usageExam, usageExamples } from '../../scripts/lib/terms.ts';
-import { searchKey } from '../../src/core/text.ts';
+import { mandarinText, searchKey } from '../../src/core/text.ts';
 
 let source: ReturnType<typeof loadDictionary>;
 let plain: Map<string, MandarinTerm[]>;
@@ -228,7 +228,7 @@ describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來'
         '仔細→斟酌',
         '伯→伯仔',
         '來往→來往',
-        '傢伙→箍',
+        '傢夥→箍',
         '兇→歹',
         '內心→心內',
         '出門→出去',
@@ -241,6 +241,7 @@ describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來'
         '如何→按怎',
         '娶老婆→娶某',
         '底下→跤',
+        '拼→拚',
         '弟弟→小弟',
         '心裡→心肝內',
         '快要→強欲',
@@ -263,6 +264,7 @@ describe('例句這樣用、辭典沒有列成對應華語的詞條，補進來'
         '賺大錢→趁大錢',
         '輛→台',
         '輛→臺',
+        '輩分→輩',
         '週→禮拜',
         '長輩→序大人',
         '隨意→烏白',
@@ -338,7 +340,7 @@ test('照例句補進來、提前的，每一列都有一句例句當依據', ()
   expect(shown.size).toBe(added.length);
   for (const term of added) {
     const example = source.moe.examples[(shown.get(term) ?? 0) - 1];
-    expect(example?.mandarin, term.key).toContain(term.key);
+    expect(mandarinText(example?.mandarin ?? ''), term.key).toContain(mandarinText(term.key));
   }
 });
 
@@ -348,24 +350,48 @@ describe('沒有單一詞條可以對應的華語說法，例句多半怎麼寫'
     phrases = examplePhrases(source.moe, [...learned.values()].flat());
   });
 
-  test('全部的清單', () => {
-    // 官方檔更新後這份清單可能會變，變了要逐條看過
-    expect(phrases.map(({ key, han }) => `${key}→${han}`).join(' ')).toBe(
-      '一句→一句 一無是處→無一地好 不公平→無公平 什麼事→啥物代誌 他的→伊的 你的→你的 俗諺→俗語講 兩個→兩个 ' +
-        '動不動就→磕袂著就 受到→受著 吃藥→食藥仔 在臺灣→佇臺灣 女朋友→女朋友 幾個→幾个 快一點→較緊咧 ' +
-        '怎麼可能→哪有可能 所謂→人講 拿他沒辦法→無伊法 收到→收著 放在→囥佇 整晚→規暝 日本→日本 是用→是用 ' +
-        '最好的→上好的 會在→會佇 有志氣→有志氣 殺人→刣人 比較重→較要緊 沒事→無代誌 洗碗→洗碗 清理→清清咧 ' +
-        '煮飯→煮飯 的生意→的生理 看到→看著 看過→看過 看開→看較開咧 睡不著→睏袂去 硬要→硬欲 第二→第二 ' +
-        '簡單的→簡單的 肚子痛→腹肚疼 臺灣→臺灣 臺灣人→臺灣人 街上→佇街仔路 親朋好友→親情朋友 話說→俗語講 ' +
-        '賺到→趁著 踏實→跤踏實地 都會→攏會 頭獎→著頭獎',
-    );
+  const wording = (key: string) => phrases.find((p) => p.key === key)?.han;
+
+  test.each([
+    ['這個', '這个'],
+    ['他的', '伊的'],
+    ['看到', '看著'],
+    ['吃飯', '食飯'],
+    ['我們家', '阮兜'],
+    ['做事', '做代誌'],
+    ['這件事', '這件代誌'],
+    ['給我', '予我'],
+    ['放在', '囥佇'],
+    ['什麼事', '啥物代誌'],
+    ['為了', '為著'],
+  ])('日常說法「%s」多半寫「%s」', (key, han) => {
+    expect(wording(key)).toBe(han);
   });
 
-  test('是例句的原文，次數數得出來', () => {
-    for (const { key, han: wording, times, sentences } of phrases) {
-      const rows = source.moe.examples.filter((x) => x.mandarin.includes(key) || key.includes('臺'));
-      expect(rows.filter((x) => x.han.includes(wording)).length, key).toBeGreaterThanOrEqual(times);
-      expect(times / sentences, key).toBeGreaterThanOrEqual(PHRASE.share * PHRASE.longer);
+  test('只說了其中一部分、或只是長一點的說法切下來的，不列', () => {
+    // 「這件事」才是「這件代誌」；「家說」只在「人家說」裡；「很困苦」的例句剛好都有「生活」
+    for (const key of ['這件', '家說', '很困苦', '爭執', '不相信']) expect(wording(key), key).toBeUndefined();
+  });
+
+  test('全部都是例句的原文，次數數得出來', () => {
+    const rows = source.moe.examples.map((x) => [mandarinText(x.mandarin), x.han] as const);
+    expect(phrases.length).toBeGreaterThan(1000);
+    for (const { key, han, times, sentences } of phrases) {
+      const said = rows.filter(([mandarin]) => mandarin.includes(key));
+      expect(said.length, key).toBe(sentences);
+      expect(said.filter(([, taigi]) => taigi.includes(han)).length, key).toBeGreaterThanOrEqual(times);
+      expect(times / sentences, key).toBeGreaterThanOrEqual(PHRASE.share);
+    }
+  });
+
+  test('寫法剛好是詞目的，指到那個詞條和一句佐證', () => {
+    const linked = phrases.filter((p) => p.entry);
+    expect(linked.length).toBeGreaterThan(50);
+    for (const { key, han, entry } of linked) {
+      expect(searchKey(source.moe.entries.get(entry?.id ?? 0)?.han ?? ''), key).toBe(searchKey(han));
+      const example = source.moe.examples[(entry?.example ?? 0) - 1];
+      expect(mandarinText(example?.mandarin ?? ''), key).toContain(key);
+      expect(example?.han, key).toContain(han);
     }
   });
 

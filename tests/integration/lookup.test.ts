@@ -238,6 +238,46 @@ describe('查無結果不是錯誤', () => {
     expect((await lookup(query)).data.meta.notice).not.toContain('意思相');
   });
 
+  test.each([
+    ['母湯按', '母湯', '毋通', '是俗寫，正字是'],
+    ['安捏講', '安捏', '按呢', '是俗寫，正字是'],
+    ['甲意你', '甲意', '佮意', '是俗寫，正字是'],
+    ['大誌足濟', '大誌', '代誌', '可能是俗寫，意思相符的話正字是'],
+  ])('短語「%s」裡有俗寫「%s」：指出正字是「%s」', async (query, found, han, label) => {
+    const { data, text } = await lookup(query);
+    expect(data.results).toEqual([]);
+    expect(data.suggestions[0]).toMatchObject({ han });
+    expect(data.meta.notice).toContain(`「${found}」${label}「${han}」`);
+    expect(text).toContain(`「${found}」${label}「${han}」`);
+  });
+
+  test('拆得開、但有很少單獨使用的字：兩種可能都說，不說可以這樣寫', async () => {
+    const { data } = await lookup('拔辣');
+    expect(data.suggestions.map((s: { han: string }) => s.han)).toEqual(['拔', '辣']);
+    expect(data.meta.notice).toContain('也可能是照聲音寫的借音字');
+    expect(data.meta.notice).toContain('請用 taigi_sound_match 查');
+    expect(data.meta.notice).not.toContain('意思相符就可以這樣寫');
+  });
+
+  test.each([
+    ['吃飯', '食飯', ['食', '飯']],
+    ['給我', '予我', ['予', '我']],
+    ['他的', '伊的', ['伊', '的']],
+  ])('日常的華語說法「%s」：說明例句多半寫「%s」，列拆開來的詞', async (query, han, parts) => {
+    const { data, text } = await lookup(query);
+    expect(data.meta.notice).toMatch(new RegExp(`「${query}」的 \\d+ 句，台語有 \\d+ 句寫「${han}」。`));
+    expect(text).toContain(`寫「${han}」。`);
+    expect(data.suggestions.map((s: { han: string }) => s.han).slice(0, parts.length)).toEqual(parts);
+  });
+
+  test('辭典的華語文字裡有、但沒有詞條對應的：拆開來列每一段', async () => {
+    const { data } = await lookup('一次');
+    expect(data.meta.notice).toContain(
+      '辭典的華語文字裡有「一次」，但沒有單一詞條可以對應，所以拆成「一」「次」找。',
+    );
+    expect(data.suggestions.map((s: { han: string }) => s.han)).toContain('擺');
+  });
+
   test('例句裡剛好跨過兩個詞的字不算', () => {
     const lexicon = loadLexicon();
     expect(occursIn(lexicon, '伊講無代誌矣', '無代誌')).toBe(true);

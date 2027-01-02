@@ -3,7 +3,7 @@
  * 但不是《臺灣台語常用詞辭典》的詞目，所以另立一層來源 moe-terms，不和辭典詞條混在一起。
  * 文字一律保留原文；寫法和讀音對不起來、或讀音解析不了的不收，不做修補。規則見 docs/02-data.md 第 7 節。
  */
-import { hanKey, searchKey, searchText } from '../../src/core/text.ts';
+import { hanKey, mandarinKey, searchKey } from '../../src/core/text.ts';
 import { keyTonal, keyToneless, parseWord } from '../../src/core/tl.ts';
 import { readOds } from '../lib/ods.ts';
 import type { ExtendedData, ExtendedRow } from './extended.ts';
@@ -24,7 +24,7 @@ const lines = (cell: string | undefined) =>
 
 /** 術語後面括號裡的符號不算在查詢鍵裡：「公分（cm）」用「公分」找得到 */
 export function termKey(term: string): string {
-  return searchText(term.replace(/[（(][^（(]*[)）]$/u, '').trim() || term);
+  return mandarinKey(term.replace(/[（(][^（(]*[)）]$/u, '').trim() || term);
 }
 
 function parse(tl: string): Reading | null {

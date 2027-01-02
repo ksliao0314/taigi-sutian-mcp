@@ -14,7 +14,7 @@ import { COMMON_DIALECTS, closeness, phrases } from './mandarin.ts';
 import { Matcher, prior, type Word } from './match.ts';
 import type { Reading, ReadingKind, Register } from './reading.ts';
 import { Singles, type SinglesFile } from './singles.ts';
-import { searchKey, searchText, stripHanMarks } from './text.ts';
+import { mandarinKey, mandarinText, searchKey, searchText, stripHanMarks } from './text.ts';
 import { keyTonal, parseSyllable, parseWord, type Syllable } from './tl.ts';
 
 export const READING_KINDS = ['main', 'alt', 'colloquial', 'contracted'] as const satisfies ReadingKind[];
@@ -70,6 +70,8 @@ export interface LexiconFile {
   variants: RawVariant[];
   /** 對應華語裡，台語例句也這樣寫的詞（「我的」「日本」）：正字檢查不當成華語詞 */
   shared: string[];
+  /** 很常見、台語例句一次都沒有這樣寫的華語詞：後面的字接得成別的詞也不影響（那個人） */
+  clear: string[];
   /**
    * 漢字標音用：辭典例句裡最常用的讀音不是第一個讀音的詞目，如「人」最常唸 lâng 而不是 jîn。
    * 詞目的查詢鍵、詞目編號、第幾個讀法
@@ -216,7 +218,7 @@ export class Lexicon {
   readonly #headwords = lazy(() => this.#ordered(this.#index(([, han]) => [han], searchKey)));
   readonly #hanVariants = lazy(() => this.#ordered(this.#index((e) => e[8], searchKey)));
   /** 順序等 byMandarin 用到那個詞才排 */
-  readonly #glosses = lazy(() => this.#index((e) => e[6], searchText));
+  readonly #glosses = lazy(() => this.#index((e) => e[6], mandarinKey));
   readonly #spoken = lazy(
     (): ReadonlyMap<string, boolean> => new Map(this.#file.spoken.map(([key, first]) => [key, first === 1])),
   );
@@ -233,6 +235,7 @@ export class Lexicon {
     }
     return nearby;
   });
+  readonly #clear = lazy((): ReadonlySet<string> => new Set(this.#file.clear));
   readonly #apart = lazy((): ReadonlySet<string> => new Set(this.#file.apart));
   /** 順序照例句調整過的華語詞 → 詞條位置 */
   readonly #usage = lazy(() => {
@@ -473,6 +476,11 @@ export class Lexicon {
     return this.byHan(key).every((owner) => this.#file.entries[owner]?.[2] === appendix);
   }
 
+  /** 很常見、台語例句從來不這樣寫的華語詞（LexiconFile.clear）。key 必須先經過 mandarinKey */
+  isOnlyMandarin(key: string): boolean {
+    return this.#clear().has(key);
+  }
+
   /** 句子裡遇到這幾個字，多半不是這個詞目（LexiconFile.apart） */
   isApart(key: string): boolean {
     return this.#apart().has(key);
@@ -485,7 +493,7 @@ export class Lexicon {
 
   /** 換掉借義的字拼出來的寫法，要不要排在辭典的詞條前面；例句沒有這樣講的是 undefined */
   spokenFirst(term: string): boolean | undefined {
-    return this.#spoken().get(searchText(term));
+    return this.#spoken().get(mandarinKey(term));
   }
 
   /**
@@ -493,7 +501,7 @@ export class Lexicon {
    * 建置時照辭典例句調整過順序的華語詞（「房子」先列「厝」），直接用那個順序，和用華語找台語相同。
    */
   byMandarin(term: string): readonly number[] {
-    const key = searchText(term);
+    const key = mandarinKey(term);
     const fixed = this.#usage().get(key);
     if (fixed) return fixed;
     const owners = this.#glosses().get(key) ?? [];
@@ -502,7 +510,7 @@ export class Lexicon {
       owners.map((owner) => {
         const [id = 0, han = '', type = 0, freq = 0, , , mandarin = [], definitions = []] =
           this.#file.entries[owner] ?? [];
-        const sense = definitions.findIndex((d) => [...phrases(d)].some((p) => searchText(p) === key)) + 1;
+        const sense = definitions.findIndex((d) => [...phrases(d)].some((p) => mandarinKey(p) === key)) + 1;
         const dialects = this.#survey().get(key)?.get(id) ?? 0;
         const score = closeness(key, { han, freq, meanings: mandarin.length, sense, dialects });
         return [owner, [dialects >= COMMON_DIALECTS ? 0 : type, score]] as const;
@@ -514,17 +522,17 @@ export class Lexicon {
     return owners;
   }
 
-  /** 對應華語是否出現在這串字裡，例如「真歹勢」的提示「真不好意思」包含「不好意思」。text 必須先經過 searchText。 */
+  /** 對應華語是否出現在這串字裡，例如「真歹勢」的提示「真不好意思」包含「不好意思」。text 必須先經過 mandarinText。 */
   isPartOf(owner: number, text: string): boolean {
-    return (this.#file.entries[owner]?.[6] ?? []).some((term) => text.includes(searchText(term)));
+    return (this.#file.entries[owner]?.[6] ?? []).some((term) => text.includes(mandarinText(term)));
   }
 
-  /** 對應華語或釋義是否包含這串字。hint 必須先經過 searchText。 */
+  /** 對應華語或釋義是否包含這串字。hint 必須先經過 mandarinText。 */
   means(owner: number, hint: string): boolean {
     let text = this.#meanings.get(owner);
     if (text === undefined) {
       const entry = this.#file.entries[owner];
-      text = searchText([...(entry?.[6] ?? []), ...(entry?.[7] ?? [])].join('\n'));
+      text = mandarinText([...(entry?.[6] ?? []), ...(entry?.[7] ?? [])].join('\n'));
       this.#meanings.set(owner, text);
     }
     return text.includes(hint);

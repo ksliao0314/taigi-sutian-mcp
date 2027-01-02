@@ -1,14 +1,16 @@
 import * as z from 'zod/v4';
+import { checkText } from '../../core/check.ts';
 import type { ExtEntry } from '../../core/extended.ts';
 import type { Variant } from '../../core/lexicon.ts';
 import { isDefinedAs, isPlainer } from '../../core/mandarin.ts';
-import { bareText, officialMatches } from '../../core/sound.ts';
-import { hanKey, hasHan, searchKey, searchText, stripHanMarks } from '../../core/text.ts';
+import { bareText, type Confidence, officialMatches } from '../../core/sound.ts';
+import { parseText } from '../../core/subtitle.ts';
+import { asTyped, hanKey, hasHan, mandarinKey, searchKey, stripHanMarks } from '../../core/text.ts';
 import { hasToneInfo, keyTonal, keyToneless, parseWord } from '../../core/tl.ts';
-import type { Entry, ExtendedKey, MandarinHit } from '../../store/types.ts';
+import type { Entry, ExamplePhrase, ExtendedKey, MandarinHit } from '../../store/types.ts';
 import { formatBrief, formatEntry, formatFooter } from '../format.ts';
 import { linkedEntries } from '../linked.ts';
-import { type Attested, attest } from '../phrase.ts';
+import { type Attested, attest, exampleWording } from '../phrase.ts';
 import { presenter, related, sense } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, relatedListSchema, senseSchema } from '../schemas.ts';
 import { isLikely, SUGGESTIONS, soundParts, soundsLike } from '../sounds-like.ts';
@@ -23,6 +25,8 @@ import {
 } from '../tool.ts';
 
 const MAX_LIMIT = 20;
+/** 拆開來列的詞條，還要列聲音相近的時候最多幾個 */
+const MAX_PIECES = 3;
 
 const input = inputObject({
   query: queryString(
@@ -62,6 +66,9 @@ interface Suggestion {
   entry: Entry;
   reason:
     | 'mandarin'
+    | 'spelled'
+    | 'written'
+    | 'pieces'
     | 'simpler'
     | 'mentioned'
     | 'headword'
@@ -173,7 +180,7 @@ interface Suggested {
   suggested: Suggestion[];
   /** 好幾個詞連在一起、寫法有依據時才有 */
   phrase?: Attested | null;
-  /** 列 linked 的依據 */
+  /** 例句多半怎麼寫、列 linked 的依據 */
   evidence?: string;
   /** 列 simpler 的那個華語詞 */
   term?: string;
@@ -196,10 +203,10 @@ async function listed(
  * 當成華語詞查：same 是對應的台語詞；沒有的話，mentioned 是釋義裡提到它的詞條。
  * 「金門」只在「蘆黍」的釋義裡出現（金門、澎湖種植很多），不能說蘆黍就是金門的台語。
  * simpler 是查詢本身沒有、去掉「很」「好」「了」之類的字才對到的：「好餓」的「餓」是枵，但「網吧」不是「網」。
- * term 是對到的華語詞；去掉的字不會認錯時（很累），plainer 是 true
+ * term 是對到的華語詞；去掉的字不會認錯時（很累），plainer 是 true。wording 是辭典例句多半怎麼寫它
  */
 async function byMandarin({ store, lexicon }: ToolContext, query: string) {
-  const hits = await store.findByMandarin(query, SUGGESTIONS);
+  const { hits, phrase: wording } = await store.findByMandarin(query, SUGGESTIONS);
   const isSame = ({ id, term, inDefinition }: MandarinHit) => {
     const owner = lexicon.indexOf(id);
     if (!inDefinition || owner === undefined) return !inDefinition;
@@ -210,11 +217,62 @@ async function byMandarin({ store, lexicon }: ToolContext, query: string) {
   };
   const term = hits[0]?.term ?? '';
   const ids = hits.filter(isSame).map(({ id }) => id);
-  if (term !== searchText(query.trim())) {
-    return { same: [], mentioned: [], simpler: ids, term, plainer: isPlainer(query, term) };
+  if (term !== mandarinKey(query.trim())) {
+    return { same: [], mentioned: [], simpler: ids, term, plainer: isPlainer(query, term), wording };
   }
   const mentioned = ids.length > 0 ? [] : hits.map(({ id }) => id);
-  return { same: ids, mentioned, simpler: [], term, plainer: false };
+  return { same: ids, mentioned, simpler: [], term, plainer: false, wording };
+}
+
+/** 好幾個詞連在一起，裡面有對照表或教育部異用字收的寫法（甲意你）：指出是哪幾個字、正字是什麼 */
+function spelledWithin({ lexicon }: ToolContext, query: string, minConfidence: Confidence) {
+  const { findings } = checkText(lexicon, parseText(query, 'plain'), {
+    mode: 'taigi',
+    minConfidence,
+    customTerms: [],
+  });
+  // 一個字的把握不夠（「贊成他」的「他」是華語），只留兩個字以上的
+  const known = findings.filter(
+    ({ found, category, confidence }) =>
+      category !== 'sound_guess' &&
+      category !== 'mandarin_word' &&
+      (confidence !== 'low' || [...found].length > 1),
+  );
+  const targets = known.flatMap(({ suggestions: [first] }) => first?.parts ?? []);
+  if (targets.length === 0) return null;
+  const spelled = known.map(({ found, category, confidence, suggestions: [first] }) => {
+    const tl = (first?.parts ?? []).map((part) => part.tl).join(' ');
+    if (confidence === 'low') return `「${found}」可能是俗寫，意思相符的話正字是「${first?.han}」（${tl}）`;
+    const kind = category === 'han_variant' ? '教育部收錄的異用字，推薦用字' : '俗寫，正字';
+    return `「${found}」是${kind}是「${first?.han}」（${tl}）`;
+  });
+  return {
+    ids: [...new Set(targets.map(({ owner }) => lexicon.entry(owner).id))],
+    evidence: `「${query}」不是單一詞目，裡面的${spelled.join('，')}。其他的詞請拆開來另外查。`,
+  };
+}
+
+/** 台語也可以這樣寫，但例句裡的華語說法多半用別的寫法（做事 → 做代誌） */
+const otherWording = (query: string, wording: ExamplePhrase | null) =>
+  wording && searchKey(wording.han) !== searchKey(query) ? exampleWording(query, wording) : '';
+
+/** 辭典的華語文字裡有這個說法，但沒有詞條對應（看起來）：它是華語，不是借音字，拆開來列每一段怎麼說 */
+async function byPieces({ store }: ToolContext, query: string) {
+  const { hits, relaxed, placed } = await store.search({
+    query,
+    scope: 'mandarin',
+    limit: SUGGESTIONS,
+    offset: 0,
+    includeExtended: false,
+  });
+  if (placed !== 'before') return null;
+  const words = relaxed.map((term) => `「${asTyped(query, term)}」`).join('');
+  return {
+    ids: hits.flatMap(({ id }) => id ?? []),
+    // 一個字一個字拆的，可能只是長一點的詞的一部分（博物館的「物館」）
+    isLoose: relaxed.every((term) => [...term].length === 1),
+    evidence: `辭典的華語文字裡有「${query}」，但沒有單一詞條可以對應，所以拆成${words}找。是華語的話請照意思組合，不要逐字直譯。`,
+  };
 }
 
 /**
@@ -224,11 +282,19 @@ async function byMandarin({ store, lexicon }: ToolContext, query: string) {
  */
 async function suggestByHan(context: ToolContext, query: string): Promise<Suggested> {
   const { store } = context;
-  const [phrase, { same, mentioned, simpler, term, plainer }, part] = await Promise.all([
+  const [attested, { same, mentioned, simpler, term, plainer, wording }, part] = await Promise.all([
     attest(context, query),
     byMandarin(context, query),
     store.search({ query, scope: 'headword', limit: SUGGESTIONS, offset: 0, includeExtended: false }),
   ]);
+  const sure = attested?.kind === 'quoted' || attested?.kind === 'plain' || attested?.kind === 'negation';
+  const borrowed =
+    attested?.kind === 'quoted' ? null : spelledWithin(context, query, sure ? 'medium' : 'low');
+  if (borrowed) {
+    return { suggested: await listed(context, ['spelled', borrowed.ids]), evidence: borrowed.evidence };
+  }
+  const unsure = attested?.kind === 'apart' ? attested : null;
+  const phrase = unsure ? null : attested;
   if (phrase && (phrase.kind === 'quoted' || same.length + simpler.length === 0)) {
     // 例句這樣寫，同時也是華語詞的（煮飯）：對應的台語詞也列
     const reason = phrase.kind === 'negation' ? 'negation' : 'part';
@@ -237,25 +303,41 @@ async function suggestByHan(context: ToolContext, query: string): Promise<Sugges
       ['mandarin', same],
       ['simpler', plainer ? simpler : []],
     ] as const;
-    return { suggested: await listed(context, ...groups), phrase, term };
+    return {
+      suggested: await listed(context, ...groups),
+      phrase,
+      term,
+      evidence: otherWording(query, wording),
+    };
   }
   const link = same.length === 0 && !plainer ? await linkedEntries(context, query) : null;
+  // 例句多半這樣寫的（吃飯 → 食飯），列拆開來的詞
+  const written = wording && same.length === 0 ? await attest(context, wording.han) : null;
   // 已經知道是什麼詞，就不必再猜聲音
-  const known = same.length + mentioned.length > 0 || plainer || link !== null;
+  const known = same.length + mentioned.length > 0 || plainer || link !== null || wording !== null;
+  const split = known ? null : await byPieces(context, query);
   const sounds = known ? [] : soundsLike(context, query, isLikely).map(({ id }) => id);
   const longer = part.hits.flatMap((h) => h.id ?? []);
+  const pieces = (split?.ids ?? []).slice(0, sounds.length > 0 ? MAX_PIECES : undefined);
+  // 正確的短語和借音字分不出來時，拆開來的詞和聲音像的詞都列
+  const apart = known || split || simpler.length > 0 ? null : unsure;
   return {
     suggested: await listed(
       context,
       ['mandarin', same],
+      ['written', written?.parts ?? []],
       ['linked', link?.ids ?? []],
       ['simpler', link ? [] : simpler],
+      ['headword', split?.isLoose ? longer : []],
+      ['pieces', pieces],
       ['mentioned', mentioned],
+      ['part', (apart?.parts ?? []).slice(0, MAX_PIECES)],
       ['headword', longer],
       ['sound', sounds],
     ),
+    phrase: apart,
     term,
-    ...(link && { evidence: link.evidence }),
+    evidence: exampleWording(query, wording) + (link?.evidence ?? '') + (split?.evidence ?? ''),
   };
 }
 
@@ -279,18 +361,28 @@ async function suggestOfficial(
   words: readonly ExtEntry[],
 ): Promise<Suggested> {
   const han = hasHan(query);
-  const [phrase, { same, mentioned }] = await Promise.all([
+  const [attested, { same, mentioned, wording }] = await Promise.all([
     han ? attest(context, query) : null,
-    han ? byMandarin(context, query) : { same: [], mentioned: [] },
+    han ? byMandarin(context, query) : { same: [], mentioned: [], wording: null },
   ]);
+  const phrase = attested?.kind === 'apart' ? null : attested;
   // 教育部自己就這樣寫，不必再找別的寫法。擴充詞庫當成一個詞收（日本），不列拆開來的
-  if (phrase?.kind === 'quoted') return { suggested: await listed(context, ['mandarin', same]), phrase };
+  if (phrase?.kind === 'quoted') {
+    return {
+      suggested: await listed(context, ['mandarin', same]),
+      phrase,
+      evidence: otherWording(query, wording),
+    };
+  }
+  const written = wording && same.length === 0 ? await attest(context, wording.han) : null;
   return {
+    evidence: exampleWording(query, wording),
     suggested: await listed(
       context,
       ['negation', phrase?.kind === 'negation' ? phrase.parts : []],
       ['meaning', officialSpellings(context, words)],
       ['mandarin', same],
+      ['written', written?.parts ?? []],
       ['mentioned', mentioned],
     ),
     phrase: same.length === 0 ? phrase : null,
@@ -312,6 +404,9 @@ const SUGGESTION_TITLE: Record<Suggestion['reason'], string> = {
   negation: '辭典收的是這幾個：',
   spoken: '可能是好幾個詞連在一起。依序拆開，讀音相同的詞（同音的不只一個，請依意思確認）：',
   mandarin: '如果查的是華語詞，對應的台語詞是：',
+  spelled: '正字是：',
+  written: '例句那樣寫，拆開來是這幾個詞：',
+  pieces: '拆開來，每一段的台語是：',
   simpler: '',
   mentioned: '釋義裡提到這個詞的（不一定是同一個意思，請看釋義）：',
   linked: '擴充詞庫對到的教育部詞條（意思相符的話，用這裡的寫法）：',
@@ -325,6 +420,11 @@ const BORROWED_FOUND =
   '查不到這個寫法，可能是照聲音寫的借音字：請看發音接近的那幾個詞的釋義，挑意思與句子相符的；都不合就用 taigi_sound_match 查，並在 hint 填意思；如果是好幾個詞連在一起，請拆開來一個一個查。';
 /** 接在「拆開來每個詞都有收」後面：借音字也可能剛好拆得開 */
 const PLAIN_FOUND = '意思對不上的話，可能是照聲音寫的借音字，請用 taigi_sound_match 查，並在 hint 填意思。';
+const UNSURE_FOUND =
+  '是借音字的話，請看發音接近的那幾個詞的釋義，挑意思與句子相符的；都不合就用 taigi_sound_match 查，並在 hint 填意思。';
+/** 分不出是不是借音字，又沒有發音接近的詞 */
+const UNSURE_ALONE =
+  '如果是照聲音寫的借音字（如「母湯」），請用 taigi_sound_match 查，並在 hint 填意思。不要自己造一個寫法。';
 const READING_FOUND =
   '查不到這個拼音：請看發音接近的那幾個詞的釋義，挑意思相符的；都不合就用 taigi_sound_match 查，並在 hint 填意思。';
 const NOTHING_FOUND =
@@ -386,7 +486,9 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     const suggestions = suggested.map(({ entry }) => present.brief(entry));
     const groups = Object.entries(SUGGESTION_TITLE).flatMap(([reason, title]) => {
       const list = suggestions.filter((_, i) => suggested[i]?.reason === reason);
-      const shown = title || `辭典的對應華語沒有「${query}」。「${term}」的台語是下面這幾個，意思相符才用：`;
+      const shown =
+        title ||
+        `辭典的對應華語沒有「${query}」。「${asTyped(query, term)}」的台語是下面這幾個，意思相符才用：`;
       return list.length > 0 ? [{ title: shown, list }] : [];
     });
     // 諺語的詞目自己就有句號
@@ -402,8 +504,9 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
       ...(more
         ? [`還有其他相符的詞條，沒有全部列出。可以把 limit 調大（最多 ${MAX_LIMIT}），或查得更精確。`]
         : []),
-      ...(bySound ? [han ? BORROWED_FOUND : READING_FOUND] : []),
+      ...(bySound ? [han ? (phrase?.kind === 'apart' ? UNSURE_FOUND : BORROWED_FOUND) : READING_FOUND] : []),
       ...(phrase?.kind === 'plain' ? [PLAIN_FOUND] : []),
+      ...(phrase?.kind === 'apart' && !bySound ? [UNSURE_ALONE] : []),
       ...(results.length === 0 && han && !bySound && !phrase && !evidence ? [NOTHING_FOUND] : []),
     ];
     const reasons = why.length > 0 ? `suggestions 的理由：${why.join('')}` : '';
@@ -412,7 +515,7 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
 
     const sections: string[] = [];
     if (results.length === 0) {
-      sections.push(spelled || `辭典裡查不到「${query}」。${evidence}`);
+      sections.push((spelled || `辭典裡查不到「${query}」。`) + evidence);
     } else {
       if (match === 'han_variant') {
         const words = [...new Set(results.map((e) => e.han))].join('、');
@@ -430,7 +533,7 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
         );
       } else if (extended.length > 0) {
         sections.push(`教育部辭典沒有收「${query}」。以下出自擴充詞庫，不是教育部用字，引用時請說明。`);
-        if (spelled) sections.push(spelled);
+        if (spelled || evidence) sections.push(spelled + evidence);
       }
       sections.push(...results.map((e) => (detail === 'full' ? formatEntry(e) : formatBrief(e))));
       if (kin) sections.push(kin);

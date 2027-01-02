@@ -1,18 +1,19 @@
 /**
- * 辭典沒有單一詞條可以對應的華語說法（「放在」「那天」），例句的台語那一句多半怎麼寫（docs/02-data.md 第 4 節）。
- * 只從官方例句擷取連續的幾個詞，照錄原文，供搜尋時提示（P84）。
+ * 辭典沒有單一詞條可以對應的華語說法（「放在」「我們家」），例句的台語那一句多半怎麼寫（docs/02-data.md 第 4 節）。
+ * 只從官方例句擷取連續的幾個詞，照錄原文，供搜尋時提示（P84、P99）。
  */
 import { LongestMatch } from '../../src/core/longest.ts';
-import { searchKey } from '../../src/core/text.ts';
+import { mandarinText, searchKey } from '../../src/core/text.ts';
 import type { ExampleRow, MoeData } from '../adapters/types.ts';
 import { usedEntries } from './lexicon.ts';
 import type { MandarinTerm } from './terms.ts';
-import { mandarinWords } from './usage.ts';
 
 export const PHRASE = {
   /** 華語詞至少出現在幾句，其中至少這個比例的句子這樣寫 */
   sentences: 5,
   share: 0.6,
+  /** 只寫成一個詞的要多幾句才算：句數少時，常只是每一句剛好都有那個詞（「很困苦」→ 生活） */
+  single: 8,
   /** 這些句子至少分屬幾個詞條。同一個詞條的例句常是同一句話換個說法，不能當成通例 */
   owners: 4,
   /** 出現的比例至少是平常的幾倍 */
@@ -20,9 +21,18 @@ export const PHRASE = {
   /** 用得上對應詞條的句子超過這個比例，就是有合適的詞條，不必提示 */
   explained: 0.3,
   /** 連續幾個詞 */
-  words: [2, 3, 4],
-  /** 多一、兩個詞的寫法句數至少有它的這個比例，就是還沒說完，改用長的（「睏袂」→ 睏袂去） */
-  longer: 0.75,
+  words: [1, 2, 3, 4],
+  /** 華語說法幾個字 */
+  chars: [2, 3, 4, 5, 6],
+  /** 多一個字的說法句數有它的這個比例，它就只是切下來的一段（「家說」幾乎都是「人家說」） */
+  fragment: 0.7,
+  /**
+   * 少幾個字的說法出現在它的幾倍句子裡、也這樣寫，台語說的就只是那一部分（「要買」→ 買，說的是「買」）。
+   * 辭典本來就拿這個詞對應那一部分的，標準放寬到 linked
+   */
+  partial: { times: 3, share: 0.8, linked: 0.4 },
+  /** 這個寫法出現的句子裡，至少這個比例的華語說法是它。「佮」到處都有，不會是「爭執」的意思 */
+  specific: 0.04,
 } as const;
 
 /** 後面一定還有話的字，停在這裡的片段不完整：「看袂」清楚、「舞甲」…… */
@@ -35,10 +45,13 @@ export interface ExamplePhrase {
   times: number;
   /** 華語詞出現在幾句 */
   sentences: number;
+  /** 寫法剛好是詞目時，這些句子最常用的那個詞條，和佐證的例句裡最短的一句（第幾句，從 1 起算） */
+  entry: { id: number; example: number } | null;
 }
 
-/** 一句例句裡連續的兩、三個詞；標點隔開的不算連續 */
-function* runs(han: string, headwords: LongestMatch): Generator<string> {
+/** 一句例句裡連續的幾個詞；標點隔開的不算連續 */
+function runs(han: string, headwords: LongestMatch): Set<string> {
+  const out = new Set<string>();
   for (const part of han.split(/[\p{P}\p{S}\p{Z}\s]+/u)) {
     const chars = [...part];
     const keys = chars.map(searchKey);
@@ -50,9 +63,33 @@ function* runs(han: string, headwords: LongestMatch): Generator<string> {
     ends.push(chars.length);
     for (let from = 0; from < ends.length; from++) {
       for (const n of PHRASE.words) {
-        if (from + n < ends.length) yield chars.slice(ends[from], ends[from + n]).join('');
+        if (from + n < ends.length) out.add(chars.slice(ends[from], ends[from + n]).join(''));
       }
     }
+  }
+  return out;
+}
+
+/** 一句華語翻譯裡連續的幾個字；標點隔開的不算連續 */
+function says(mandarin: string): Set<string> {
+  const out = new Set<string>();
+  const longest = Math.max(...PHRASE.chars) + 1;
+  for (const part of mandarinText(mandarin).split(/[^\p{Script=Han}]+/u)) {
+    const chars = [...part];
+    for (let from = 0; from < chars.length; from++) {
+      for (let to = from + 1; to <= Math.min(chars.length, from + longest); to++) {
+        out.add(chars.slice(from, to).join(''));
+      }
+    }
+  }
+  return out;
+}
+
+/** 一個說法裡比它短的每一段 */
+function* shorter(key: string): Generator<string> {
+  const chars = [...key];
+  for (let n = chars.length - 1; n >= 1; n--) {
+    for (let from = 0; from + n <= chars.length; from++) yield chars.slice(from, from + n).join('');
   }
 }
 
@@ -64,48 +101,108 @@ export function examplePhrases(
 ): ExamplePhrase[] {
   const headwords = new LongestMatch(new Set([...moe.entries.values()].map((e) => searchKey(e.han))));
   const byTerm = Map.groupBy(terms, (t) => t.key);
-  const known = new LongestMatch(byTerm);
-  /** 華語詞 → 出現在哪些例句、其中幾句用得上對應的詞條 */
-  const found = new Map<string, { rows: ExampleRow[]; explained: number }>();
-  const phrasesOf = new Map<ExampleRow, Set<string>>();
+  const usedIn = new Map(usedEntries(moe, examples));
+  const rows = examples.map((example) => ({
+    example,
+    owner: example.entryId,
+    used: usedIn.get(example) ?? new Set<number>(),
+    written: runs(example.han, headwords),
+    said: says(example.mandarin),
+  }));
+  /** 華語說法出現在哪幾句；台語寫法出現在幾句 */
+  const at = new Map<string, number[]>();
   const usual = new Map<string, number>();
-  for (const [example, used] of usedEntries(moe, examples)) {
-    const phrases = new Set(runs(example.han, headwords));
-    phrasesOf.set(example, phrases);
-    for (const phrase of phrases) usual.set(phrase, (usual.get(phrase) ?? 0) + 1);
-    for (const word of mandarinWords(example.mandarin, known)) {
-      const term = found.get(word) ?? { rows: [], explained: 0 };
-      found.set(word, term);
-      term.rows.push(example);
-      const direct = (byTerm.get(word) ?? []).filter((t) => t.kind !== 'def');
-      if (direct.some((t) => used.has(t.entryId))) term.explained++;
+  rows.forEach(({ written, said }, i) => {
+    for (const phrase of written) usual.set(phrase, (usual.get(phrase) ?? 0) + 1);
+    for (const key of said) {
+      const places = at.get(key);
+      if (places) places.push(i);
+      else at.set(key, [i]);
+    }
+  });
+  /** 華語說法 → 多一個字的說法裡最常見的有幾句 */
+  const longer = new Map<string, number>();
+  for (const [key, places] of at) {
+    const chars = [...key];
+    for (const part of [chars.slice(1).join(''), chars.slice(0, -1).join('')]) {
+      longer.set(part, Math.max(longer.get(part) ?? 0, places.length));
     }
   }
-  const out: ExamplePhrase[] = [];
-  for (const [key, { rows, explained }] of found) {
-    const total = rows.length;
-    const surveyed = (byTerm.get(key) ?? []).some((t) => t.dialects > 0 || t.kind === 'usage');
-    if (surveyed || [...key].length < 2 || total < PHRASE.sentences) continue;
-    if (explained >= PHRASE.explained * total) continue;
-    const owners = new Map<string, number[]>();
-    for (const row of rows) {
-      for (const phrase of phrasesOf.get(row) ?? []) {
-        owners.set(phrase, [...(owners.get(phrase) ?? []), row.entryId]);
+  const share = (key: string, han: string) => {
+    const places = at.get(key) ?? [];
+    return places.filter((i) => rows[i]?.written.has(han)).length / places.length;
+  };
+  const isLinked = (part: string, han: string) =>
+    byTerm.get(part)?.some((t) => searchKey(moe.entries.get(t.entryId)?.han ?? '') === searchKey(han));
+  const isPartial = (key: string, han: string, own: number) =>
+    [...shorter(key)].some(
+      (part) =>
+        (at.get(part)?.length ?? 0) >= PHRASE.partial.times * (at.get(key)?.length ?? 0) &&
+        share(part, han) >= (isLinked(part, han) ? PHRASE.partial.linked : PHRASE.partial.share) * own,
+    );
+
+  const order = new Map(moe.examples.map((example, i) => [example, i + 1]));
+  const entryOf = (han: string, places: readonly number[]): ExamplePhrase['entry'] => {
+    const uses = new Map<number, ExampleRow[]>();
+    for (const i of places) {
+      const { used = [], example } = rows[i] ?? {};
+      for (const id of used) {
+        const entry = moe.entries.get(id);
+        if (!example || !entry || searchKey(entry.han) !== searchKey(han)) continue;
+        uses.set(id, [...(uses.get(id) ?? []), example]);
       }
     }
+    const [most] = [...uses].sort(([a, x], [b, y]) => y.length - x.length || a - b);
+    if (!most) return null;
+    const shortest = most[1].reduce((a, b) => (b.mandarin.length < a.mandarin.length ? b : a));
+    return { id: most[0], example: order.get(shortest) ?? 0 };
+  };
+
+  const out: ExamplePhrase[] = [];
+  for (const [key, places] of at) {
+    const total = places.length;
+    const size = [...key].length;
+    if (total < PHRASE.sentences || size < Math.min(...PHRASE.chars) || size > Math.max(...PHRASE.chars))
+      continue;
+    const known = byTerm.get(key) ?? [];
+    if (known.some((t) => t.dialects > 0 || t.kind === 'usage')) continue;
+    // 辭典有對應詞條的說法照樣提示；沒有的，切下來的一段不算
+    if (known.length === 0 && (longer.get(key) ?? 0) >= PHRASE.fragment * total) continue;
+    const direct = known.filter((t) => t.kind !== 'def');
+    const explained = places.filter((i) => direct.some((t) => rows[i]?.used.has(t.entryId))).length;
+    if (explained >= PHRASE.explained * total) continue;
+    const owners = new Map<string, number[]>();
+    for (const i of places) {
+      const { written = [], owner = 0 } = rows[i] ?? {};
+      for (const phrase of written) owners.set(phrase, [...(owners.get(phrase) ?? []), owner]);
+    }
     const ranked = [...owners].sort(([a, x], [b, y]) => y.length - x.length || (a < b ? -1 : 1));
-    const [best] = ranked.filter(([phrase, from]) => {
-      const share = from.length / total;
-      const ordinary = (usual.get(phrase) ?? 0) / phrasesOf.size;
-      return share >= PHRASE.share && share >= PHRASE.lift * ordinary && new Set(from).size >= PHRASE.owners;
-    });
+    // 說得最完整的：「這件事」幾乎都有「這」，但多半寫的是「這件代誌」
+    const [best] = ranked
+      .filter(([phrase, from]) => {
+        const own = from.length / total;
+        if (total < PHRASE.single && headwords.at([...phrase].map(searchKey), 0) === [...phrase].length)
+          return false;
+        const everywhere = usual.get(phrase) ?? 0;
+        if (own < PHRASE.share || own < (PHRASE.lift * everywhere) / rows.length) return false;
+        if (from.length < PHRASE.specific * everywhere) return false;
+        // 查的詞自己就以「的」開頭的除外
+        if (UNFINISHED.test(phrase) && !key.startsWith('的')) return false;
+        return new Set(from).size >= PHRASE.owners && !isPartial(key, phrase, own);
+      })
+      .sort(([a], [b]) => [...b].length - [...a].length);
     if (!best) continue;
-    const [han, from] = ranked
-      .filter(([phrase, rows]) => phrase.includes(best[0]) && rows.length >= PHRASE.longer * best[1].length)
-      .reduce((a, b) => ([...b[0]].length > [...a[0]].length ? b : a));
-    // 查的詞自己就以「的」開頭的除外
-    if (UNFINISHED.test(han) && !key.startsWith('的')) continue;
-    out.push({ key, han, times: from.length, sentences: total });
+    const [han, from] = best;
+    out.push({ key, han, times: from.length, sentences: total, entry: entryOf(han, places) });
   }
-  return out.sort((a, b) => (a.key < b.key ? -1 : 1));
+  // 這樣寫的句子多半是在說長一點的說法：「這件」不是「代誌」，「這件事」才是「這件代誌」
+  const times = new Map<string, number>();
+  for (const phrase of out) {
+    for (const part of shorter(phrase.key)) {
+      times.set(part, Math.max(times.get(part) ?? 0, phrase.times));
+    }
+  }
+  return out
+    .filter((phrase) => (times.get(phrase.key) ?? 0) < PHRASE.fragment * phrase.times)
+    .sort((a, b) => (a.key < b.key ? -1 : 1));
 }
