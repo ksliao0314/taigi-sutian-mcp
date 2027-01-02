@@ -3,12 +3,15 @@ import { annotateHan } from '../core/annotate.ts';
 import type { ExtEntry, OfficialReading } from '../core/extended.ts';
 import { type ProperName, properName } from '../core/names.ts';
 import { searchKey, stripHanMarks } from '../core/text.ts';
+import { type WholeWord, wholeWords } from '../core/whole.ts';
 import { formatReading } from './format.ts';
 import type { ToolContext } from './tool.ts';
 
 const WHERE = { entry: '詞條', term: '學科術語', example: '例句' } as const;
 /** 一次最多說明幾個詞 */
 const WORDS = 3;
+/** 標音的文字比較長，可以多說明幾個 */
+const WHOLE_WORDS = 20;
 
 /**
  * 擴充詞庫的詞，教育部自己的文字裡怎麼唸。擴充詞庫的讀音常和教育部不同：
@@ -33,6 +36,36 @@ export function officialSpoken(words: readonly ExtEntry[], entryUrlTemplate: str
   return notes.slice(0, WORDS).join('');
 }
 
+/**
+ * 標音的文字裡，整個詞的唸法和逐段標的不同的詞（src/core/whole.ts）。
+ * 地名不是教育部的資料，也只有當地名時才那樣唸，所以分開說
+ */
+export function wholeSpoken(
+  words: readonly WholeWord[],
+  entryUrlTemplate: string,
+  spell: (tl: string) => string = (tl) => tl,
+): string {
+  const shown = words.slice(0, WHOLE_WORDS);
+  const cite = ({ kind, where, entryId }: WholeWord) => {
+    const url = entryId === null ? '' : ` ${entryUrlTemplate.replace('{id}', String(entryId))} `;
+    return kind === 'place' ? '' : `（教育部${WHERE[kind]}${where && `「${where}」`}${url}）`;
+  };
+  const list = (isPlace: boolean) =>
+    shown
+      .filter(({ kind }) => (kind === 'place') === isPlace)
+      .map((word) => `「${word.han}」${spell(word.tl)}${cite(word)}`)
+      .join('、');
+  const official = list(false);
+  const places = list(true);
+  const rest =
+    words.length > shown.length ? `還有 ${words.length - shown.length} 個詞沒有列，請分段送。` : '';
+  return (
+    (official && `這些詞要照整個詞唸，和逐字標的不同，請改成教育部的文字裡的唸法：${official}。`) +
+    (places && `如果是地名，照地名的唸法（台灣地名，擴充詞庫，不是教育部的資料）：${places}。`) +
+    rest
+  );
+}
+
 const soundKey = (tl: string) =>
   tl
     .normalize('NFC')
@@ -49,6 +82,16 @@ export function properSpoken(
   const { lines } = annotateHan(lexicon, text.trim());
   const name = lines.length === 1 ? properName(lexicon, lines[0] ?? []) : null;
   return name ? explain(name, spell) : '';
+}
+
+/** 查的詞辭典沒有收，別處有整個詞的唸法時 */
+export function unlistedSpoken({ lexicon, entryUrlTemplate }: ToolContext, query: string): string {
+  const han = query.trim();
+  const { words } = wholeWords(lexicon, han, annotateHan(lexicon, han));
+  return wholeSpoken(
+    words.filter((word) => word.han === han),
+    entryUrlTemplate,
+  );
 }
 
 function explain({ kind, parts }: ProperName, spell: (tl: string) => string): string {

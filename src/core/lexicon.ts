@@ -98,6 +98,8 @@ export interface LexiconFile {
    */
   parts: { sets: string[]; of: string };
   names: string[];
+  /** 漢字標音用：辭典沒有收、整個詞的唸法和逐段標的不同的詞（斷層 tuān-tsân），packWhole 的格式 */
+  whole: string;
   /** 對應華語 → 詞條，官方「詞彙比較」的十個腔調裡有幾個這樣說 */
   survey: [mandarin: string, entryId: number, dialects: number][];
   /** 這裡排不出順序、或對應華語裡沒有的華語詞 → 詞條編號，依序（和用華語找台語相同） */
@@ -119,6 +121,23 @@ export interface LexiconFile {
   /** 正字檢查用：單字對照表與前後字的統計 */
   borrowed: BorrowedFile;
 }
+
+/** 整個詞怎麼唸，和出自哪裡：教育部的詞條、學科術語、例句，或地名詞庫 */
+export interface WholeReading {
+  tl: string;
+  kind: 'entry' | 'term' | 'example' | 'place';
+  /** 教育部的哪一個詞條或術語這樣寫；整段就是這個詞、是例句或地名時是空的 */
+  where: string;
+  /** 那一段文字屬於哪個詞條；術語和地名沒有 */
+  entryId: number | null;
+}
+
+/** 一行一個詞，用 Tab 分開。兩千多個詞各做一個物件要多佔一倍記憶體，用到標音才讀 */
+export const packWhole = (words: ReadonlyMap<string, WholeReading>): string =>
+  [...words]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([key, { tl, kind, where, entryId }]) => [key, tl, kind, where, entryId ?? ''].join('\t'))
+    .join('\n');
 
 /** 詞條摘要；欄位與 store 的 Entry 相同的部分意思也相同 */
 export interface LexEntry {
@@ -200,6 +219,10 @@ export class Lexicon {
     return new Singles(this.#file.singles, maxFrequency);
   });
   readonly #names = lazy(() => new Set(this.#file.names));
+  readonly #whole = lazy(() => {
+    const lines = this.#file.whole.split('\n').filter((line) => line !== '');
+    return new Map(lines.map((line) => [line.slice(0, line.indexOf('\t')), line]));
+  });
   readonly #borrowed = lazy(() => new Borrowed(this.#file.borrowed, this.scan.headword));
   readonly #variants = lazy(
     (): ReadonlyMap<string, Variant> =>
@@ -505,6 +528,13 @@ export class Lexicon {
   /** 辭典沒有當詞目、教育部的文字裡寫成一個詞的專有名詞（LexiconFile.names） */
   isName(key: string): boolean {
     return this.#names().has(key);
+  }
+
+  /** 辭典沒有收、整個詞的唸法和逐段標的不同的詞（LexiconFile.whole） */
+  wholeOf(key: string): WholeReading | undefined {
+    const [, tl, kind, where = '', entryId] = this.#whole().get(key)?.split('\t') ?? [];
+    if (tl === undefined) return undefined;
+    return { tl, kind: kind as WholeReading['kind'], where, entryId: entryId ? Number(entryId) : null };
   }
 
   /** 很常見、台語例句從來不這樣寫的華語詞（LexiconFile.clear）。key 必須先經過 mandarinKey */

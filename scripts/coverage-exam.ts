@@ -37,6 +37,7 @@ import {
   soundMatches,
   sumInto,
   Tally,
+  wholeNames,
 } from './lib/coverage.ts';
 import { usedEntries } from './lib/lexicon.ts';
 import { mandarinWords } from './lib/usage.ts';
@@ -292,12 +293,12 @@ async function spelledOtherwise(
   }
 }
 
-/** 學科術語：同一個寫法的全部讀音 */
-function officialTerms(): { han: string; tls: string[] }[] {
+/** 學科術語或地名：同一個寫法的全部讀音 */
+function namesOf(source: 'moe-terms' | 'places'): { han: string; tls: string[] }[] {
   const db = new DatabaseSync(fileURLToPath(new URL('../build/taigi.sqlite', import.meta.url)), {
     readOnly: true,
   });
-  const rows = db.prepare("SELECT han, tl FROM ext_entry WHERE source_id = 'moe-terms' ORDER BY id").all();
+  const rows = db.prepare('SELECT han, tl FROM ext_entry WHERE source_id = ? ORDER BY id').all(source);
   db.close();
   const byHan = Map.groupBy(rows, ({ han }) => String(han));
   return [...byHan].map(([han, same]) => ({ han, tls: same.map(({ tl }) => String(tl)) }));
@@ -406,7 +407,9 @@ async function whole(tally: Tally): Promise<void> {
     return entry?.type === '附錄' && !entry.categories.startsWith('全部,');
   };
   const nameless = open(dir, (file) => ({ ...file, entries: file.entries.filter(([id]) => !isName(id)) }));
-  properNames(nameless, moe, officialTerms(), tally);
+  const translated = namesOf('moe-terms');
+  properNames(nameless, moe, translated, tally);
+  wholeNames(context, moe, { 學科術語: translated, 地名: namesOf('places') }, tally);
   const entries = sample(
     [...moe.entries.values()].filter((e) => e.type === '主詞目'),
     400,

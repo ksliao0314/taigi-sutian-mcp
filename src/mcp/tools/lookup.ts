@@ -30,7 +30,7 @@ import { type Attested, attest, exampleWording, similarSentences } from '../phra
 import { presenter, related, sense } from '../present.ts';
 import { entryBriefSchema, entryMetaSchema, relatedListSchema, senseSchema } from '../schemas.ts';
 import { isLikely, SUGGESTIONS, soundParts, soundsLike } from '../sounds-like.ts';
-import { officialSpoken, properSpoken } from '../spoken.ts';
+import { officialSpoken, properSpoken, unlistedSpoken } from '../spoken.ts';
 import {
   choice,
   InputError,
@@ -588,9 +588,10 @@ export const lookupTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof ou
     ];
     const reasons = why.length > 0 ? `suggestions 的理由：${why.join('')}` : '';
     const spelled = phrase ? phrase.evidence + (extended.length > 0 ? '' : phrase.split) : '';
-    // 辭典沒有收的詞怎麼唸：先看教育部別的地方，沒有的才提供人名、專有名詞的唸法
+    // 辭典沒有收的詞怎麼唸：先看教育部別的地方、地名，沒有的才提供人名、專有名詞的唸法
     const elsewhere = terms ? '' : officialSpoken(extended, context.entryUrlTemplate);
-    const spoken = elsewhere || (phrase?.kind === 'apart' ? properSpoken(context, query) : '');
+    const whole = elsewhere || (phrase ? unlistedSpoken(context, query) : '');
+    const spoken = whole || (phrase?.kind === 'apart' ? properSpoken(context, query) : '');
     const meta = present.meta(more, kin + spelled + evidence + spoken + reasons + advice.join(''));
 
     const sections: string[] = [];

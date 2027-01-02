@@ -51,6 +51,45 @@ describe('人名與專有名詞', () => {
   });
 });
 
+describe('整個詞的唸法和逐段標的不同的詞', () => {
+  const annotate = (text: string, more = {}) =>
+    call('taigi_convert', { text, to: 'tl', annotate_han: true, ...more });
+
+  test('標音：教育部的文字寫過的，說明唸法與出處', async () => {
+    const { data, text } = await annotate('伊去廣東，講重男輕女無好。');
+    for (const shown of [data.meta.notice, text]) {
+      expect(shown).toContain('「廣東」Kńg-tang（教育部詞條「廣東目鏡，在人佮目。」');
+      expect(shown).toContain('「重男輕女」tiōng-lâm-khin-lí（教育部例句 https://');
+      expect(shown).not.toContain('如果是地名');
+    }
+  });
+
+  test('照要求的拼音寫法；變調用整個詞的唸法算', async () => {
+    const { data } = await annotate('拋磚引玉', { to: 'poj', sandhi: true });
+    expect(data.meta.notice).toContain('「拋磚引玉」phau-choan-ín-gio̍k');
+    expect(data.spoken).toBe('phāu-choān-in-gio̍k');
+  });
+
+  test('地名不是教育部的資料，只當成地名時才那樣唸', async () => {
+    const { data } = await annotate('萬和街');
+    expect(data.meta.notice).toContain(
+      '如果是地名，照地名的唸法（台灣地名，擴充詞庫，不是教育部的資料）：「萬和街」Bān-hô-ke。',
+    );
+    expect(data.meta.notice).not.toContain('請改成教育部');
+  });
+
+  test.each(['我有三千箍', '斷層海岸', '阮欲去食飯', '廣、東'])('「%s」不必說', async (text) => {
+    const { data } = await annotate(text);
+    expect(data.meta.notice).not.toContain('照整個詞唸');
+    expect(data.meta.notice).not.toContain('如果是地名');
+  });
+
+  test('查詞：辭典和擴充詞庫都沒有的，也說怎麼唸', async () => {
+    const { data } = await call('taigi_lookup', { query: '有家有後' });
+    expect(data.meta.notice).toContain('「有家有後」ū-ke-ū-āu');
+  });
+});
+
 describe.skipIf(onWorker)('和教育部寫過的讀音核對', () => {
   const { moe } = loadDictionary(false);
   const lexicon = new Lexicon(json('lexicon.json'), json('hanzi-pinyin.json'));
@@ -75,6 +114,28 @@ describe.skipIf(onWorker)('和教育部寫過的讀音核對', () => {
   test('替代字的讀音不當成文讀；文讀不只一個時都列', () => {
     expect(read('黃大一')).toBe('N̂g tāi it');
     expect(read('長明宮')).toContain('tióng／');
+  });
+
+  test('整個詞的唸法：辭典沒有收、和逐段標的不同，音節數和字數相同', () => {
+    const rows: string[] = json('lexicon.json').whole.split('\n');
+    const sound = (tl: string) =>
+      tl
+        .toLowerCase()
+        .split(/[\s-]+/)
+        .filter(Boolean);
+    const wrong = rows.filter((row) => {
+      const [key = '', tl = '', kind = ''] = row.split('\t');
+      const [words = []] = annotateHan(lexicon, key).lines;
+      const spelled = words.flatMap((w) => (typeof w === 'string' ? [w] : sound(w.reading.tl)));
+      return (
+        lexicon.byHan(key).length > 0 ||
+        sound(tl).length !== [...key].length ||
+        sound(tl).join() === spelled.join() ||
+        !['entry', 'term', 'example', 'place'].includes(kind)
+      );
+    });
+    expect(wrong).toEqual([]);
+    expect(rows.length).toBeGreaterThan(1900);
   });
 
   test('把辭典有收的詞當成沒收：從別處取出的讀音，百分之九十九以上和辭典相同', () => {

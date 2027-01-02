@@ -4,6 +4,7 @@ import { convert } from '../../core/convert.ts';
 import type { Lexicon } from '../../core/lexicon.ts';
 import { piecesOf, piecesOfHan, type Spoken, speak } from '../../core/sandhi.ts';
 import { pauses } from '../../core/stops.ts';
+import { wholeWords } from '../../core/whole.ts';
 import { formatReading } from '../format.ts';
 import { clip, GLOSS_LIMIT, presenter } from '../present.ts';
 import {
@@ -14,7 +15,7 @@ import {
   registerSchema,
   sourceSchema,
 } from '../schemas.ts';
-import { properSpoken } from '../spoken.ts';
+import { properSpoken, wholeSpoken } from '../spoken.ts';
 import { choice, InputError, inputObject, type ToolDefinition } from '../tool.ts';
 
 const MAX_CHARS = 20_000;
@@ -104,18 +105,18 @@ interface Actual extends Spoken {
 }
 
 /** 漢字逐行標音再變調；拼音直接變調 */
-function speakAll(text: string, annotation: Annotation | null, lexicon: Lexicon): Actual {
-  if (!annotation) return { ...speak(piecesOf(text)), judged: false };
+function speakAll(text: string, annotated: Annotation['lines'] | undefined, lexicon: Lexicon): Actual {
+  if (!annotated) return { ...speak(piecesOf(text)), judged: false };
   const lines = text.split(/\r\n|\r|\n/);
   const spoken = lines.map((line, i) => {
-    const words = annotation.lines[i] ?? [];
+    const words = annotated[i] ?? [];
     return speak(piecesOfHan(line, words, MARKED.test(line) ? undefined : pauses(line, words, lexicon)));
   });
   return {
     text: spoken.map((line) => line.text).join('\n'),
     fifth: spoken.some((line) => line.fifth),
     longest: Math.max(...spoken.map((line) => line.longest)),
-    judged: lines.some((line, i) => !MARKED.test(line) && (annotation.lines[i]?.length ?? 0) > 1),
+    judged: lines.some((line, i) => !MARKED.test(line) && (annotated[i]?.length ?? 0) > 1),
   };
 }
 
@@ -173,11 +174,13 @@ export const convertTool: ToolDefinition<z.infer<typeof input>, z.infer<typeof o
         ? '漢字沒有標音，原樣保留。要幫台語漢字標音，請把 annotate_han 設為 true。'
         : '';
     const annotation = annotate_han ? annotateHan(context.lexicon, text) : null;
-    const actual = sandhi ? speakAll(text, annotation, context.lexicon) : null;
+    const whole = annotation && wholeWords(context.lexicon, text, annotation);
+    const actual = sandhi ? speakAll(text, whole?.lines, context.lexicon) : null;
     const spoken = actual && spell(actual.text);
     const sandhiNote = actual ? sandhiNotes(actual, text) : '';
     const mandarin = annotate_han ? mandarinNote(context.lexicon.onlyMandarin(text)) : '';
-    const name = annotate_han && !mandarin ? properSpoken(context, text, spell) : '';
+    const spokenWhole = whole ? wholeSpoken(whole.words, context.entryUrlTemplate, spell) : '';
+    const name = spokenWhole || (annotate_han && !mandarin ? properSpoken(context, text, spell) : '');
     const notice = (annotate_han ? mandarin + name + LYRICS_REMINDER : unannotated) + sandhiNote + NOTICE;
     const meta = { data_version: present.dataVersion, notice, truncated };
     const sections: string[] = [];

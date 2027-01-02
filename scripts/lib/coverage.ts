@@ -5,7 +5,8 @@ import { annotateHan } from '../../src/core/annotate.ts';
 import { convert, type Notation } from '../../src/core/convert.ts';
 import type { LexiconFile } from '../../src/core/lexicon.ts';
 import { properName } from '../../src/core/names.ts';
-import { stripHanMarks } from '../../src/core/text.ts';
+import { searchKey, stripHanMarks } from '../../src/core/text.ts';
+import { wholeWords } from '../../src/core/whole.ts';
 import type { ToolContext } from '../../src/mcp/tool.ts';
 import { lookupTool } from '../../src/mcp/tools/lookup.ts';
 import { searchTool } from '../../src/mcp/tools/search.ts';
@@ -264,6 +265,47 @@ export function properNames(
         wanted.some((w) => w.every((syllable, i) => read[i]?.split('／').includes(syllable)));
       tally.one(usage, '標音整個對', right(plain));
       tally.one(usage, '標音或文讀的提示有一個對', right(plain) || right(proper), `${han} ${tls[0]}`);
+    }
+  }
+}
+
+/**
+ * 標音：辭典沒收、可是資料裡有整個詞讀音的。標音逐段標的對不對，加上「整個詞怎麼唸」的說明之後對不對。
+ * 詞表就是從這些資料來的，所以這一項量的是有沒有用上，不是沒看過的詞猜不猜得到（那是 properNames）
+ */
+export function wholeNames(
+  { lexicon }: ToolContext,
+  { examples }: MoeData,
+  listed: Readonly<Record<string, readonly { han: string; tls: string[] }[]>>,
+  tally: Tally,
+): void {
+  const idioms = new Map(
+    examples
+      .flatMap(({ han, tl }) => spokenWords(han, tl))
+      .filter(([han]) => /^\p{Script=Han}{4}$/u.test(han))
+      .map(([han, tl]) => [searchKey(han), { han, tls: [tl] }]),
+  );
+  const sound = (tl: string) =>
+    tl
+      .toLowerCase()
+      .split(/[\s-]+/)
+      .filter(Boolean)
+      .join(' ');
+  for (const [name, rows] of Object.entries({ ...listed, 例句裡寫成一個詞的四個字: [...idioms.values()] })) {
+    const usage = `標音：辭典沒收、別處有讀音的${name}`;
+    for (const { han, tls } of rows) {
+      const count = [...han].length;
+      if (!/^\p{Script=Han}{2,10}$/u.test(han) || lexicon.byHan(han).length > 0) continue;
+      const wanted = tls.map(sound).filter((tl) => tl.split(' ').length === count);
+      if (wanted.length === 0) continue;
+      const annotation = annotateHan(lexicon, han);
+      const plain = (annotation.lines[0] ?? []).map((w) => (typeof w === 'string' ? w : sound(w.reading.tl)));
+      const told = wholeWords(lexicon, han, annotation).words.some(
+        (word) => word.han === han && wanted.includes(sound(word.tl)),
+      );
+      const right = wanted.includes(plain.join(' '));
+      tally.one(usage, '標音整個對', right);
+      tally.one(usage, '標音或說明有給', right || told, `${han} ${tls[0]}`);
     }
   }
 }

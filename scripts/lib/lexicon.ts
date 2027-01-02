@@ -26,7 +26,7 @@ import { EXTENDED_SOURCES, type ExtendedData, type ExtendedSource } from '../ada
 import type { ExampleRow, MoeData } from '../adapters/types.ts';
 import { TYPE_RANK } from '../adapters/types.ts';
 import type { SingleRow, VariantRow } from '../adapters/variants.ts';
-import { spokenWords } from './official.ts';
+import { spokenWords, wholeReadings } from './official.ts';
 import type { MandarinTerm } from './terms.ts';
 import { mandarinWords, USAGE } from './usage.ts';
 
@@ -50,6 +50,8 @@ export function buildLexicon(
   pinyin: PinyinFile,
   /** 教育部的學科術語 */
   translated: readonly { han: string; tl: string }[] = [],
+  /** 地名詞庫；不收擴充詞庫時是空的 */
+  places: readonly { han: string; tl: string }[] = [],
 ): LexiconFile {
   const { syllables, indexOf } = syllableTable();
   const definitions = new Map<number, string[]>();
@@ -93,6 +95,7 @@ export function buildLexicon(
     entries,
     parts: partsOfSpeech(moe),
     names: properNouns(moe, translated),
+    whole: '',
     variants: variants.map((v) => [
       v.variant,
       v.type,
@@ -131,7 +134,9 @@ export function buildLexicon(
     ]),
     ...nameChars(moe),
   ].sort();
-  file.spoken = spokenPhrases(new Lexicon(file, pinyin), terms, moe.examples);
+  const built = new Lexicon(file, pinyin);
+  file.spoken = spokenPhrases(built, terms, moe.examples);
+  file.whole = wholeReadings(built, moe, translated, places);
   return file;
 }
 
