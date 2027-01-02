@@ -167,10 +167,11 @@ export class Scorecard {
     /** B 的關卡：正解在聲音候選的前三個裡（距離不超過 0.35），卻沒有整個列出來 */
     const reachable = { word: 0, run: 0, behind: 0, looser: 0 };
     const failures: Failure[] = [];
-    for (const row of [...variants.values()]) {
+    for (const [key, row] of [...variants]) {
       const { variant, targets } = row;
       const want = targets.map((t) => t.han).join('');
-      table.delete(variant);
+      table.delete(key);
+      if (this.#lexicon.variantOf(variant)) throw new Error(`「${variant}」拿不掉：詞表另外還有一份索引`);
       const first = this.#judge('伊講', variant, '', want);
       fixed[first.outcome]++;
       if (first.outcome !== 0) {
@@ -190,7 +191,7 @@ export class Scorecard {
         inExample[second as 0 | 1 | 2]++;
       }
       outcomes[variant] = `${first.outcome}${second ?? '-'}`;
-      table.set(variant, row);
+      table.set(key, row);
     }
     return { fixed, inExample, piecewise, reachable, outcomes, failures };
   }

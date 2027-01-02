@@ -101,7 +101,7 @@ test('資料庫與記憶體詞表裡的對照表一致', () => {
   expect(rows).toHaveLength(494);
   expect(lexicon.variants.size).toBe(494);
   for (const row of rows) {
-    const v = lexicon.variants.get(String(row.variant));
+    const v = lexicon.variantOf(String(row.variant));
     expect(v?.targets.map((t) => t.han).join('+')).toBe(row.target);
     for (const t of v?.targets ?? []) {
       expect(hanKey(lexicon.entry(lexicon.indexOf(t.entryId) ?? -1).han)).toBe(hanKey(t.han));

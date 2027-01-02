@@ -35,7 +35,7 @@ const match = (q: string, hint: string) => {
 test('題庫：85 題，都不在對照表裡，每題都有意思提示', () => {
   expect([single.length, several.length]).toEqual([74, 11]);
   // 收進對照表的寫法就不算沒看過，要從這個題庫拿掉
-  expect(cases.filter((c) => lexicon.variants.has(c.q)).map((c) => c.q)).toEqual([]);
+  expect(cases.filter((c) => lexicon.variantOf(c.q)).map((c) => c.q)).toEqual([]);
   expect(cases.filter((c) => !hints.get(c.q)).map((c) => c.q)).toEqual([]);
 });
 

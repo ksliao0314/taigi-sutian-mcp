@@ -187,7 +187,7 @@ export class Lexicon {
     (): ReadonlyMap<string, Variant> =>
       new Map(
         this.#file.variants.map(([variant, type, scanSafe, alsoMandarin, note, targets]) => [
-          variant,
+          searchText(variant),
           {
             variant,
             type,
@@ -198,11 +198,6 @@ export class Lexicon {
           },
         ]),
       ),
-  );
-  /** 英文字母大小寫、全形半形，「台」「臺」都算同一種寫法：A賽、a賽、Ａ賽 */
-  readonly #variantKeys = lazy(
-    (): ReadonlyMap<string, Variant> =>
-      new Map([...this.variants].map(([written, variant]) => [searchText(written), variant])),
   );
   readonly #spelled = lazy(
     (): ReadonlyMap<string, Spelled> =>
@@ -266,7 +261,7 @@ export class Lexicon {
     const mandarin = lazy(
       () => new LongestMatch(without(new Map([...this.#glosses(), ...this.#usage()]), file.shared)),
     );
-    const variant = lazy(() => new LongestMatch(this.#variantKeys()));
+    const variant = lazy(() => new LongestMatch(this.variants));
     const spelled = lazy(() => new LongestMatch(this.spelled));
     this.scan = {
       get headword() {
@@ -304,14 +299,17 @@ export class Lexicon {
   get borrowed(): Borrowed {
     return this.#borrowed();
   }
-  /** 俗寫 → 對照表的一列 */
+  /**
+   * 俗寫的查詢鍵 → 對照表的一列。英文字母大小寫、全形半形，「台」「臺」都算同一種寫法：A賽、a賽、Ａ賽。
+   * 整個對照表只有這一份索引：成績單要能拿掉一列，當成不存在來量（scripts/lib/scorecard.ts）
+   */
   get variants(): ReadonlyMap<string, Variant> {
     return this.#variants();
   }
 
   /** 對照表裡的這種寫法 */
   variantOf(written: string): Variant | undefined {
-    return this.#variantKeys().get(searchText(written));
+    return this.variants.get(searchText(written));
   }
   /** 對照表以外、華語裡夾台語時找得出來的寫法 → 詞條編號 */
   get spelled(): ReadonlyMap<string, Spelled> {

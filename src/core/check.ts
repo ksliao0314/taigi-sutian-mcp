@@ -93,6 +93,13 @@ const HAN = /[\p{Script=Han}\p{Co}]/u;
 
 type Result = Omit<Finding, 'found' | 'count' | 'occurrences'>;
 
+/** 俗寫對照表的一種寫法在一行裡的位置 */
+interface VariantSpan {
+  from: number;
+  to: number;
+  row: Variant;
+}
+
 export function checkText(lexicon: Lexicon, { lines }: ParsedText, options: CheckOptions): CheckResult {
   const checker = new Checker(lexicon, options);
   for (const line of lines) checker.check(line);
@@ -215,8 +222,10 @@ class Checker {
     const { borrowed } = this.#lexicon;
     const { headword, hanVariant, variant } = this.#lexicon.scan;
     const folded = this.#keysOf(chars);
-    const written = this.#corrected(folded, chars, custom);
-    const safeEnd = this.#safeSpans(chars, custom);
+    const variants = this.#variantsIn(chars, folded, custom);
+    const written = this.#corrected(folded, variants);
+    // 對照表裡可安全掃描的寫法：起點 → 終點
+    const safeEnd = new Map(variants.filter(({ row }) => row.scanSafe).map(({ from, to }) => [from, to]));
     // 詞目不可以把可安全掃描的俗寫從中間切斷：「阿母湯」是「阿＋母湯」
     const allowed = (from: number) => (end: number) => {
       for (let i = from + 1; i < end; i++) if ((safeEnd.get(i) ?? 0) > end) return false;
@@ -388,39 +397,31 @@ class Checker {
     return false;
   }
 
-  /** 換掉俗寫對照表裡字數相同的寫法之後的這一行，只給判斷前後的字用 */
-  #corrected(folded: readonly string[], chars: readonly string[], custom: Taken): readonly string[] {
-    const { borrowed } = this.#lexicon;
-    const written = [...folded];
+  /** 俗寫對照表的寫法在這一行的位置，由左到右，最長優先 */
+  #variantsIn(chars: readonly string[], folded: readonly string[], custom: Taken): VariantSpan[] {
+    const spans: VariantSpan[] = [];
     for (let i = 0; i < chars.length; ) {
-      const length = this.#lexicon.scan.variant.at(this.#keysOf(chars), i, (end) =>
-        isSpelling(chars, custom, i, end),
-      );
-      const row = this.#lexicon.variantOf(chars.slice(i, i + length).join(''));
-      const target = [...(row?.targets.map(({ han }) => han).join('') ?? '')];
-      if (target.length === length) {
-        // 單字對照表也有的字留給單字借音那一層判斷
-        target.forEach((han, k) => {
-          if (!borrowed.targets.has(folded[i + k] ?? '')) written[i + k] = han;
-        });
-      }
-      i += length || 1;
-    }
-    return written;
-  }
-
-  /** 對照表裡可安全掃描的寫法在這一行的位置：起點 → 終點 */
-  #safeSpans(chars: readonly string[], custom: Taken): ReadonlyMap<number, number> {
-    const spans = new Map<number, number>();
-    for (let i = 0; i < chars.length; ) {
-      const length = this.#lexicon.scan.variant.at(this.#keysOf(chars), i, (end) =>
-        isSpelling(chars, custom, i, end),
-      );
-      const row = this.#lexicon.variantOf(chars.slice(i, i + length).join(''));
-      if (row?.scanSafe) spans.set(i, i + length);
+      const length = this.#lexicon.scan.variant.at(folded, i, (end) => isSpelling(chars, custom, i, end));
+      const row = length > 0 ? this.#lexicon.variantOf(chars.slice(i, i + length).join('')) : undefined;
+      if (row) spans.push({ from: i, to: i + length, row });
       i += length || 1;
     }
     return spans;
+  }
+
+  /** 換掉俗寫對照表裡字數相同的寫法之後的這一行，只給判斷前後的字用 */
+  #corrected(folded: readonly string[], variants: readonly VariantSpan[]): readonly string[] {
+    const { borrowed } = this.#lexicon;
+    const written = [...folded];
+    for (const { from, to, row } of variants) {
+      const target = [...row.targets.map(({ han }) => han).join('')];
+      if (target.length !== to - from) continue;
+      // 單字對照表也有的字留給單字借音那一層判斷
+      target.forEach((han, k) => {
+        if (!borrowed.targets.has(folded[from + k] ?? '')) written[from + k] = han;
+      });
+    }
+    return written;
   }
 
   /** 第 1 層：俗寫對照表 */
