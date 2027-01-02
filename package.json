@@ -23,6 +23,7 @@
     "score": "node --disable-warning=ExperimentalWarning scripts/scorecard.ts",
     "exam": "node --disable-warning=ExperimentalWarning scripts/corpus-exam.ts",
     "exam:sentence": "node --disable-warning=ExperimentalWarning scripts/sentence-exam.ts",
+    "exam:coverage": "node --disable-warning=ExperimentalWarning scripts/coverage-exam.ts",
     "measure": "node --expose-gc --disable-warning=ExperimentalWarning scripts/measure.ts",
     "stats": "node scripts/live-stats.ts",
     "stdio": "node --disable-warning=ExperimentalWarning src/stdio.ts",
